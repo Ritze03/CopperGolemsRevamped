@@ -25,7 +25,7 @@ multitude of 8 from the input chest, split evenly between inventories. If 7, tak
 
 ## Targets
 
-`DistributorLogic:rescan` (every 100 ticks, and right after a target failed to open) collects every block entity in the area
+`DistributorLogic:rescan` (via the shared `scanArea`, also used by the [Collector](collector.md); every 100 ticks, and right after a target failed to open) collects every block entity in the area
 that is a `Container`: chests (also trapped and copper), barrels, hoppers, droppers, dispensers, shulker boxes. Excluded
 (`DistributorLogic:isMachine`): the input chest (and its other half), furnaces / blast furnaces / smokers, brewing stands,
 crafters, jukeboxes, lecterns, chiseled bookshelves, decorated pots.

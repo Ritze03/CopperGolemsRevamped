@@ -24,7 +24,7 @@ working while no player is near. Code: `chunk/GolemChunkLoader`. Index: [../READ
 A golem never loads a chunk by reading one of its targets. Every read of an assigned position goes through
 `ai/Interact:loaded` (`Level#hasChunkAt`, which does not load): `TransporterLogic:containerAt` returns null for an
 unloaded position (all professions get their chests through it), Lumber checks the tree spot, Farmer the field corners
-(`FarmerLogic:fieldLoaded`), Crafter the crafting table, Smelter (`SmelterLogic:furnaceAt`) and Distributor (`rescan`)
+(`FarmerLogic:fieldLoaded`), Crafter the crafting table, Smelter (`SmelterLogic:furnaceAt`) and Distributor and Collector (`DistributorLogic:scanArea`)
 their area scans; `GolemService:prefillSpawnChest`, `Interact:canStand` and the lid release check too.
 
 - An unloaded target counts as "not available right now": the profession waits (its normal "chest missing" retry) and

@@ -8,7 +8,7 @@ duplicating them. Index of all pages: [../README.md](../README.md).
 Copper Golems Revamped is a Fabric mod for Minecraft 26.3 (Mojang names, unobfuscated; mod id
 `coppergolemsrevamped`) that makes Copper Golems useful. Right-clicking a golem with an empty hand opens a
 server-side GUI (works on vanilla clients) where the player picks a profession, assigns its targets (chests, blocks, areas) and toggles follow
-mode. Implemented professions: Chest Sorter, Lumber, Crafter, Transporter, Farmer, Cleaner, Smelter, Butcher, Distributor.
+mode. Implemented professions: Chest Sorter, Lumber, Crafter, Transporter, Farmer, Cleaner, Smelter, Butcher, Distributor, Collector.
 A golem with no profession stands still. A golem with a profession keeps its chunks loaded, see [chunk-loading.md](../features/chunk-loading.md).
 
 ## Data flow
@@ -64,6 +64,7 @@ Package root: `src/main/java/com/coppergolemsrevamped` (there is no client sourc
 | `profession/farmer/` | Farmer declaration and till/plant/harvest/deliver loop, see [farmer.md](../features/farmer.md) |
 | `profession/smelter/` | Smelter declaration and phase loop (fetch, feed, fuel, collect, deliver), see [smelter.md](../features/smelter.md) |
 | `profession/distributor/` | Distributor declaration and fetch/distribute/return loop, see [distributor.md](../features/distributor.md) |
+| `profession/collector/` | Collector declaration and collect/deliver loop (area inventories to one output chest), see [collector.md](../features/collector.md) |
 | `profession/lumber/` | Lumber declaration and fell/replant/deliver loop, see [lumber.md](../features/lumber.md) |
 | `ai/` | `FollowMode`; `WalkTo` (walk to an assigned block or area outline); `Interact`: stand position / reach and chest lids, see [interaction.md](interaction.md); `TransferBudget`: the 16 items per 5 ticks golem transfer limit, see [transfer-limit.md](transfer-limit.md); `ToolSwing`: visible chopping/hoeing motion for Lumber and Farmer, see [lumber.md](../features/lumber.md) |
 | `assign/` | `AssignMode`: armed next-click target assignment, area capping (`clampCorner`), walk-to trigger |
@@ -102,6 +103,7 @@ Vanilla 26.3 and Fabric API signatures used throughout: [vanilla-copper-golem.md
 - Change stored XP, the 7-XP bottle conversion or where XP is earned and delivered: `core/GolemXp`, `GolemData:xp`, `SmelterLogic:takeFurnaceXp`, `ButcherLogic:takeBreedingXp`, see [xp-bottles.md](../features/xp-bottles.md).
 - Change Mending repair or the enchanted-tool rule (never break an enchanted tool) for Lumber, Farmer and Butcher: `core/GolemMending`, see [mending.md](../features/mending.md).
 - Change the Smelter furnace scan, split or never-block rules: `profession/smelter/SmelterLogic:rescan`, `SmelterLogic:planFetch`, `SmelterLogic:pick`, see [smelter.md](../features/smelter.md).
+- Change the Collector pick order, the output-room simulation or the deliver rules: `profession/collector/CollectorLogic:collect`, `CollectorLogic:wanted`, `CollectorLogic:deliver`; its area scan is the shared `DistributorLogic:scanArea`, see [collector.md](../features/collector.md).
 - Change the Distributor area scan, the multiple-of-N fetch plan or the share split: `profession/distributor/DistributorLogic:rescan`, `DistributorLogic:planFetch`, `DistributorLogic:sharesOf`, `DistributorLogic:distribute`, the Fill in order mode `DistributorLogic:distributeOrdered` / `planFetchOrdered`, see [distributor.md](../features/distributor.md).
 - Change the Keep layout rules (taking: leave 1 per slot; storing: never fill empty slots): `profession/transporter/TransporterLogic:takeAll`, `TransporterLogic:insertAll`, `TransporterLogic:layoutRule`, Chest Sorter in `profession/chest_sorter/ChestSorterLogic:takePlaceable` / `TransporterLogic:roomFor`, see [keep-layout.md](../features/keep-layout.md).
 - Change the removal log, Follow auto-off, dismount or step-out-of-block rules: `GolemChunkLoader:logRemoval`, `ai/FollowMode:tick`, `core/GolemTicker:tickUnsafe` / `GolemTicker:stepOut`, see [golem-safety.md](../features/golem-safety.md). Stop oxidation: `CopperGolemMixin:cgr$noWeathering`.

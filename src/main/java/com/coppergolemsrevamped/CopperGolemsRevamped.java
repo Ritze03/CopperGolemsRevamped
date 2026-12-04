@@ -7,6 +7,7 @@ import com.coppergolemsrevamped.profession.butcher.ButcherProfession;
 import com.coppergolemsrevamped.profession.chest_sorter.ChestSorterProfession;
 import com.coppergolemsrevamped.profession.cleaner.CleanerProfession;
 import com.coppergolemsrevamped.profession.crafter.CrafterProfession;
+import com.coppergolemsrevamped.profession.collector.CollectorProfession;
 import com.coppergolemsrevamped.profession.distributor.DistributorProfession;
 import com.coppergolemsrevamped.profession.farmer.FarmerProfession;
 import com.coppergolemsrevamped.profession.lumber.LumberProfession;
@@ -37,6 +38,7 @@ public class CopperGolemsRevamped implements ModInitializer {
 		SmelterProfession.init();
 		ButcherProfession.init();
 		DistributorProfession.init();
+		CollectorProfession.init();
 		AssignMode.init();
 		LOGGER.info("Copper Golems Revamped initialized");
 	}

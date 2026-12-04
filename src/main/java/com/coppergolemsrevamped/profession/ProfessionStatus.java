@@ -6,6 +6,7 @@ import com.coppergolemsrevamped.profession.Profession.AssignSpec;
 import com.coppergolemsrevamped.profession.Profession.Kind;
 import com.coppergolemsrevamped.profession.butcher.ButcherLogic;
 import com.coppergolemsrevamped.profession.chest_sorter.ChestSorterLogic;
+import com.coppergolemsrevamped.profession.collector.CollectorLogic;
 import com.coppergolemsrevamped.profession.crafter.CrafterLogic;
 import com.coppergolemsrevamped.profession.distributor.DistributorLogic;
 import com.coppergolemsrevamped.profession.lumber.LumberLogic;
@@ -56,6 +57,7 @@ public final class ProfessionStatus {
 			case "lumber" -> lumber(LumberLogic.phaseOf(golem));
 			case "smelter" -> SmelterLogic.status(golem);
 			case "distributor" -> DistributorLogic.status(golem);
+			case "collector" -> CollectorLogic.status(golem);
 			default -> "Working";
 		};
 	}
@@ -76,6 +78,7 @@ public final class ProfessionStatus {
 			case "crafter" -> "Next: refill the recipe grid";
 			case "smelter" -> "Next: keep the furnaces fed";
 			case "distributor" -> "Next: fetch the next batch from the input chest";
+			case "collector" -> "Next: collect from the nearest inventory with something to take";
 			case "lumber" -> {
 				Phase ph = LumberLogic.phaseOf(golem);
 				yield "Next: " + lower(lumber(ph == null ? Phase.FELL : Phase.values()[(ph.ordinal() + 1) % Phase.values().length]));

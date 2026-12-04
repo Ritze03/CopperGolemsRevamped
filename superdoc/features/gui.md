@@ -318,6 +318,7 @@ item, so the pack is optional (decision D18).
 | `profession_smelter` | `furnace` | furnace (copper furnace with a flame) |
 | `profession_butcher` | `iron_sword` | copper-hilted sword with a ham badge |
 | `profession_distributor` | `dropper` | dropper |
+| `profession_collector` | `hopper_minecart` | hopper minecart (no custom texture) |
 | `follow_on`, `follow_off` | `lead` | lead (glint when on) |
 | `assign_chest`, `assign_input`, `assign_output`, `icon_inventory` | `chest` | chest (its override copies vanilla's special seasonal model) |
 | `assign_block` | `target` | target block |

@@ -50,6 +50,7 @@ Per profession:
 - **Smelter**: the current `Work` stays (`State.pending`) and is not marked `served`; the FETCH / FUEL_FETCH plan is kept
   in `State.moves` so the even split over the furnaces survives the cut; `collect` pays the furnace XP with the last part;
   full-chest blocks (`outBlockedUntil` etc.) are not set for a cut visit.
+- **Collector**: `CollectorLogic` takes slot by slot (`TransporterLogic:takeAll` + `TransferBudget.spend`) and delivers with `TransferBudget.insert`; a cut take stays at the inventory (still the nearest) and resumes next window, a cut delivery stays at the output.
 - **Distributor**: `DistributorLogic` takes and inserts with an explicit per-call limit (`TransporterLogic.takeAll` / `insertAll` + `TransferBudget.spend`, so a single item type or share can be capped); the FETCH plan (`State.plan`) and the current inventory's quota (`State.quota`) survive a cut, the visit repeats next window and a cut visit never counts as "target full".
 - **Butcher**: `deliver` stays in the DELIVER phase; `fetchFood` / `fetchWeapon` return busy (`atChest`) instead of false,
   because false means "nothing to fetch, move on".

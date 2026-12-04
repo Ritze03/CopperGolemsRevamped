@@ -78,6 +78,7 @@ Per class, with the `@GameTest` method count. Detail of what each test checks is
   `sharedTicketStaysForOtherGolem`, `ticketSurvivesSaveLoad`, `unloadedTargetIsNeverLoaded` (a far chest B is never
   loaded, see "Unloaded targets") ([chunk-loading.md](../features/chunk-loading.md)).
 
+- `CollectorTest` (5): `collectsEverythingIntoTheOutput`, `fullOutputStopsTakingAndLosesNothing`, `machinesAreUntouched`, `areaLimit16`, `keepLayoutTakeLeavesOnePerSlot` ([collector.md](../features/collector.md)).
 - `DistributorTest` (10): `eightTargetsTakeMultipleOfEight`, `sevenTargetsTakeMultipleOfSeven`, `doubleChestCountsAsOne`, `fewerThanNTakesNothing`, `fullTargetReturnsItsShare`, `shareLargerThanBudgetDeliveredInOneVisit`, `severalTypesOverBudgetDeliveredInOneVisit`, `keepLayoutRespectedOnBothSides` ([distributor.md](../features/distributor.md)).
 - `GolemSafetyTest` (3): `followTurnsOffWhenPlayerAbsent`, `workingGolemDismounts`, `golemInsideBlockStepsOut` ([golem-safety.md](../features/golem-safety.md)).
 - `OxidationTest` (4): `golemsNeverOxidize`, `statueKeepsEverythingAndRevivalRestoresIt`, `minedStatueDropsEverything`, `plainGolemStatueStaysVanilla` ([oxidation.md](../features/oxidation.md)).

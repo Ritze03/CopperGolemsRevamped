@@ -61,6 +61,7 @@ For every container a golem takes from or puts into:
 | Farmer (`FarmerLogic`) | `seedSlot`, `takeable` (seeds, XP bottles) | `insert` of seeds, harvest, surplus |
 | Lumber (`LumberLogic`) | `takeable` (saplings, bone meal, bottles) | `insert` of surplus and output |
 | Butcher (`ButcherLogic`) | `chestFood`, `takeable` | `insert` of loot, food handed back, `canMakeRoom` |
+| Collector (`CollectorLogic`) | `wanted` (`takeable`, leaves 1) from the area inventories | `roomFor` on the simulated output, `TransferBudget.insert` into the output |
 | Distributor (`DistributorLogic`) | `planFetch`, `takeAll` from the input | `insertAll` into targets, `insert` of the return |
 | `core/GolemMending` | `bottlesIn`, `takeBottle` | - |
 | `core/GolemXp:deliver` | - | `insertAll` of bottles |

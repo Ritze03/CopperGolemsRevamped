@@ -159,13 +159,21 @@ public final class DistributorLogic {
 	/** Every inventory in the area (a double chest once), except the input chest and machines. */
 	private static void rescan(ServerLevel level, GolemData data, State s, BlockPos inPos) {
 		s.scanAt = level.getGameTime() + RESCAN_TICKS;
+		s.targets = scanArea(level, data, DistributorProfession.TARGETS, inPos);
+	}
+
+	/**
+	 * The inventories of the area assigned under {@code areaKey} (a double chest once, loaded chunks only, machines and
+	 * {@code excluded} with its other half left out). Shared with the Collector.
+	 */
+	public static List<BlockPos> scanArea(ServerLevel level, GolemData data, String areaKey, BlockPos excluded) {
 		List<BlockPos> found = new ArrayList<>();
-		BlockPos a = data.assignments.get(DistributorProfession.TARGETS + "_a");
-		BlockPos b = data.assignments.get(DistributorProfession.TARGETS + "_b");
+		BlockPos a = data.assignments.get(areaKey + "_a");
+		BlockPos b = data.assignments.get(areaKey + "_b");
 		if (a != null && b != null) {
 			Set<BlockPos> seen = new HashSet<>();
-			seen.add(inPos);
-			BlockPos inOther = otherHalf(level, inPos);
+			seen.add(excluded);
+			BlockPos inOther = otherHalf(level, excluded);
 			if (inOther != null) seen.add(inOther);
 			int y0 = Math.min(a.getY(), b.getY());
 			int y1 = Math.min(Math.max(a.getY(), b.getY()), y0 + MAX_Y_SPAN - 1);
@@ -181,11 +189,11 @@ public final class DistributorLogic {
 				found.add(pos);
 			}
 		}
-		s.targets = found;
+		return found;
 	}
 
 	/** Greedy nearest-first order starting at {@code from}. */
-	private static List<BlockPos> nearestFirst(List<BlockPos> all, BlockPos from) {
+	public static List<BlockPos> nearestFirst(List<BlockPos> all, BlockPos from) {
 		List<BlockPos> left = new ArrayList<>(all);
 		List<BlockPos> out = new ArrayList<>();
 		Vec3 cur = Vec3.atCenterOf(from);
