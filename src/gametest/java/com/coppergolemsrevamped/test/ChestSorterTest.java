@@ -20,7 +20,10 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BarrelBlockEntity;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
+import net.minecraft.world.level.block.entity.HopperBlockEntity;
 
 /** Chest Sorter (superdoc/features/chest-sorter.md): input chest -> chests of the area, only what can be placed. */
 public class ChestSorterTest {
@@ -71,6 +74,42 @@ public class ChestSorterTest {
 
 	private static CopperGolem sorter(GameTestHelper helper) {
 		return sorter(helper, false, false);
+	}
+
+	/**
+	 * Only chests and barrels are destinations (user decision): a hopper holding the item and a furnace with it in the input
+	 * slot are never filled, while barrel, trapped chest and copper chest are.
+	 */
+	@GameTest(maxTicks = 1200)
+	public void onlyChestsAndBarrelsAreDestinations(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		input.setItem(0, new ItemStack(Items.COBBLESTONE, 10));
+		input.setItem(1, new ItemStack(Items.DIRT, 10));
+		input.setItem(2, new ItemStack(Items.SAND, 10));
+		helper.setBlock(new BlockPos(4, 1, 2), Blocks.HOPPER);
+		HopperBlockEntity hopper = helper.getBlockEntity(new BlockPos(4, 1, 2), HopperBlockEntity.class);
+		hopper.setItem(0, new ItemStack(Items.COBBLESTONE, 1));
+		helper.setBlock(new BlockPos(5, 1, 1), Blocks.FURNACE);
+		FurnaceBlockEntity furnace = helper.getBlockEntity(new BlockPos(5, 1, 1), FurnaceBlockEntity.class);
+		furnace.setItem(0, new ItemStack(Items.DIRT, 1));
+		helper.setBlock(new BlockPos(6, 1, 2), Blocks.BARREL);
+		BarrelBlockEntity barrel = helper.getBlockEntity(new BlockPos(6, 1, 2), BarrelBlockEntity.class);
+		barrel.setItem(0, new ItemStack(Items.COBBLESTONE, 1));
+		helper.setBlock(new BlockPos(7, 1, 1), Blocks.TRAPPED_CHEST);
+		ChestBlockEntity trapped = helper.getBlockEntity(new BlockPos(7, 1, 1), ChestBlockEntity.class);
+		trapped.setItem(0, new ItemStack(Items.SAND, 1));
+		helper.setBlock(new BlockPos(3, 1, 3), Blocks.COPPER_CHEST.waxed().oxidized());
+		ChestBlockEntity copper = helper.getBlockEntity(new BlockPos(3, 1, 3), ChestBlockEntity.class);
+		copper.setItem(0, new ItemStack(Items.DIRT, 1));
+		sorter(helper);
+		helper.succeedWhen(() -> {
+			helper.assertTrue(input.isEmpty(), "input still holds items");
+			helper.assertTrue(total(barrel) > 0 && total(trapped) > 0 && total(copper) > 0, "barrel " + total(barrel) + ", trapped " + total(trapped) + ", copper " + total(copper));
+			helper.assertTrue(total(barrel) + total(trapped) + total(copper) == 33, "chests and barrels hold everything");
+			helper.assertTrue(hopper.getItem(0).is(Items.COBBLESTONE) && hopper.getItem(0).getCount() == 1 && total(hopper) == 1, "hopper was filled");
+			helper.assertTrue(furnace.getItem(0).is(Items.DIRT) && furnace.getItem(0).getCount() == 1 && total(furnace) == 1, "furnace was filled");
+		});
 	}
 
 	/** The Transporter's carry group: same size, stack limit and position. */

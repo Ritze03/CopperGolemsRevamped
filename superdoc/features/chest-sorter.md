@@ -31,9 +31,12 @@ sorting with a higher visited-chest limit and no targets.
 
 (Defaults chosen by the lead for this task; the user can change them.)
 
-- **Destinations** = every container block entity in the area box in loaded chunks (`ChestSorterLogic:destinations`), i.e.
-  everything the Transporter can deliver to (chests, barrels, shulker boxes, copper chests, hoppers, furnaces ... subject
-  to `canPlaceItem`), except the input chest. A double chest counts once.
+- **Destinations** = only **chests and barrels** in the area box in loaded chunks (`ChestSorterLogic:destinations`):
+  `ChestBlockEntity` (regular, trapped and every copper chest, any oxidation, waxed or not) and `BarrelBlockEntity`, except
+  the input chest. A double chest counts once. Hoppers, furnaces, shulker boxes, droppers and any other container are ignored.
+  Why: user decision: hoppers would drain items and a furnace's input slot would count as "holding" the item.
+- An area larger than 16x16 is clamped to 16x16 (`AssignMode:clampCorner`), not refused. Why: the user confirmed clamping is
+  fine, in line with the other area professions.
 - An item goes to a chest that **already holds the same item type** (`ItemStack.isSameItem`, components ignored, as
   vanilla's sorter does) and has room. Only when no such chest has room does it go to a **completely empty** chest.
   A chest that is full, or holds only other types, is skipped (`ChestSorterLogic:targets`). With several candidates the
@@ -95,5 +98,6 @@ list is padded to 9 slots by `GolemData:fitItems`. A real item still held in the
 cobblestone and dirt; chest A holds 1 cobblestone, B is empty: cobblestone goes to A, dirt to B; the golem comes from a
 Transporter stint), `unplaceableItemsStayInTheInput` (checked every tick that the golem never carries it), `takesOnlyWhatFits`,
 `overflowGoesToAnEmptyChest`, `chestsOutsideTheAreaAreIgnored`, `keepsLayout`, `keepLayoutNeverFillsEmptyChest`,
-`unstackableGoesToChestHoldingIt`, `movesAtTheTransferLimit`. Elsewhere: `FreezeTest:frozenChestSorterDoesNotSort`,
+`unstackableGoesToChestHoldingIt`, `movesAtTheTransferLimit`,
+`onlyChestsAndBarrelsAreDestinations` (hopper and furnace holding the item are never filled; barrel, trapped and copper chest are). Elsewhere: `FreezeTest:frozenChestSorterDoesNotSort`,
 `MenuTest` (carry group like the Transporter's).

@@ -21,7 +21,9 @@ import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.animal.golem.CopperGolem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.entity.BarrelBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -254,8 +256,8 @@ public final class ChestSorterLogic {
 	}
 
 	/**
-	 * Every container block entity inside the area box in loaded chunks (what the Transporter can deliver to: any
-	 * container), except the input chest. A double chest is listed once.
+	 * Every chest and barrel block entity inside the area box in loaded chunks ({@link ChestBlockEntity} covers regular,
+	 * trapped and copper chests; hoppers, furnaces, shulker boxes etc. are ignored), except the input chest. A double chest is listed once.
 	 */
 	static List<Dest> destinations(ServerLevel level, AABB box, BlockPos input) {
 		List<Dest> out = new ArrayList<>();
@@ -265,7 +267,7 @@ public final class ChestSorterLogic {
 				if (chunk == null) continue;
 				for (BlockEntity be : chunk.getBlockEntities().values()) {
 					BlockPos p = be.getBlockPos();
-					if (!(be instanceof Container) || !box.contains(p.getX() + 0.5, p.getY() + 0.5, p.getZ() + 0.5)) continue;
+					if (!(be instanceof ChestBlockEntity || be instanceof BarrelBlockEntity) || !box.contains(p.getX() + 0.5, p.getY() + 0.5, p.getZ() + 0.5)) continue;
 					BlockPos other = otherHalf(level, p);
 					if (p.equals(input) || input.equals(other)) continue;
 					// a double chest counts once: keep the half with the smaller position
