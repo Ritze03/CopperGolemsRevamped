@@ -9,7 +9,7 @@ A Fabric mod for Minecraft 26.3 that makes vanilla Copper Golems useful. Right-c
 Pick one in the **Profession** tab of the golem menu. Assign targets in the **Targets** tab: press the Assign button, then right-click the block in the world. For areas, right-click two opposite corners; an area that is too large is capped to the maximum size.
 
 - **Transporter** moves everything from an input chest to an output chest, up to 9 full stacks per trip. Assign: input chest, output chest. A Filter tab (9 item slots) with the modes Off, Whitelist and Blacklist picks which items it takes.
-- **Chest Sorter** is vanilla copper golem sorting (from a copper chest into chests that already hold the same item), except that it visits up to 64 chests instead of 10 before it gives up. No targets.
+- **Chest Sorter** takes items from an input chest and puts them into the chests of an area (up to 16x16): into a chest that already holds the item, else into an empty one. It only takes what it can place. Same speed and inventory as the Transporter.
 - **Cleaner** collects dropped items in an area and delivers them to a chest. Assign: area (max 16x16; the height is the two clicks' Y range plus 2 blocks above), output chest.
 - **Crafter** fetches ingredients from an input chest, crafts at a crafting table and delivers the results to an output chest. You set the recipe as a 3x3 grid in the Recipe tab. Assign: input chest, crafting table, output chest.
 - **Farmer** farms a field with one tool. With a hoe it tills, plants seeds and harvests mature crops; with an axe it harvests only melons and pumpkins. Enchanted tools near their end are swapped from the tool chest, plain tools are used until they break. Assign: field (max 9x9, click the farmland or the crops above it; one block up and down is considered), tool chest, seed chest, output chest.
@@ -38,7 +38,7 @@ The **Help** button prints help for the current tab in chat; the menu stays open
 - **XP bottles:** Smelters and Butchers store the experience they earn and pay it out as Bottles o' Enchanting (7 XP each); no glass bottles are needed and no XP orbs spawn. The Smelter shows them in its ninth slot and delivers them to the output chest; the Butcher delivers them to the output chest.
 - **Profession change:** items the golem holds (including XP bottles) are returned to you, and its targets are cleared.
 - **Health:** copper golems only take damage from players (not suffocation, fall, fire, mobs or explosions) and regenerate half a heart every 30 seconds.
-- **Safety:** golems never oxidize, climb out of minecarts and boats, step out of blocks they got stuck in, and a Chest Sorter walks back home when it strays. Follow turns itself off when you are away for 30 seconds.
+- **Safety:** golems never oxidize, climb out of minecarts and boats, step out of blocks they got stuck in. Follow turns itself off when you are away for 30 seconds.
 - **Mending:** Lumbers, Farmers and Butchers repair Mending tools with XP bottles (7 XP each) from their tool chest and never use an enchanted tool until it breaks: it goes back into the chest before, and the golem uses its hands or another tool. Plain tools are used until they break, then the next one is taken from the chest.
 - **Transfer limit:** each golem moves at most 16 items per 5 ticks (64 per second).
 

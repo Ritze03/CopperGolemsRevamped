@@ -1,205 +1,303 @@
 package com.coppergolemsrevamped.test;
 
+import com.coppergolemsrevamped.assign.AssignMode;
 import com.coppergolemsrevamped.core.GolemData;
 import com.coppergolemsrevamped.core.GolemService;
-import com.coppergolemsrevamped.core.GolemTicker;
 import com.coppergolemsrevamped.profession.Profession;
-import com.coppergolemsrevamped.menu.GolemMenu;
+import com.coppergolemsrevamped.profession.ProfessionStatus;
 import com.coppergolemsrevamped.profession.Professions;
 import com.coppergolemsrevamped.profession.chest_sorter.ChestSorterProfession;
-
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
+import com.coppergolemsrevamped.profession.transporter.TransporterProfession;
 
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.GlobalPos;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.core.NonNullList;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Container;
 import net.minecraft.world.entity.EntityTypes;
-import net.minecraft.world.entity.PathfinderMob;
-import net.minecraft.world.entity.ai.behavior.TransportItemsBetweenContainers;
-import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.animal.golem.CopperGolem;
-import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
-import com.coppergolemsrevamped.CopperGolemsRevamped;
 
+/** Chest Sorter (superdoc/features/chest-sorter.md): input chest -> chests of the area, only what can be placed. */
 public class ChestSorterTest {
-	/** Exposes the protected method the mixin targets. */
-	private static final class Probe extends TransportItemsBetweenContainers {
-		Probe() {
-			super(1.0F, s -> false, s -> false, 32, 8, Map.of(), m -> {}, t -> false);
-		}
-
-		void visit(PathfinderMob body, Level level, BlockPos pos) {
-			setVisitedBlockPos(body, level, pos);
-		}
-	}
-
-	private static CopperGolem sorter(GameTestHelper helper) {
-		CopperGolem golem = helper.spawnWithNoFreeWill(EntityTypes.COPPER_GOLEM, new BlockPos(2, 1, 2));
-		GolemService.changeProfession(helper.getLevel(), golem, ChestSorterProfession.ID);
-		return golem;
-	}
-
-	@GameTest
-	public void visitedLimit(GameTestHelper helper) {
-		CopperGolem plain = helper.spawnWithNoFreeWill(EntityTypes.COPPER_GOLEM, new BlockPos(2, 1, 2));
-		int l = ChestSorterProfession.visitedLimit(plain);
-		helper.assertTrue(l == 10, "no profession: " + l);
-		l = ChestSorterProfession.visitedLimit(sorter(helper));
-		helper.assertTrue(l == 64, "sorter: " + l);
-		Profession p = Professions.get(ChestSorterProfession.ID);
-		helper.assertTrue(p != null && p.slots().isEmpty() && p.runsVanillaBrain(), "sorter must have no slots, vanilla brain");
-		helper.succeed();
-	}
-
-	/** Old saves held waxed copper blocks in items[0]: they drop at the golem and the list is cleared. */
-	@GameTest
-	public void legacyItemsAreDropped(GameTestHelper helper) {
-		CopperGolem golem = sorter(helper);
-		GolemData data = GolemData.get(golem);
-		data.items = NonNullList.of(ItemStack.EMPTY, new ItemStack(Items.COPPER_BLOCK.waxed().unaffected(), 12));
-		GolemData.save(golem, data);
-		GolemTicker.tick(helper.getLevel(), golem, () -> {}); // the ticker migrates; the visited-limit getter must not mutate
-		helper.assertTrue(GolemData.get(golem).items.isEmpty(), "items not cleared: " + GolemData.get(golem).items);
-		int dropped = 0;
-		for (ItemEntity e : helper.getLevel().getEntitiesOfClass(ItemEntity.class, golem.getBoundingBox().inflate(3))) {
-			if (e.getItem().is(Items.COPPER_BLOCK.waxed().unaffected())) dropped += e.getItem().getCount();
-		}
-		helper.assertTrue(dropped == 12, "dropped " + dropped);
-		helper.succeed();
-	}
-
-	/** A profession with zero slot groups (None, Chest Sorter) opens the same 6-row menu as any other. */
-	@GameTest
-	public void menuWithoutSlotGroups(GameTestHelper helper) {
-		CopperGolem golem = sorter(helper);
-		@SuppressWarnings("removal")
-		ServerPlayer player = helper.makeMockServerPlayerInLevel();
-		GolemMenu menu = new GolemMenu(1, player.getInventory(), golem);
-		int sorterSlots = menu.slots.size();
-		CopperGolem none = helper.spawnWithNoFreeWill(EntityTypes.COPPER_GOLEM, new BlockPos(3, 1, 3));
-		int noneSlots = new GolemMenu(2, player.getInventory(), none).slots.size();
-		helper.assertTrue(sorterSlots == noneSlots && sorterSlots == 36 + 54, "slots sorter " + sorterSlots + ", none " + noneSlots);
-		helper.succeed();
-	}
-
-	/**
-	 * A sorter 40 blocks from its home (no chest anywhere) walks toward it instead of strolling off for good
-	 * (superdoc/features/golem-safety.md). Only the test's own 8x8 floor exists (neighbouring tests share the world), so
-	 * the golem can walk to the edge of it; the assertion is that it covered the floor toward home.
-	 */
-	@GameTest(maxTicks = 400)
-	public void sorterWalksBackHome(GameTestHelper helper) {
-		for (int x = 0; x < 8; x++) for (int z = 0; z < 8; z++) helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
-		ServerLevel level = helper.getLevel();
-		CopperGolem golem = sorter(helper);
-		golem.snapTo(net.minecraft.world.phys.Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1, 1, 3))), 0, 0);
-		double startX = golem.getX();
-		BlockPos home = helper.absolutePos(new BlockPos(41, 1, 3));
-		GolemData data = GolemData.get(golem);
-		data.home = GlobalPos.of(level.dimension(), home);
-		GolemData.save(golem, data);
-		helper.succeedWhen(() -> helper.assertTrue(golem.getX() > startX + 4, "moved " + (golem.getX() - startX) + " toward home"));
-	}
-
-	/** Old saves have a sorter without home: its position on the first tick becomes the home. */
-	@GameTest
-	public void sorterWithoutHomeGetsOne(GameTestHelper helper) {
-		CopperGolem golem = sorter(helper);
-		GolemData data = GolemData.get(golem);
-		data.home = null;
-		GolemData.save(golem, data);
-		helper.succeedWhen(() -> helper.assertTrue(GolemData.get(golem).home != null, "no home set"));
-	}
-
-	/** Fails without the mixin: vanilla would enter cooldown on the 11th chest. */
-	@GameTest
-	public void mixinAppliesLimit(GameTestHelper helper) {
-		Level level = helper.getLevel();
-		Probe probe = new Probe();
-		CopperGolem golem = sorter(helper);
-		seed(golem, level, 63);
-		probe.visit(golem, level, helper.absolutePos(new BlockPos(0, 1, 12)));
-		helper.assertTrue(!golem.getBrain().hasMemoryValue(MemoryModuleType.TRANSPORT_ITEMS_COOLDOWN_TICKS),
-			"sorter entered cooldown on the 64th chest");
-		int size = golem.getBrain().getMemory(MemoryModuleType.VISITED_BLOCK_POSITIONS).orElseThrow().size();
-		helper.assertTrue(size == 64, "visited size: " + size);
-		probe.visit(golem, level, helper.absolutePos(new BlockPos(0, 1, 13)));
-		helper.assertTrue(golem.getBrain().hasMemoryValue(MemoryModuleType.TRANSPORT_ITEMS_COOLDOWN_TICKS),
-			"sorter did not enter cooldown on the 65th chest");
-
-		CopperGolem plain = helper.spawnWithNoFreeWill(EntityTypes.COPPER_GOLEM, new BlockPos(3, 1, 3));
-		seed(plain, level, 10);
-		probe.visit(plain, level, helper.absolutePos(new BlockPos(0, 1, 10)));
-		helper.assertTrue(plain.getBrain().hasMemoryValue(MemoryModuleType.TRANSPORT_ITEMS_COOLDOWN_TICKS),
-			"control golem did not enter cooldown on the 11th chest");
-		helper.succeed();
-	}
-
-	private static void seed(CopperGolem golem, Level level, int n) {
-		golem.getBrain().eraseMemory(MemoryModuleType.TRANSPORT_ITEMS_COOLDOWN_TICKS);
-		Set<GlobalPos> set = new HashSet<>();
-		for (int i = 0; i < n; i++) set.add(GlobalPos.of(level.dimension(), new BlockPos(1000, 1, i)));
-		golem.getBrain().setMemory(MemoryModuleType.VISITED_BLOCK_POSITIONS, set);
-	}
+	/** Area x 2..7, z 1..3 (clicks on the floor, y 0); the input chest sits outside it at (1,1,5). */
+	private static final BlockPos INPUT = new BlockPos(1, 1, 5);
+	private static final BlockPos A = new BlockPos(3, 1, 1);
+	private static final BlockPos B = new BlockPos(6, 1, 3);
 
 	private static void floor(GameTestHelper helper) {
 		for (int x = 0; x < 8; x++) for (int z = 0; z < 8; z++) helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
 	}
 
-	/** Items from a copper chest end up in the wooden chest; {@code first} is a profession to hold beforehand. */
-	private static void sortScenario(GameTestHelper helper, Block copper, String first, boolean destHasItem) {
-		floor(helper);
-		BlockPos src = new BlockPos(1, 1, 3);
-		BlockPos dst = new BlockPos(6, 1, 3);
-		helper.setBlock(src, copper);
-		helper.setBlock(dst, Blocks.CHEST);
-		ChestBlockEntity from = helper.getBlockEntity(src, ChestBlockEntity.class);
-		ChestBlockEntity to = helper.getBlockEntity(dst, ChestBlockEntity.class);
-		from.setItem(0, new ItemStack(Items.COBBLESTONE, 10));
-		if (destHasItem) to.setItem(0, new ItemStack(Items.COBBLESTONE, 1));
-		CopperGolem golem = helper.spawn(EntityTypes.COPPER_GOLEM, new BlockPos(3, 1, 4));
-		if (first != null) {
-			GolemService.changeProfession(helper.getLevel(), golem, CopperGolemsRevamped.id(first));
-			golem.getNavigation().moveTo(golem.getX(), golem.getY(), golem.getZ() + 1, 1.0);
-		}
+	private static ChestBlockEntity chest(GameTestHelper helper, BlockPos pos) {
+		helper.setBlock(pos, Blocks.CHEST);
+		return helper.getBlockEntity(pos, ChestBlockEntity.class);
+	}
+
+	private static int count(Container c, Item item) {
+		int n = 0;
+		for (int i = 0; i < c.getContainerSize(); i++) if (c.getItem(i).is(item)) n += c.getItem(i).getCount();
+		return n;
+	}
+
+	private static int total(Container c) {
+		int n = 0;
+		for (int i = 0; i < c.getContainerSize(); i++) n += c.getItem(i).getCount();
+		return n;
+	}
+
+	private static int carried(CopperGolem golem, Item item) {
+		int n = 0;
+		for (ItemStack s : GolemData.get(golem).items) if (s.is(item)) n += s.getCount();
+		return n;
+	}
+
+	private static CopperGolem sorter(GameTestHelper helper, boolean take, boolean store) {
+		CopperGolem golem = helper.spawn(EntityTypes.COPPER_GOLEM, new BlockPos(3, 1, 5));
 		GolemService.changeProfession(helper.getLevel(), golem, ChestSorterProfession.ID);
-		helper.succeedWhen(() -> {
-			int inFrom = 0;
-			for (int i = 0; i < from.getContainerSize(); i++) inFrom += from.getItem(i).getCount();
-			int inTo = 0;
-			for (int i = 0; i < to.getContainerSize(); i++) inTo += to.getItem(i).getCount();
-			int expected = 10 + (destHasItem ? 1 : 0);
-			helper.assertTrue(inFrom == 0 && inTo == expected, "source " + inFrom + ", destination " + inTo
-				+ ", golem hand " + golem.getMainHandItem() + ", cooldown "
-				+ golem.getBrain().getMemory(MemoryModuleType.TRANSPORT_ITEMS_COOLDOWN_TICKS));
+		GolemData data = GolemData.get(golem);
+		data.assignments.put(ChestSorterProfession.INPUT, helper.absolutePos(INPUT));
+		data.assignments.put("area_a", helper.absolutePos(new BlockPos(2, 0, 1)));
+		data.assignments.put("area_b", helper.absolutePos(new BlockPos(7, 0, 3)));
+		data.keepLayoutTake = take;
+		data.keepLayoutStore = store;
+		GolemData.save(golem, data);
+		return golem;
+	}
+
+	private static CopperGolem sorter(GameTestHelper helper) {
+		return sorter(helper, false, false);
+	}
+
+	/** The Transporter's carry group: same size, stack limit and position. */
+	@GameTest
+	public void sameInventoryAsTransporter(GameTestHelper helper) {
+		Profession s = Professions.get(ChestSorterProfession.ID);
+		Profession t = Professions.get(TransporterProfession.ID);
+		Profession.SlotGroup sc = s.group("carry"), tc = t.group("carry");
+		helper.assertTrue(s.slots().size() == 1 && sc != null && tc != null, "sorter has just the carry group");
+		helper.assertTrue(sc.count() == tc.count() && sc.maxStack() == tc.maxStack() && sc.row() == tc.row() && sc.col() == tc.col() && sc.inHand(),
+			"carry group differs from the Transporter's");
+		helper.assertTrue(!s.runsVanillaBrain(), "the sorter runs its own logic");
+		helper.succeed();
+	}
+
+	/** The area is capped to 16x16 like the Cleaner's: the declaration says 16 and the shared footprint check refuses 17. */
+	@GameTest
+	public void areaLimit16(GameTestHelper helper) {
+		Profession p = Professions.get(ChestSorterProfession.ID);
+		Profession.AssignSpec area = p.assigns().stream().filter(a -> a.key().equals("area")).findFirst().orElseThrow();
+		helper.assertTrue(area.kind() == Profession.Kind.AREA && area.maxSize() == 16, "area spec " + area);
+		BlockPos o = new BlockPos(0, 5, 0);
+		helper.assertTrue(AssignMode.areaFits(o, new BlockPos(15, 5, 15), 16), "16x16 must fit");
+		helper.assertTrue(!AssignMode.areaFits(o, new BlockPos(16, 5, 15), 16), "17x16 must not fit");
+		helper.assertTrue(!AssignMode.areaFits(o, new BlockPos(15, 5, 16), 16), "16x17 must not fit");
+		helper.assertTrue(AssignMode.areaFits(o, AssignMode.clampCorner(o, new BlockPos(40, 5, 40), 16), 16), "a larger request is capped to 16x16");
+		helper.succeed();
+	}
+
+	/** A sorter without assignments (also an old vanilla-brain save) idles with the usual "missing assignment" status. */
+	@GameTest(maxTicks = 200)
+	public void unassignedSorterIdles(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		input.setItem(0, new ItemStack(Items.COBBLESTONE, 10));
+		CopperGolem golem = helper.spawn(EntityTypes.COPPER_GOLEM, new BlockPos(3, 1, 5));
+		GolemService.changeProfession(helper.getLevel(), golem, ChestSorterProfession.ID);
+		Profession p = Professions.get(ChestSorterProfession.ID);
+		helper.runAfterDelay(100, () -> {
+			GolemData data = GolemData.get(golem);
+			helper.assertTrue(ProfessionStatus.doing(helper.getLevel(), golem, data, p).equals("Waiting for targets"), ProfessionStatus.doing(helper.getLevel(), golem, data, p));
+			helper.assertTrue(ProfessionStatus.next(golem, data, p).equals("Next: set Assign Input Chest"), ProfessionStatus.next(golem, data, p));
+			helper.assertTrue(count(input, Items.COBBLESTONE) == 10 && golem.getMainHandItem().isEmpty(), "nothing moved");
+			helper.succeed();
 		});
 	}
 
+	/**
+	 * Cobblestone goes to the chest that holds cobblestone, dirt (held nowhere) to the empty chest. The golem may be a
+	 * former Transporter (profession switch with navigation active).
+	 */
 	@GameTest(maxTicks = 1200)
-	public void sortsFreshGolem(GameTestHelper helper) {
-		sortScenario(helper, Blocks.COPPER_CHEST.weathering().unaffected(), null, false);
+	public void sortsIntoHoldingChestElseEmpty(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		ChestBlockEntity a = chest(helper, A);
+		ChestBlockEntity b = chest(helper, B);
+		input.setItem(0, new ItemStack(Items.COBBLESTONE, 30));
+		input.setItem(1, new ItemStack(Items.DIRT, 20));
+		a.setItem(0, new ItemStack(Items.COBBLESTONE, 1));
+		CopperGolem golem = helper.spawn(EntityTypes.COPPER_GOLEM, new BlockPos(3, 1, 4));
+		GolemService.changeProfession(helper.getLevel(), golem, TransporterProfession.ID);
+		golem.getNavigation().moveTo(golem.getX(), golem.getY(), golem.getZ() + 1, 1.0);
+		GolemService.changeProfession(helper.getLevel(), golem, ChestSorterProfession.ID);
+		GolemData data = GolemData.get(golem);
+		data.assignments.put(ChestSorterProfession.INPUT, helper.absolutePos(INPUT));
+		data.assignments.put("area_a", helper.absolutePos(new BlockPos(2, 0, 1)));
+		data.assignments.put("area_b", helper.absolutePos(new BlockPos(7, 0, 3)));
+		GolemData.save(golem, data);
+		helper.succeedWhen(() -> {
+			helper.assertTrue(input.isEmpty(), "input still holds " + input.getItem(0) + " / " + input.getItem(1));
+			helper.assertTrue(count(a, Items.COBBLESTONE) == 31 && count(a, Items.DIRT) == 0, "A: " + count(a, Items.COBBLESTONE) + " cobblestone, " + count(a, Items.DIRT) + " dirt");
+			helper.assertTrue(count(b, Items.DIRT) == 20 && count(b, Items.COBBLESTONE) == 0, "B: " + count(b, Items.DIRT) + " dirt, " + count(b, Items.COBBLESTONE) + " cobblestone");
+			helper.assertTrue(golem.getMainHandItem().isEmpty() && carried(golem, Items.COBBLESTONE) == 0 && carried(golem, Items.DIRT) == 0, "golem still carries something");
+		});
 	}
 
-	@GameTest(maxTicks = 1200)
-	public void sortsWaxedOxidizedSourceIntoMatchingChest(GameTestHelper helper) {
-		sortScenario(helper, Blocks.COPPER_CHEST.waxed().oxidized(), null, true);
+	/**
+	 * What no area chest can take stays in the input chest and is never picked up (checked every tick); the sticks that
+	 * A holds are moved. B holds only another type and is skipped for both.
+	 */
+	@GameTest(maxTicks = 700)
+	public void unplaceableItemsStayInTheInput(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		ChestBlockEntity a = chest(helper, A);
+		ChestBlockEntity b = chest(helper, B);
+		input.setItem(0, new ItemStack(Items.ECHO_SHARD, 10));
+		input.setItem(1, new ItemStack(Items.STICK, 5));
+		a.setItem(0, new ItemStack(Items.STICK, 1));
+		b.setItem(0, new ItemStack(Items.APPLE, 1));
+		CopperGolem golem = sorter(helper);
+		helper.onEachTick(() -> {
+			helper.assertTrue(carried(golem, Items.ECHO_SHARD) == 0 && !golem.getMainHandItem().is(Items.ECHO_SHARD), "the golem took an unplaceable item");
+			helper.assertTrue(count(a, Items.ECHO_SHARD) == 0 && count(b, Items.ECHO_SHARD) == 0, "an unplaceable item was put somewhere");
+		});
+		helper.runAfterDelay(600, () -> {
+			helper.assertTrue(count(a, Items.STICK) == 6 && count(input, Items.STICK) == 0, "sticks: A " + count(a, Items.STICK) + ", input " + count(input, Items.STICK));
+			helper.assertTrue(count(input, Items.ECHO_SHARD) == 10, "echo shards in the input: " + count(input, Items.ECHO_SHARD));
+			helper.assertTrue(b.getItem(0).is(Items.APPLE) && total(b) == 1, "B changed");
+			helper.succeed();
+		});
 	}
 
+	/** Takes at most what fits: A holds cobblestone with 4 slots of room, so only 4 leave the input; A is the only chest. */
+	@GameTest(maxTicks = 700)
+	public void takesOnlyWhatFits(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		ChestBlockEntity a = chest(helper, A);
+		input.setItem(0, new ItemStack(Items.COBBLESTONE, 20));
+		a.setItem(0, new ItemStack(Items.COBBLESTONE, 60));
+		for (int i = 1; i < a.getContainerSize(); i++) a.setItem(i, new ItemStack(Items.STONE, 64));
+		CopperGolem golem = sorter(helper);
+		helper.onEachTick(() -> helper.assertTrue(carried(golem, Items.COBBLESTONE) <= 4, "the golem carries " + carried(golem, Items.COBBLESTONE)));
+		helper.runAfterDelay(500, () -> {
+			helper.assertTrue(a.getItem(0).getCount() == 64 && input.getItem(0).getCount() == 16, "A " + a.getItem(0).getCount() + ", input " + input.getItem(0).getCount());
+			helper.assertTrue(carried(golem, Items.COBBLESTONE) == 0, "carry not empty");
+			helper.succeed();
+		});
+	}
+
+	/** A full chest is skipped: the overflow goes to an empty chest, not into a chest of other items. */
+	@GameTest(maxTicks = 700)
+	public void overflowGoesToAnEmptyChest(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		ChestBlockEntity a = chest(helper, A);
+		ChestBlockEntity b = chest(helper, B);
+		BlockPos cPos = new BlockPos(4, 1, 2);
+		ChestBlockEntity c = chest(helper, cPos);
+		input.setItem(0, new ItemStack(Items.COBBLESTONE, 20));
+		a.setItem(0, new ItemStack(Items.COBBLESTONE, 60));
+		for (int i = 1; i < a.getContainerSize(); i++) a.setItem(i, new ItemStack(Items.STONE, 64));
+		c.setItem(0, new ItemStack(Items.APPLE, 1));
+		sorter(helper);
+		helper.succeedWhen(() -> {
+			helper.assertTrue(input.isEmpty() && a.getItem(0).getCount() == 64 && count(b, Items.COBBLESTONE) == 16 && count(c, Items.COBBLESTONE) == 0,
+				"input " + total(input) + ", A " + a.getItem(0).getCount() + ", B " + count(b, Items.COBBLESTONE) + ", C " + count(c, Items.COBBLESTONE));
+		});
+	}
+
+	/** Chests outside the area are never used, even when they already hold the item. */
+	@GameTest(maxTicks = 500)
+	public void chestsOutsideTheAreaAreIgnored(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		ChestBlockEntity outside = chest(helper, new BlockPos(6, 1, 6));
+		input.setItem(0, new ItemStack(Items.COBBLESTONE, 10));
+		outside.setItem(0, new ItemStack(Items.COBBLESTONE, 1));
+		sorter(helper);
+		helper.runAfterDelay(300, () -> {
+			helper.assertTrue(count(input, Items.COBBLESTONE) == 10 && count(outside, Items.COBBLESTONE) == 1, "input " + count(input, Items.COBBLESTONE) + ", outside " + count(outside, Items.COBBLESTONE));
+			helper.succeed();
+		});
+	}
+
+	/** Keep layout (taking): 1 stays in each input slot; (storing): merged into the existing stack, never an empty slot. */
 	@GameTest(maxTicks = 1200)
-	public void sortsAfterBeingTransporter(GameTestHelper helper) {
-		sortScenario(helper, Blocks.COPPER_CHEST.weathering().unaffected(), "transporter", false);
+	public void keepsLayout(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		ChestBlockEntity a = chest(helper, A);
+		input.setItem(0, new ItemStack(Items.COBBLESTONE, 1));
+		input.setItem(1, new ItemStack(Items.COBBLESTONE, 10));
+		a.setItem(0, new ItemStack(Items.COBBLESTONE, 1));
+		CopperGolem golem = sorter(helper, true, true);
+		helper.succeedWhen(() -> {
+			helper.assertTrue(carried(golem, Items.COBBLESTONE) == 0 && a.getItem(0).getCount() == 10 && input.getItem(0).getCount() == 1 && input.getItem(1).getCount() == 1,
+				"A " + a.getItem(0) + ", input " + input.getItem(0) + "/" + input.getItem(1));
+			for (int i = 1; i < a.getContainerSize(); i++) helper.assertTrue(a.getItem(i).isEmpty(), "A slot " + i + " must stay empty: " + a.getItem(i));
+		});
+	}
+
+	/** Keep layout (storing): an empty chest is never filled for a stackable item, so it is not placeable and stays in the input. */
+	@GameTest(maxTicks = 600)
+	public void keepLayoutNeverFillsEmptyChest(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		ChestBlockEntity b = chest(helper, B);
+		input.setItem(0, new ItemStack(Items.ECHO_SHARD, 10));
+		sorter(helper, false, true);
+		helper.runAfterDelay(300, () -> {
+			helper.assertTrue(count(input, Items.ECHO_SHARD) == 10 && b.isEmpty(), "input " + count(input, Items.ECHO_SHARD) + ", B " + total(b));
+			helper.succeed();
+		});
+	}
+
+	/** Unstackable items keep the "holds the same item" rule under Keep layout: the axe goes to the chest with an axe, not the nearer one with free slots. */
+	@GameTest(maxTicks = 1200)
+	public void unstackableGoesToChestHoldingIt(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		ChestBlockEntity other = chest(helper, A);
+		ChestBlockEntity same = chest(helper, B);
+		input.setItem(0, new ItemStack(Items.IRON_AXE));
+		other.setItem(0, new ItemStack(Items.STICK, 1));
+		same.setItem(0, new ItemStack(Items.IRON_AXE));
+		sorter(helper, true, true);
+		helper.onEachTick(() -> helper.assertTrue(count(other, Items.IRON_AXE) == 0, "axe put into the chest without an axe"));
+		helper.succeedWhen(() -> helper.assertTrue(input.isEmpty() && count(same, Items.IRON_AXE) == 2, "input " + total(input) + ", axes " + count(same, Items.IRON_AXE)));
+	}
+
+	/**
+	 * Same transfer limit as the Transporter (16 items per 5 ticks, take and insert together): no tick moves more than 16
+	 * items in or out of a chest, nothing is lost, and 256 items (512 counted moves) take at least 150 ticks.
+	 */
+	@GameTest(maxTicks = 1500)
+	public void movesAtTheTransferLimit(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		ChestBlockEntity a = chest(helper, A);
+		for (int i = 0; i < 4; i++) input.setItem(i, new ItemStack(Items.COBBLESTONE, 64));
+		a.setItem(0, new ItemStack(Items.COBBLESTONE, 1));
+		CopperGolem golem = sorter(helper);
+		long start = helper.getLevel().getGameTime();
+		int[] prev = {total(input), total(a)};
+		helper.onEachTick(() -> {
+			int ti = total(input), ta = total(a);
+			helper.assertTrue(prev[0] - ti <= 16 && ta - prev[1] <= 16, "a tick moved more than 16 items");
+			prev[0] = ti;
+			prev[1] = ta;
+			helper.assertTrue(ti + ta + carried(golem, Items.COBBLESTONE) == 257, "items lost or duplicated");
+		});
+		helper.succeedWhen(() -> {
+			helper.assertTrue(count(a, Items.COBBLESTONE) == 257, "A holds " + count(a, Items.COBBLESTONE));
+			helper.assertTrue(helper.getLevel().getGameTime() - start >= 150, "too fast: " + (helper.getLevel().getGameTime() - start));
+		});
 	}
 }

@@ -95,7 +95,7 @@ public class GolemGuiClientTest implements FabricClientGameTest {
 			context.waitTicks(10);
 			shot(context, "golem-gui-transporter-tooltip");
 
-			// chest sorter: no slots, no targets
+			// chest sorter: carry slots, input chest and area targets
 			scene(world, context, golem, "chest_sorter", (player, data) -> {}, Tab.STATUS, "golem-gui-chest-sorter");
 
 			// cleaner with area and output assigned

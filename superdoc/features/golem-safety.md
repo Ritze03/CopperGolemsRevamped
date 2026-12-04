@@ -13,20 +13,6 @@ line: name, UUID, profession, dimension, block position, reason. Why: at the nex
 happened (a statue conversion, a portal, a kill) instead of nothing. A golem without mod data logs `profession=none`
 and no attachment is created.
 
-## Chest Sorter home
-
-The Chest Sorter runs the vanilla brain (`TransportItemsBetweenContainers`), which searches around the golem's current
-position. With no copper chest in range it strolls at random, and our chunk ticket keeps it ticking, so it drifted off
-for good. `GolemData:home` (a `GlobalPos`, lenient optional codec field `home`) is set to the golem's position in
-`GolemService:changeProfession` when the Chest Sorter is chosen (cleared for other professions).
-`ChestSorterProfession:walkHome`, called by `GolemTicker` before the vanilla brain tick: beyond 24 blocks horizontal
-or 8 vertical from home the golem walks back (navigation, no teleport) and the vanilla brain is skipped that tick. A
-golem with no home (old save) or a home in another dimension gets its current position as home on the first tick.
-- Why hysteresis: the walk continues until the golem is within 12 blocks, otherwise the brain would stroll it out
-  again at once.
-- Why legs of 14 blocks: a path request to a target 40 blocks away finds no path; each leg is a waypoint toward home.
-- Why the current position, not the nearest copper chest: simplest, and the sorter is placed where it should work.
-
 ## Follow auto-off
 
 `ai/FollowMode:tick`: if the followed player is absent (offline, another dimension, spectator, or farther than 32
@@ -50,7 +36,5 @@ Nothing found: it stays and is checked again.
 ## Tests
 
 `GolemSafetyTest` (3): `followTurnsOffWhenPlayerAbsent` (still on at tick 300, off by 800),
-`workingGolemDismounts` (a minecart), `golemInsideBlockStepsOut`. `ChestSorterTest`: `sorterWalksBackHome` (home 40
-blocks away; the test's own 8x8 floor is all that exists since neighbouring tests share the world, so it asserts the
-golem walked more than 4 blocks toward home), `sorterWithoutHomeGetsOne`. `OxidationTest:golemsNeverOxidize`. The removal
+`workingGolemDismounts` (a minecart), `golemInsideBlockStepsOut`. `OxidationTest:golemsNeverOxidize`. The removal
 log line has no test.

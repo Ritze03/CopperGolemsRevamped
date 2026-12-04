@@ -19,7 +19,6 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.GlobalPos;
 import net.minecraft.core.NonNullList;
 import net.minecraft.resources.Identifier;
 import net.minecraft.core.UUIDUtil;
@@ -88,9 +87,8 @@ public class GolemData {
 		Codec.BOOL.lenientOptionalFieldOf("keep_layout_store").forGetter(d -> Optional.of(d.keepLayoutStore)),
 		// Legacy key, read only as the fallback for old saves; never written (the forGetter returns empty).
 		Codec.BOOL.lenientOptionalFieldOf("keep_layout").forGetter(d -> Optional.empty()),
-		GlobalPos.CODEC.lenientOptionalFieldOf("home").forGetter(d -> Optional.ofNullable(d.home)),
 		Codec.BOOL.lenientOptionalFieldOf("fill_in_order", false).forGetter(d -> d.fillInOrder)
-	).apply(i, (p, a, it, f, u, sc, an, fr, xp, fm, sl, klt, kls, kl, hm, fio) -> {
+	).apply(i, (p, a, it, f, u, sc, an, fr, xp, fm, sl, klt, kls, kl, fio) -> {
 		GolemData d = new GolemData();
 		d.profession = p.orElse(null);
 		d.assignments.putAll(a);
@@ -105,7 +103,6 @@ public class GolemData {
 		d.stripLogs = sl;
 		d.keepLayoutTake = klt.orElse(kl.orElse(false));
 		d.keepLayoutStore = kls.orElse(kl.orElse(false));
-		d.home = hm.orElse(null);
 		d.fillInOrder = fio;
 		d.fitItems();
 		return d;
@@ -133,11 +130,6 @@ public class GolemData {
 	/** Distributor setting: fill the inventories one after another from the area's first corner instead of splitting evenly (see superdoc/features/distributor.md "Modes"). Default off. */
 	public boolean fillInOrder;
 	public @Nullable UUID followPlayer;
-	/**
-	 * Chest Sorter home: where the golem works; it walks back when it strays too far (see superdoc/features/golem-safety.md).
-	 * Null for other professions and for old saves (set on the first tick). Lenient optional in the codec.
-	 */
-	public @Nullable GlobalPos home;
 
 	/** The chest the build pattern left where the copper block was; null for golems spawned any other way. */
 	public @Nullable BlockPos spawnChest;

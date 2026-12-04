@@ -18,7 +18,7 @@ instant; a 256-item haul takes seconds, like a hopper line.
 ## What counts
 
 Counted (spend budget): every item moved between a golem and a container block, both directions:
-Transporter take/insert, Cleaner insert, Distributor fetch/distribute/return, Crafter fetch/deliver, Lumber and Farmer fetch (axe, tool, saplings, seeds,
+Transporter and Chest Sorter take/insert, Cleaner insert, Distributor fetch/distribute/return, Crafter fetch/deliver, Lumber and Farmer fetch (axe, tool, saplings, seeds,
 bone meal) and delivery (including surplus to the input/seed chest), Smelter chest fetch/fuel fetch/deliver/return **and**
 the moves between its buffers and the furnaces (feed, fuel, collect), Butcher delivery (carry and XP bottles), food and
 weapon fetch. A tool swap counts as one item.
@@ -28,8 +28,6 @@ Not counted, on purpose:
 - Harvest and kill drops captured straight into the carry (Lumber logs, Farmer crops, Butcher drops).
 - Creating XP bottles (`GolemXp:fillSlot`), moves inside the golem (top-up of supply slots, crafting, XP store).
 - Player clicks in the golem menu: the limit is golem-only.
-- Chest Sorter: it runs vanilla's brain (one stack per trip, vanilla `TransportItemsBetweenContainers`), which we leave
-  untouched. Why: the vanilla behaviour is its own pacing and the mod only sets the visited-chest limit there.
 
 ## A visit spans ticks (the main risk)
 
@@ -40,7 +38,7 @@ used up **and** work remains, the visit is *cut short*: stay at the container, r
 step again next window. A transfer that ended with budget left is judged as before (full / empty).
 
 Per profession:
-- **Transporter**: `State.loading` keeps the golem at chest A until a take ends with budget left, so a partly loaded
+- **Transporter** (and the **Chest Sorter**, same pattern in `ChestSorterLogic`): `State.loading` keeps the golem at chest A until a take ends with budget left, so a partly loaded
   carry is not delivered early. Delivery just repeats until the carry is empty.
 - **Cleaner**: delivery repeats; the pick-up scan is unchanged.
 - **Crafter**: `State.sticky` (FETCH or DELIVER) overrides `decide` while that work remains; otherwise a half-filled

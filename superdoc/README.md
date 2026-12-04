@@ -15,7 +15,7 @@ Agent-facing documentation for the project. Start at the overview.
 - [features/gui.md](features/gui.md): server-side tabbed chest menu, Recipe and Inventory tabs for the Crafter, hand display, CMD icons, resource pack.
 - [features/assign-mode.md](features/assign-mode.md): armed next-click target assignment.
 - [features/transporter.md](features/transporter.md): Transporter profession and follow mode.
-- [features/chest-sorter.md](features/chest-sorter.md): Chest Sorter profession, waxed copper blocks raise the visited-chest limit.
+- [features/chest-sorter.md](features/chest-sorter.md): Chest Sorter profession: input chest to the chests of an area, only what can be placed, Transporter speed and inventory.
 - [features/cleaner.md](features/cleaner.md): Cleaner profession, picks up item entities in an area (max 16x16) into an output chest.
 - [features/crafter.md](features/crafter.md): Crafter profession, ghost 3x3 recipe, fetch from input, craft at a table, deliver to output.
 - [features/farmer.md](features/farmer.md): Farmer profession, farms a field (max 9x9): a hoe tills, plants and harvests, an axe harvests melons and pumpkins; seeds go to the seed chest.
@@ -28,7 +28,7 @@ Agent-facing documentation for the project. Start at the overview.
 - [features/freeze.md](features/freeze.md): Settings-tab Freeze toggle, a frozen golem does nothing and stands still so its inventory can be changed.
 - [features/keep-layout.md](features/keep-layout.md): two Settings-tab toggles for every golem, Keep layout (taking: never empties a stack, leaves 1) and (storing: never fills empty slots), so hand-laid-out chests stay intact.
 - [features/oxidation.md](features/oxidation.md): an oxidized golem's statue keeps its data, items and held item (block entity attachment), revival restores them, a mined statue drops the items; lenient `GolemData` codec and slot padding.
-- [features/golem-safety.md](features/golem-safety.md): removal log line, Chest Sorter home, Follow auto-off, dismount from vehicles, step out of blocks.
+- [features/golem-safety.md](features/golem-safety.md): removal log line, Follow auto-off, dismount from vehicles, step out of blocks.
 - [features/health.md](features/health.md): copper golems take damage only from players (void and /kill still kill) and regenerate 1 HP per 30 seconds; why (suffocation deaths).
 - [features/chunk-loading.md](features/chunk-loading.md): profession golems keep a 3x3 chunk area loaded and ticking (persistent ticket), limits.
 

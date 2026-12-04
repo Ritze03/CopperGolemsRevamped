@@ -134,27 +134,33 @@ public class FreezeTest {
 		helper.succeed();
 	}
 
-	/** The vanilla-brain Chest Sorter is frozen too: nothing is sorted while frozen, and it sorts after the unfreeze. */
+	/** The Chest Sorter is frozen too: nothing is sorted while frozen, and it sorts after the unfreeze. */
 	@GameTest(maxTicks = 1500)
 	public void frozenChestSorterDoesNotSort(GameTestHelper helper) {
 		floor(helper);
 		BlockPos src = new BlockPos(1, 1, 3);
 		BlockPos dst = new BlockPos(6, 1, 3);
-		helper.setBlock(src, Blocks.COPPER_CHEST.weathering().unaffected());
+		helper.setBlock(src, Blocks.CHEST);
 		helper.setBlock(dst, Blocks.CHEST);
 		ChestBlockEntity from = helper.getBlockEntity(src, ChestBlockEntity.class);
 		ChestBlockEntity to = helper.getBlockEntity(dst, ChestBlockEntity.class);
 		from.setItem(0, new ItemStack(Items.COBBLESTONE, 10));
+		to.setItem(0, new ItemStack(Items.COBBLESTONE, 1));
 		CopperGolem golem = helper.spawn(EntityTypes.COPPER_GOLEM, new BlockPos(3, 1, 4));
 		GolemService.changeProfession(helper.getLevel(), golem, ChestSorterProfession.ID);
+		GolemData data = GolemData.get(golem);
+		data.assignments.put("input", helper.absolutePos(src));
+		data.assignments.put("area_a", helper.absolutePos(new BlockPos(5, 0, 2)));
+		data.assignments.put("area_b", helper.absolutePos(new BlockPos(7, 0, 4)));
+		GolemData.save(golem, data);
 		freeze(golem, true);
 		Vec3 start = golem.position();
 		helper.runAfterDelay(200, () -> {
-			helper.assertTrue(total(from) == 10 && total(to) == 0, "sorted while frozen: source " + total(from) + ", destination " + total(to));
+			helper.assertTrue(total(from) == 10 && total(to) == 1, "sorted while frozen: source " + total(from) + ", destination " + total(to));
 			helper.assertTrue(golem.getMainHandItem().isEmpty(), "carries " + golem.getMainHandItem());
 			helper.assertTrue(golem.position().distanceTo(start) <= 0.5, "moved " + golem.position().distanceTo(start));
 			freeze(golem, false);
 		});
-		helper.succeedWhen(() -> helper.assertTrue(total(from) == 0 && total(to) == 10, "after unfreeze: source " + total(from) + ", destination " + total(to)));
+		helper.succeedWhen(() -> helper.assertTrue(total(from) == 0 && total(to) == 11, "after unfreeze: source " + total(from) + ", destination " + total(to)));
 	}
 }

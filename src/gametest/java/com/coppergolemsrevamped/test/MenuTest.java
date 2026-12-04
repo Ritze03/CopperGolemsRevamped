@@ -335,7 +335,7 @@ public class MenuTest {
 		helper.assertTrue(slot(f, 2, 5).mayPlace(new ItemStack(Items.WHEAT_SEEDS)) && !slot(f, 2, 5).mayPlace(stick), "seed slot");
 		for (int c = 0; c < 9; c++) helper.assertTrue(slot(f, 5, c).mayPlace(stick), "farmer carry slot " + c);
 
-		for (Identifier id : new Identifier[] {TRANSPORTER, CLEANER}) {
+		for (Identifier id : new Identifier[] {TRANSPORTER, CLEANER, SORTER}) {
 			CopperGolem g = helper.spawnWithNoFreeWill(EntityTypes.COPPER_GOLEM, new BlockPos(2, 1, 2));
 			GolemService.changeProfession(helper.getLevel(), g, id);
 			GolemMenu t = new GolemMenu(3, player.getInventory(), g, Tab.INVENTORY);
@@ -343,12 +343,9 @@ public class MenuTest {
 			for (int c = 0; c < 9; c++) helper.assertTrue(slot(t, 3, c).mayPlace(stick), id + " carry slot " + c);
 			helper.assertTrue(!slot(t, 4, 0).mayPlace(stick), id + " has exactly nine slots");
 		}
-		for (Identifier id : new Identifier[] {null, SORTER}) {
-			CopperGolem g = helper.spawnWithNoFreeWill(EntityTypes.COPPER_GOLEM, new BlockPos(2, 1, 2));
-			if (id != null) GolemService.changeProfession(helper.getLevel(), g, id);
-			GolemMenu t = new GolemMenu(4, player.getInventory(), g, Tab.INVENTORY);
-			helper.assertTrue(at(t, 3, 4).is(Items.BOOK) && name(at(t, 3, 4)).equals("No inventory"), id + " has no inventory");
-		}
+		CopperGolem none = helper.spawnWithNoFreeWill(EntityTypes.COPPER_GOLEM, new BlockPos(2, 1, 2));
+		GolemMenu noneMenu = new GolemMenu(4, player.getInventory(), none, Tab.INVENTORY);
+		helper.assertTrue(at(noneMenu, 3, 4).is(Items.BOOK) && name(at(noneMenu, 3, 4)).equals("No inventory"), "no profession has no inventory");
 		helper.succeed();
 	}
 
@@ -505,7 +502,12 @@ public class MenuTest {
 		GolemService.changeProfession(helper.getLevel(), sorter, SORTER);
 		sorter.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.APPLE));
 		GolemMenu sm = new GolemMenu(2, player.getInventory(), sorter);
-		helper.assertTrue(name(at(sm, 3, 3)).equals("Holding Apple") && name(at(sm, 3, 5)).startsWith("Next: "), "holding " + name(at(sm, 3, 3)));
+		boolean holding = false, next = false;
+		for (int col = 0; col < 9; col++) {
+			holding |= name(at(sm, 3, col)).equals("Holding Apple");
+			next |= name(at(sm, 3, col)).startsWith("Next: ");
+		}
+		helper.assertTrue(holding && next, "holding " + name(at(sm, 3, 3)));
 		helper.succeed();
 	}
 
@@ -790,12 +792,12 @@ public class MenuTest {
 		GolemData.save(t, ld);
 		GolemHandDisplay.sync(t);
 		helper.assertTrue(DisplayItems.is(t.getMainHandItem()), "axe shown");
-		GolemService.changeProfession(helper.getLevel(), t, SORTER, player);
+		GolemService.changeProfession(helper.getLevel(), t, null, player);
 		helper.assertTrue(t.getMainHandItem().isEmpty() && count(player, Items.IRON_AXE) == 1 && !hasDisplay(player, new GolemMenu(9, player.getInventory(), t)),
 			"the display copy is cleared and never handed over");
-		// a vanilla-brain profession shows nothing
+		// no profession shows nothing
 		GolemHandDisplay.sync(t);
-		helper.assertTrue(t.getMainHandItem().isEmpty(), "sorter keeps its hand to itself");
+		helper.assertTrue(t.getMainHandItem().isEmpty(), "a golem without a profession keeps its hand to itself");
 		helper.succeed();
 	}
 
