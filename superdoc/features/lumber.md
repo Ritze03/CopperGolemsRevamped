@@ -1,7 +1,7 @@
 # Lumber profession
 
 Works one assigned tree in a fixed cycle (plant, bone meal / wait and collect, fell, deliver), felling it from the ground. Needs an
-axe, which wears out. Id `coppergolemsrevamped:lumber`, `runsVanillaBrain = false`.
+axe, which wears out. Id `coppergolemsrevamped:lumber`.
 
 ## Entry points
 

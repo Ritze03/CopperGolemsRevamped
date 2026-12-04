@@ -1,7 +1,7 @@
 # Smelter profession
 
 Feeds up to 8 furnaces (furnace, blast furnace, smoker) in an assigned area from an input chest and a fuel chest and
-delivers the results to an output chest. Id `coppergolemsrevamped:smelter`, `runsVanillaBrain = false`. Code:
+delivers the results to an output chest. Id `coppergolemsrevamped:smelter`. Code:
 `profession/smelter/SmelterProfession:init` (declaration), `profession/smelter/SmelterLogic:tick` (loop).
 
 ## Declaration

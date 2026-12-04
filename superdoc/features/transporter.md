@@ -8,7 +8,7 @@ assignment), up to 9 full stacks per trip. Vanilla signatures behind this are in
 
 - `profession/transporter/TransporterProfession:init` declares it (id `coppergolemsrevamped:transporter`,
   slot group `carry` = 9 slots, max 64, `data.items` indices 0..8, plus the `filter` group (below); assigns `input`, `output`;
-  `runsVanillaBrain = false`; tick = `TransporterLogic::tick`).
+  tick = `TransporterLogic::tick`).
 - `profession/transporter/TransporterLogic:tick` is the work loop; static helpers below.
 - `ai/FollowMode:tick` is follow mode.
 

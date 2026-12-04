@@ -19,7 +19,7 @@ setting for 'Freeze', so the golem stops doing anything and the user can modify 
 After the chunk ticket and the hand display are handled (both stay as they are, a frozen golem keeps its chunk loaded
 and its hand display), `GolemTicker:tick` does `getNavigation().stop()`, `ai/Interact:closeChest` and returns. So:
 
-- no profession tick, no vanilla brain, no follow mode, no `WalkTo:tick`;
+- no profession tick, no follow mode, no `WalkTo:tick`;
 - navigation is stopped every tick, the golem stands still (tests allow 0.5 blocks);
 - a lid the golem holds open is closed at once (`closeChest` is what the lid sweep itself calls);
 - phase and transient state are kept: profession loops are stateless or keep their counters in transient maps that simply

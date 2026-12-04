@@ -49,7 +49,6 @@ public final class SmelterProfession {
 				new AssignSpec(INPUT, Component.literal("Assign Input Chest"), Kind.CHEST, 0, "the chest with the items to smelt"),
 				new AssignSpec(FUEL, Component.literal("Assign Fuel Chest"), Kind.CHEST, 0, "the chest with the fuel"),
 				new AssignSpec(OUTPUT, Component.literal("Assign Output Chest"), Kind.CHEST, 0, "the chest the results go to")),
-			false,
 			SmelterLogic::tick,
 			List.of(
 				"Feeds up to 8 furnaces (furnace, blast furnace, smoker) in the area, the 8 nearest to the input chest, and splits the items evenly between them.",

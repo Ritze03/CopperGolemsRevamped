@@ -50,7 +50,6 @@ public final class LumberProfession {
 				new AssignSpec(TREE, Component.literal("Assign Tree"), Kind.BLOCK, 0),
 				new AssignSpec(INPUT, Component.literal("Assign Input Chest"), Kind.CHEST, 0),
 				new AssignSpec(OUTPUT, Component.literal("Assign Output Chest"), Kind.CHEST, 0)),
-			false,
 			LumberLogic::tick,
 			LumberLogic::forget));
 	}

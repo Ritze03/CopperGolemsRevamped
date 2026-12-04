@@ -33,7 +33,6 @@ public final class DistributorProfession {
 				new AssignSpec(INPUT, Component.literal("Assign Input Chest"), Kind.CHEST, 0, "the chest the items are taken from"),
 				new AssignSpec(TARGETS, Component.literal("Assign Inventories"), Kind.AREA, MAX_AREA,
 					"two opposite corners of an area with chests, barrels, hoppers, droppers and so on")),
-			false,
 			DistributorLogic::tick,
 			List.of(
 				"Takes items from the input chest and splits them evenly between all inventories in the area (chests, barrels, hoppers, droppers, shulker boxes and so on).",

@@ -328,9 +328,9 @@ public class CoreFeedbackTest {
 		GolemTicker.rethrow = false; // same server thread, nothing interleaves before it is restored
 		try {
 			data.assignments = null; // the Transporter tick now throws a NullPointerException
-			GolemTicker.tick(helper.getLevel(), golem, () -> {});
+			GolemTicker.tick(helper.getLevel(), golem);
 			helper.assertTrue(GolemTicker.coolingDown(golem), "golem backs off");
-			GolemTicker.tick(helper.getLevel(), golem, () -> {});
+			GolemTicker.tick(helper.getLevel(), golem);
 		} finally {
 			data.assignments = good;
 			GolemTicker.rethrow = true;

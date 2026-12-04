@@ -2,7 +2,7 @@
 
 Takes items from an input chest and splits them evenly over every inventory in an assigned area (default), or fills them one
 after another (see [Modes](#modes)). Id
-`coppergolemsrevamped:distributor`, `runsVanillaBrain = false`. Code: `profession/distributor/DistributorProfession:init`
+`coppergolemsrevamped:distributor`. Code: `profession/distributor/DistributorProfession:init`
 (declaration), `profession/distributor/DistributorLogic:tick` (loop).
 
 Why (user request): "Also add a Distributor class, which takes an input and an area of inventories (chests, barrels,

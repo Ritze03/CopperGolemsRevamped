@@ -40,10 +40,14 @@ public abstract class CopperGolemMixin {
 		}
 	}
 
+	/**
+	 * The vanilla brain tick never runs: it is replaced by the mod's own tick, so a golem with a profession cannot run
+	 * vanilla's item transport and one without stands still. The original call is deliberately not made.
+	 */
 	@WrapOperation(method = "customServerAiStep", at = @At(value = "INVOKE",
 		target = "Lnet/minecraft/world/entity/ai/Brain;tick(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/LivingEntity;)V"))
 	private void cgr$gateBrain(Brain<CopperGolem> brain, ServerLevel level, LivingEntity body, Operation<Void> original) {
-		GolemTicker.tick(level, (CopperGolem) (Object) this, () -> original.call(brain, level, body));
+		GolemTicker.tick(level, (CopperGolem) (Object) this);
 	}
 
 	/** Slow regeneration for every copper golem (superdoc/features/health.md): 1 HP per 600 ticks, frozen or not. */

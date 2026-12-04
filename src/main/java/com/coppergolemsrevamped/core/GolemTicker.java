@@ -49,7 +49,7 @@ public final class GolemTicker {
 	 * in the Lumber code). Any RuntimeException from the mod's per-golem work is logged (rate-limited) and the golem's
 	 * profession tick is skipped for {@link #COOLDOWN_TICKS}, then retried.
 	 */
-	public static void tick(ServerLevel level, CopperGolem golem, Runnable vanillaBrainTick) {
+	public static void tick(ServerLevel level, CopperGolem golem) {
 		long now = level.getGameTime();
 		Long until = COOLDOWN_UNTIL.get(golem.getUUID());
 		if (until != null) {
@@ -57,7 +57,7 @@ public final class GolemTicker {
 			COOLDOWN_UNTIL.remove(golem.getUUID());
 		}
 		try {
-			tickUnsafe(level, golem, vanillaBrainTick);
+			tickUnsafe(level, golem);
 		} catch (RuntimeException e) {
 			if (rethrow) throw e;
 			UUID id = golem.getUUID();
@@ -112,8 +112,8 @@ public final class GolemTicker {
 		golem.snapTo(best.getX() + 0.5, best.getY(), best.getZ() + 0.5, golem.getYRot(), golem.getXRot());
 	}
 
-	/** Called in place of the vanilla brain tick; runs {@code vanillaBrainTick} only when the vanilla brain should run. */
-	private static void tickUnsafe(ServerLevel level, CopperGolem golem, Runnable vanillaBrainTick) {
+	/** Called in place of the vanilla brain tick, which never runs for a copper golem (mixin/CopperGolemMixin). */
+	private static void tickUnsafe(ServerLevel level, CopperGolem golem) {
 		GolemData data = GolemData.get(golem);
 		Profession p = GolemService.profession(golem);
 		// A minecart or boat picked the golem up: a working golem walks on its own, so it climbs out (golem-safety.md).
@@ -124,7 +124,7 @@ public final class GolemTicker {
 		if (p != null && TransporterProfession.ID.equals(p.id())) TransporterProfession.migrate(data); // old saves lack the filter slots
 		if (golem.tickCount % GolemHandDisplay.PERIOD == 0) GolemHandDisplay.sync(golem);
 		if (data.frozen) {
-			// Freeze: no profession tick, no vanilla brain, no follow, no WalkTo; phase and WalkTo state stay for the unfreeze.
+			// Freeze: no profession tick, no follow, no WalkTo; phase and WalkTo state stay for the unfreeze.
 			golem.getNavigation().stop();
 			Interact.closeChest(golem);
 			return;
@@ -137,8 +137,6 @@ public final class GolemTicker {
 		if (p == null) {
 			// No profession: stand still. Why: the vanilla brain wanders and moves items on its own.
 			golem.getNavigation().stop();
-		} else if (p.runsVanillaBrain()) {
-			vanillaBrainTick.run();
 		} else {
 			p.tick(level, golem, data);
 		}

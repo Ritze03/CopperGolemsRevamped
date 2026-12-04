@@ -49,7 +49,6 @@ public final class ButcherProfession {
 				new AssignSpec(TOOLS, Component.literal("Assign Tool Chest"), Kind.CHEST, 0, "the chest the golem takes its sword or axe from"),
 				new AssignSpec(FOOD, Component.literal("Assign Food Chest"), Kind.CHEST, 0, "the chest the breeding food is taken from"),
 				new AssignSpec(OUTPUT, Component.literal("Assign Output Chest"), Kind.CHEST, 0, "the chest the meat and other drops go to")),
-			false,
 			ButcherLogic::tick,
 			List.of(
 				"Keeps the animals in the area (max 16x16) at 8 adults per kind: the surplus adults are killed with the golem's sword or axe, Looting on it works.",

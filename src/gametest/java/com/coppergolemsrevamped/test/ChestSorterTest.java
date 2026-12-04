@@ -121,7 +121,6 @@ public class ChestSorterTest {
 		helper.assertTrue(s.slots().size() == 1 && sc != null && tc != null, "sorter has just the carry group");
 		helper.assertTrue(sc.count() == tc.count() && sc.maxStack() == tc.maxStack() && sc.row() == tc.row() && sc.col() == tc.col() && sc.inHand(),
 			"carry group differs from the Transporter's");
-		helper.assertTrue(!s.runsVanillaBrain(), "the sorter runs its own logic");
 		helper.succeed();
 	}
 
@@ -139,7 +138,7 @@ public class ChestSorterTest {
 		helper.succeed();
 	}
 
-	/** A sorter without assignments (also an old vanilla-brain save) idles with the usual "missing assignment" status. */
+	/** A sorter without assignments (also an old vanilla Chest Sorter save) idles with the usual "missing assignment" status. */
 	@GameTest(maxTicks = 200)
 	public void unassignedSorterIdles(GameTestHelper helper) {
 		floor(helper);

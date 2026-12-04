@@ -23,27 +23,26 @@ public record Profession(
 	Component name,
 	List<SlotGroup> slots,
 	List<AssignSpec> assigns,
-	boolean runsVanillaBrain,
 	Tick tick,
 	List<String> help,
 	Forget forget
 ) {
 	/** Declaration without help text; {@link Professions#register} fills it in from {@link ProfessionHelp}. */
 	public Profession(Identifier id, Component name, List<SlotGroup> slots, List<AssignSpec> assigns,
-		boolean runsVanillaBrain, Tick tick) {
-		this(id, name, slots, assigns, runsVanillaBrain, tick, List.of(), Forget.NONE);
+		Tick tick) {
+		this(id, name, slots, assigns, tick, List.of(), Forget.NONE);
 	}
 
 	/** Declaration without help text, with a {@link Forget} hook. */
 	public Profession(Identifier id, Component name, List<SlotGroup> slots, List<AssignSpec> assigns,
-		boolean runsVanillaBrain, Tick tick, Forget forget) {
-		this(id, name, slots, assigns, runsVanillaBrain, tick, List.of(), forget);
+		Tick tick, Forget forget) {
+		this(id, name, slots, assigns, tick, List.of(), forget);
 	}
 
 	/** Declaration with help text and no transient state to forget. */
 	public Profession(Identifier id, Component name, List<SlotGroup> slots, List<AssignSpec> assigns,
-		boolean runsVanillaBrain, Tick tick, List<String> help) {
-		this(id, name, slots, assigns, runsVanillaBrain, tick, help, Forget.NONE);
+		Tick tick, List<String> help) {
+		this(id, name, slots, assigns, tick, help, Forget.NONE);
 	}
 
 	/**

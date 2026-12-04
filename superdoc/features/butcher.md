@@ -2,7 +2,7 @@
 
 Keeps an animal pen at a fixed size: kills the surplus adults with a sword or axe (Looting works), breeds new animals with
 food from a chest and delivers the drops to an output chest, in a fixed cycle (breed, kill, deliver). Id `coppergolemsrevamped:butcher`,
-`runsVanillaBrain = false`. Closest templates: [cleaner.md](cleaner.md) (area, delivery) and [lumber.md](lumber.md)
+Closest templates: [cleaner.md](cleaner.md) (area, delivery) and [lumber.md](lumber.md)
 (phase machine, drops straight into the carry, tool from a chest, worn-tool swap, `ai/ToolSwing`, hand display).
 
 ## Entry points

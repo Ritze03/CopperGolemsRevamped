@@ -2,7 +2,7 @@
 
 Farms an assigned field of at most 9x9 with ONE tool. Hoe: tills ground, plants seeds, harvests mature crops. Axe:
 harvests only melon and pumpkin blocks. Seed items go back to the seed chest, everything else to the output chest.
-Id `coppergolemsrevamped:farmer`, `runsVanillaBrain = false`.
+Id `coppergolemsrevamped:farmer`.
 
 ## Entry points
 

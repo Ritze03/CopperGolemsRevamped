@@ -1133,7 +1133,7 @@ public class LumberTest {
 	@GameTest
 	public void lumberDeclaration(GameTestHelper helper) {
 		Profession p = Professions.get(LumberProfession.ID);
-		helper.assertTrue(p != null && !p.runsVanillaBrain(), "lumber not registered / runs the vanilla brain");
+		helper.assertTrue(p != null, "lumber not registered");
 		helper.assertTrue(p.inventorySize() == 12, "inventory size " + p.inventorySize());
 		helper.assertTrue(p.slots().stream().allMatch(Profession.SlotGroup::visible), "every lumber group is shown in the Inventory tab");
 		Profession.SlotGroup tool = p.slots().get(0), supplies = p.slots().get(1), carry = p.slots().get(2);

@@ -2,7 +2,7 @@
 
 Takes items from an **input chest** and puts them into the chests inside an assigned **area** (up to 16x16), but only items
 that some chest in the area can take. It moves at the Transporter's speed and has the Transporter's inventory. Id
-`coppergolemsrevamped:chest_sorter`, `runsVanillaBrain = false`.
+`coppergolemsrevamped:chest_sorter`.
 
 Why: user request, "takes an area of up to 16x16 and places items into the chests inside it; takes from an input chest and
 only takes items it can actually place; same speed and inventory as the Transporter". The earlier version was vanilla
@@ -83,8 +83,8 @@ an empty chest is never filled with a stackable item and such an item stays in t
 - `migrateLegacyItems` (waxed blocks of the oldest version were dropped at the golem): judged unnecessary now, because the
   old slot index 0 is a carry slot: a leftover waxed block just sits in the carry, is returned to the input chest or handed
   out on a profession change, nothing is lost.
-- The `runsVanillaBrain` flag and the vanilla-brain path in `GolemTicker` are still there as a generic mechanism but no
-  profession uses it any more.
+- The `runsVanillaBrain` flag of `Profession`, the vanilla-brain path in `GolemTicker` and its `Runnable` parameter: the
+  sorter was the last user, so the flag was deleted (the brain tick is replaced for every golem, see overview.md).
 
 ## Old saves
 

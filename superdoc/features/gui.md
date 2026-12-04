@@ -234,8 +234,7 @@ It is display only and built so it can never duplicate or reach a player:
   conversion (`dropPreservedEquipment`, loot drops) drop nothing from it. The real stack stays in `GolemData.items` and drops
   through `GolemService:dropAll` as before. The marker is persisted with the entity, so after a reload the copy is still
   recognised and refreshed or cleared.
-- A real held item (a leftover vanilla Chest Sorter carry from an old save, `setGuaranteedDrop`) always wins and is never overwritten; a vanilla-brain
-  profession shows nothing (`runsVanillaBrain`).
+- A real held item (a leftover vanilla Chest Sorter carry from an old save, `setGuaranteedDrop`) always wins and is never overwritten.
 - `GolemService:changeProfession` calls `releaseHand` first: a display copy is only cleared; a real held item goes to the
   player like the stored items (D9; the menu has no held cell any more, so this is how a carried item comes back), or drops at
   the golem without a player. The copy is never given out.
@@ -263,9 +262,9 @@ It is display only and built so it can never duplicate or reach a player:
   like a name tag), cleared for None. `GolemData.autoName` remembers the name we set; a different current name is the
   player's (name tag) and is never touched.
 - A running `ai/WalkTo` is cancelled.
-- Profession None: `GolemTicker:tick` stops navigation and skips the vanilla brain, so the golem stands still
-  (follow mode and walk-to still work). Why: the vanilla brain wanders and moves items on its own. No profession uses
-  `runsVanillaBrain` any more (the Chest Sorter was the last).
+- Profession None: `GolemTicker:tick` stops navigation and does nothing else, so the golem stands still
+  (follow mode and walk-to still work). Why: the vanilla brain wanders and moves items on its own, so it never runs
+  (`mixin/CopperGolemMixin:cgr$gateBrain`).
 
 ## Help text
 

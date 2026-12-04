@@ -13,8 +13,7 @@ import net.minecraft.world.item.ItemStack;
  * display copy that can never become a real item: it is a one-item copy marked with {@link DisplayItems}, its drop
  * chance is 0 (death and statue conversion drop nothing from it), and it is cleared on a profession change, on every
  * sync that finds nothing to show, and recognised after a reload by the marker.
- * Rules: a real held item (vanilla Chest Sorter carry) always wins and is never overwritten; a vanilla-brain
- * profession shows nothing. Which group is shown comes from {@link SlotGroup#shownInHand()}, not from profession code.
+ * Rules: a real held item (e.g. one left from the old vanilla Chest Sorter) always wins and is never overwritten. Which group is shown comes from {@link SlotGroup#shownInHand()}, not from profession code.
  * See superdoc/features/gui.md.
  */
 public final class GolemHandDisplay {
@@ -48,7 +47,7 @@ public final class GolemHandDisplay {
 
 	private static ItemStack wanted(CopperGolem golem) {
 		Profession p = GolemService.profession(golem);
-		if (p == null || p.runsVanillaBrain()) return ItemStack.EMPTY;
+		if (p == null) return ItemStack.EMPTY;
 		GolemData data = GolemData.get(golem);
 		for (SlotGroup g : p.slots()) {
 			if (!g.inHand()) continue;

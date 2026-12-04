@@ -35,7 +35,6 @@ public final class ChestSorterProfession {
 			List.of(
 				new AssignSpec(INPUT, Component.literal("Assign Input Chest"), Kind.CHEST, 0),
 				new AssignSpec(AREA, Component.literal("Assign Area"), Kind.AREA, MAX_AREA)),
-			false,
 			ChestSorterLogic::tick,
 			ChestSorterLogic::forget));
 	}

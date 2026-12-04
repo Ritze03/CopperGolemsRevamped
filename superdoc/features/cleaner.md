@@ -1,7 +1,7 @@
 # Cleaner profession
 
 Picks up item entities inside an assigned area and delivers them to an output chest. Id
-`coppergolemsrevamped:cleaner`, `runsVanillaBrain = false`, one slot group `carry` (9 slots, 64 each, any item).
+`coppergolemsrevamped:cleaner`, one slot group `carry` (9 slots, 64 each, any item).
 
 ## Entry points
 

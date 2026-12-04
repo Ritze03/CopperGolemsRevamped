@@ -1,7 +1,7 @@
 # Crafter profession
 
 Fetches ingredients from an input chest, crafts at an assigned crafting table and delivers the results to an output
-chest. Id `coppergolemsrevamped:crafter`, `runsVanillaBrain = false`.
+chest. Id `coppergolemsrevamped:crafter`.
 
 ## Entry points
 

@@ -433,7 +433,7 @@ public class ButcherTest {
 	@GameTest
 	public void butcherDeclaration(GameTestHelper helper) {
 		Profession p = Professions.get(ButcherProfession.ID);
-		helper.assertTrue(p != null && !p.runsVanillaBrain(), "registered, own tick");
+		helper.assertTrue(p != null, "registered");
 		helper.assertTrue(p.inventorySize() == 12, "slots: " + p.inventorySize());
 		helper.assertTrue(p.group("tool").inHand() && p.group("tool").count() == 1, "tool group shown in hand");
 		helper.assertTrue(p.group("food").count() == ButcherProfession.FOOD_SLOTS && p.group("carry").count() == 9, "food and carry groups");
