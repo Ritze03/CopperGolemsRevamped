@@ -27,7 +27,7 @@ For every container a golem takes from or puts into:
 
 - **Unstackable items (max stack size 1)**, e.g. tools and weapons: taken and returned normally, empty slots allowed.
   Why: a tool chest slot holding one axe could otherwise never be used, which would break Lumber, Farmer and Butcher
-  (they fetch and return tools). The Chest Sorter still picks the destination chest by vanilla's rule for them (see below).
+  (they fetch and return tools). The Chest Sorter still picks the destination chest by the "holds the same item" rule for them (see below).
 - **Furnace slots** (`AbstractFurnaceBlockEntity`: furnace, blast furnace, smoker): the Smelter's feed and collect.
   Why: machine slots, not a human layout. The Smelter's chests do follow the rules.
 
@@ -64,41 +64,27 @@ For every container a golem takes from or puts into:
 | Distributor (`DistributorLogic`) | `planFetch`, `takeAll` from the input | `insertAll` into targets, `insert` of the return |
 | `core/GolemMending` | `bottlesIn`, `takeBottle` | - |
 | `core/GolemXp:deliver` | - | `insertAll` of bottles |
-| Chest Sorter mixin | pick-up leaves 1 (`cgr$pickSlot` with `take`) | destination test, put-down, destination filter of the pick-up |
+| Chest Sorter (`ChestSorterLogic`) | `takePlaceable` (`takeable`, leaves 1) | `roomFor` / `targets` (destination test and pick-up filter), `TransferBudget.insert` |
 
 - A golem with a fixed destination must not take what the destination can never accept, or it carries it forever:
   the Transporter takes only types B accepts and returns a refused carry to A ([transporter.md](transporter.md) "Types B
   refuses"); the Cleaner leaves ground items the output chest has no stack for ([cleaner.md](cleaner.md) "Keep layout").
   Both are storing-side checks.
-- Chest Sorter (vanilla brain): `mixin/TransportItemsBetweenContainersMixin`, three HEAD injections, each acting by its
-  own flag (`cgr$take` / `cgr$store`; both off = vanilla): `doReachedTargetInteraction` (a source qualifies if `cgr$pickSlot`
-  finds a slot, when either flag is on; a destination if `cgr$accepts` the held item, only with storing), `pickUpItems`
-  (the `cgr$pickSlot` slot, at most 16, leaves 1 with taking) and `putDownItem` (`TransporterLogic:insertStack`, only with
-  storing). Why reimplemented and not redirected: vanilla's `matchesGettingItemsRequirement` / `matchesLeavingItemsRequirement` /
-  `addItemsToContainer` are static and know neither the golem nor the flags.
-  - `cgr$accepts(container, stack)` (storing rule): stackable = a non-full stack of the same item (`canInsert`); unstackable =
-    vanilla's `matchesLeavingItemsRequirement` (container empty, or a slot with `ItemStack.isSameItem`) plus a free slot. Why: the
-    exemption is about not blocking tool slots, not about letting an axe into any chest with a free slot; vanilla's sorter
-    puts an axe only into an empty chest or one that already holds an axe, and Keep layout must not loosen that.
-  - `cgr$pickSlot(body, source, take, store)`: the first slot with items to spare (taking: `takeable`, else any item) and,
-    with storing on, whose type some destination accepts; destinations =
-    `cgr$destinations`, the chests vanilla's `getTransportTarget` could pick (chest block entities in loaded chunks in the
-    shadowed `getTargetSearchArea`, matching the shadowed `destinationBlockType`, not locked, not blocked; reachability
-    and the visited memory are not checked). Why skip and not rotate: vanilla never gives a held item back. A place
-    failure only drops the target, the golem tries the next destination, and after the visited limit it waits 140 ticks
-    and starts over, still holding it. So taking a type no chest accepts would block every later slot for good; skipping
-    such types at pick-up time needs no extra state and fits the state machine (no slot = pick-up failure, so the golem
-    moves on to the next copper chest or the 140-tick wait). A matching chest that is in range but unreachable still
-    blocks, as in vanilla. Without storing the destination side is vanilla, so no filter is applied.
+- Chest Sorter: `profession/chest_sorter/ChestSorterLogic`, see [chest-sorter.md](chest-sorter.md). Taking: `takePlaceable`
+  leaves 1 per slot (`TransporterLogic:takeable`). Storing: `TransporterLogic:roomFor` counts no empty slots for a stackable
+  item, so an empty chest is not a target for it and such an item is not picked up. Unstackable items keep the "chest holds
+  the same item (`isSameItem`), or is empty" rule. Why: Keep layout must not loosen it: the exemption is about not blocking
+  tool slots, not about letting an axe into any chest with a free slot. The old vanilla-brain version did this with
+  `mixin/TransportItemsBetweenContainersMixin` (pick-up, put-down and destination injections); it was deleted with the
+  rework because the sorter no longer runs the vanilla brain.
 
 ## Tests
 
 `KeepLayoutTest`: `transporterKeepsLayout` (both on: A keeps 1 per slot, B's empty slots stay empty, same-item slots filled),
 `takeOnlyLeavesOnePerSlotAndFillsEmptySlots` (A keeps 1, B's empty slots are used), `storeOnlyEmptiesSourceAndNeverFillsEmptySlots`
 (A emptied of what B can take, B's empty slots stay empty), `offMovesEverythingAndFillsEmptySlots`, `ruleOnContainers`
-(count-1, merge only, unstackable exemption), `furnaceSlotsAreExempt`, `chestSorterKeepsLayout`, `chestSorterNeverFillsEmptySlots`,
-`chestSorterUnstackableKeepsVanillaRule` (an axe skips a nearer chest with free slots but only a stick and goes to the chest
-holding an axe), `chestSorterSkipsTypesNoChestTakes` (cobblestone in slot 0 with no matching stack anywhere stays, the
-sticks behind it are sorted). `GolemDataTest:legacyKeepLayoutMigrates`. `MenuTest:settingsKeepLayoutToggles`. Transporter and
+(count-1, merge only, unstackable exemption), `furnaceSlotsAreExempt`. Chest Sorter: `ChestSorterTest:keepsLayout`, `keepLayoutNeverFillsEmptyChest`,
+`unstackableGoesToChestHoldingIt` (an axe skips a nearer chest with free slots but only a stick and goes to the chest
+holding an axe). `GolemDataTest:legacyKeepLayoutMigrates`. `MenuTest:settingsKeepLayoutToggles`. Transporter and
 Cleaner: `TransporterTest:keepLayoutLeavesTypesBCannotTake`, `TransporterTest:carryBRefusesGoesBackToA`,
 `CleanerTest:keepLayoutLeavesUndeliverableTypes`. The other professions' tests set both flags.

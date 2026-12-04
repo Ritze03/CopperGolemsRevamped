@@ -74,7 +74,7 @@ Rows 1..5 are the tab content on orange stained-glass filler (tooltip hidden).
 
 (2,4) profession icon named `<Profession> — <doing>`. Row 3: `Carrying N items` (bundle; counts every shown slot that
 is not a 1-stack tool slot; omitted for professions without slots), for a profession with a `tool` group the tool with
-`Durability x/y` or `No tool`, `Holding X` when the golem's real main hand holds something (vanilla Chest Sorter carry,
+`Durability x/y` or `No tool`, `Holding X` when the golem's real main hand holds something (a leftover vanilla carry,
 read-only; a hand display copy never counts), and a `Next: ...` line (compass). Columns: 1 icon [4], 2 [3,5], 3 [3,4,5],
 4 [1,3,5,7]. The texts come from `profession/ProfessionStatus` (a default per profession; live where the logic exposes
 a value cheaply: Lumber's `LumberLogic:phaseOf`, the Crafter's recipe; "Waiting for targets" while an assign is missing;
@@ -86,7 +86,7 @@ One column per `AssignSpec`: 1 spec col 4, 2 cols [3,5], 3 cols [2,4,6], 4 cols 
 (lore: how to click, `Max NxN` for areas, then `Current: x, y, z` / `a to b (WxD)` or `Not set`); clicking closes the menu
 and arms `AssignMode` (see [assign-mode.md](assign-mode.md)). Row 3 **Show** (spyglass): `WalkTo:toBlock` (block) or
 `WalkTo:outline` (area), or a chat line "<target> is not set." Row 4 **Clear** (barrier): removes `key` (areas:
-`key_a` and `key_b`), saves, confirms in chat. No specs (None, Chest Sorter): (3,4) a book "This profession needs no
+`key_a` and `key_b`), saves, confirms in chat. No specs (None): (3,4) a book "This profession needs no
 targets". More than 4 specs are not shown (none exist; `everyProfessionHasHelp` asserts at most 4).
 
 ### Inventory
@@ -94,8 +94,8 @@ targets". More than 4 specs are not shown (none exist; `everyProfessionHasHelp` 
 The slot groups of the profession, placed by explicit cells (see "Slot layout" below), each with an optional label icon
 (name + lore, non-interactive; a `\n` in the declared lore starts a new line). Lumber: label (1,3) "Axe" with the tool slot (2,3); label (1,5) "Supplies" with slots
 (2,5),(2,6); label (4,4) "Carry" with nine slots across row 5. Farmer: "Tool" (1,3) / slot (2,3), "Seeds" (1,5) / slot (2,5),
-"Carry" (4,4) / row 5. Transporter and Cleaner: "Carry" (2,4) with nine slots in row 3. Crafter: see below. None and Chest
-Sorter: (3,4) a book "No inventory". A recipe group (`SlotGroup:recipe`) is never shown here, only on the Recipe tab.
+"Carry" (4,4) / row 5. Transporter, Cleaner and Chest Sorter: "Carry" (2,4) with nine slots in row 3. Crafter: see below. None:
+(3,4) a book "No inventory". A recipe group (`SlotGroup:recipe`) is never shown here, only on the Recipe tab.
 
 ### Settings
 
@@ -234,7 +234,7 @@ It is display only and built so it can never duplicate or reach a player:
   conversion (`dropPreservedEquipment`, loot drops) drop nothing from it. The real stack stays in `GolemData.items` and drops
   through `GolemService:dropAll` as before. The marker is persisted with the entity, so after a reload the copy is still
   recognised and refreshed or cleared.
-- A real held item (vanilla Chest Sorter carry, `setGuaranteedDrop`) always wins and is never overwritten; a vanilla-brain
+- A real held item (a leftover vanilla Chest Sorter carry from an old save, `setGuaranteedDrop`) always wins and is never overwritten; a vanilla-brain
   profession shows nothing (`runsVanillaBrain`).
 - `GolemService:changeProfession` calls `releaseHand` first: a display copy is only cleared; a real held item goes to the
   player like the stored items (D9; the menu has no held cell any more, so this is how a carried item comes back), or drops at
@@ -264,8 +264,8 @@ It is display only and built so it can never duplicate or reach a player:
   player's (name tag) and is never touched.
 - A running `ai/WalkTo` is cancelled.
 - Profession None: `GolemTicker:tick` stops navigation and skips the vanilla brain, so the golem stands still
-  (follow mode and walk-to still work). Why: the vanilla brain wanders and moves items on its own. Chest Sorter keeps
-  `runsVanillaBrain = true`.
+  (follow mode and walk-to still work). Why: the vanilla brain wanders and moves items on its own. No profession uses
+  `runsVanillaBrain` any more (the Chest Sorter was the last).
 
 ## Help text
 

@@ -23,7 +23,7 @@ public enum Tab {
 		"Each profession has its own targets: chests, blocks or an area.",
 		"Click a target icon, then right-click a block in the world to set it.",
 		"Show makes the golem walk to the target; Clear removes it.",
-		"Chest Sorter and None have no targets.")),
+		"None has no targets.")),
 	RECIPE("Recipe", "The recipe the golem follows", null, Items.KNOWLEDGE_BOOK, List.of(
 		"The grid is the recipe. Click a cell with an item to set it (the item is not used up), click with an empty hand to clear it.",
 		"Nothing here is a real item; the ingredients live on the Inventory tab.")),

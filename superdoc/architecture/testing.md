@@ -37,10 +37,11 @@ Per class, with the `@GameTest` method count. Detail of what each test checks is
   conserved), `realOutputIsStillTakeOnly`, `handToolIsDisplayOnlyAndNeverDrops` (kills a golem, counts the drops), `vanillaThrowNeverSeesTheDisplayCopy`,
   `handDisplayRules`. The mock player (`makeMockServerPlayerInLevel`) can open and close menus, so reopen paths run too.
   See [gui.md](../features/gui.md).
-- `ChestSorterTest` (9, plus `sorterWalksBackHome`, `sorterWithoutHomeGetsOne`, [golem-safety.md](../features/golem-safety.md)): `visitedLimit`, `legacyItemsAreDropped` (`GolemTicker:tick` migrates old waxed-copper items),
-  `menuWithoutSlotGroups` (same 6-row menu), `mixinAppliesLimit`, `sortsFreshGolem`,
-  `sortsWaxedOxidizedSourceIntoMatchingChest` (a waxed oxidized copper chest as the source), `sortsAfterBeingTransporter`
-  ([chest-sorter.md](../features/chest-sorter.md)).
+- `ChestSorterTest` (12): `sameInventoryAsTransporter`, `areaLimit16`, `unassignedSorterIdles`, `sortsIntoHoldingChestElseEmpty`,
+  `unplaceableItemsStayInTheInput`, `takesOnlyWhatFits`, `overflowGoesToAnEmptyChest`, `chestsOutsideTheAreaAreIgnored`,
+  `keepsLayout`, `keepLayoutNeverFillsEmptyChest`, `unstackableGoesToChestHoldingIt`, `movesAtTheTransferLimit`
+  ([chest-sorter.md](../features/chest-sorter.md)). Each sets its own input chest and an area on the test's floor; chests
+  outside the area (neighbour tests) never interfere, which the old 32-block vanilla search did not guarantee.
 - `CleanerTest` (11): `cleansItemsInsideArea`, `areaLimit16`, `partialPickupConservesItems`, `borderItemIgnored`,
   `skipRuleExpires`, `deliversWhenOnlySkippedItemsRemain`, `unreachableItemDoesNotBlock`, `pickupWorksFromSpawnTick`,
   `opensOutputChestWhenDelivering`, `keepLayoutDeliversOnlyOntoMatchingStacks`, `keepLayoutLeavesUndeliverableTypes` ([cleaner.md](../features/cleaner.md)).
@@ -72,7 +73,7 @@ Per class, with the `@GameTest` method count. Detail of what each test checks is
 - `FreezeTest` (5): `frozenTransporterMovesNothing` (200 ticks, chests unchanged, golem within 0.5 blocks),
   `unfreezingResumesTheWork`, `freezingClosesAnOpenLidAndStops`, `frozenSurvivesSaveLoad`, `frozenChestSorterDoesNotSort`
   ([freeze.md](../features/freeze.md)).
-- `KeepLayoutTest` (10): Keep layout for the Transporter (A keeps 1 per slot, B's empty slots stay empty), the plain-container rule incl. the unstackable and furnace exemptions, off-case, taking-only (`takeOnlyLeavesOnePerSlotAndFillsEmptySlots`) and storing-only (`storeOnlyEmptiesSourceAndNeverFillsEmptySlots`), and the Chest Sorter mixin (`chestSorterKeepsLayout`, `chestSorterNeverFillsEmptySlots`, `chestSorterUnstackableKeepsVanillaRule`, `chestSorterSkipsTypesNoChestTakes`) ([keep-layout.md](../features/keep-layout.md)). The two "no chest takes it" sorter tests use echo shards, an item no other test uses: the sorter's 32-block search area reaches neighbour tests' chests, and a neighbour chest holding cobblestone accepted the "unwanted" cobblestone (flaky `hand 9 minecraft:cobblestone`).
+- `KeepLayoutTest` (6): Keep layout for the Transporter (A keeps 1 per slot, B's empty slots stay empty), the plain-container rule incl. the unstackable and furnace exemptions, off-case, taking-only (`takeOnlyLeavesOnePerSlotAndFillsEmptySlots`) and storing-only (`storeOnlyEmptiesSourceAndNeverFillsEmptySlots`). The Chest Sorter's Keep layout cases live in `ChestSorterTest` ([keep-layout.md](../features/keep-layout.md)).
 - `ChunkLoadTest` (9, plus `unreachableFarTargetIsGivenUp`, `golemsDoNotUsePortals`): `workingGolemHoldsTicket`, `ticketMovesWithGolem`, `releasedOnNone`, `releasedOnDiscard`,
   `sharedTicketStaysForOtherGolem`, `ticketSurvivesSaveLoad`, `unloadedTargetIsNeverLoaded` (a far chest B is never
   loaded, see "Unloaded targets") ([chunk-loading.md](../features/chunk-loading.md)).

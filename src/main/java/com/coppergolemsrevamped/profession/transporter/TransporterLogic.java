@@ -293,11 +293,6 @@ public final class TransporterLogic {
 		return layoutRule(keepLayout, src, in) ? in.getCount() - 1 : in.getCount();
 	}
 
-	/** Keep layout insert of one stack (Chest Sorter mixin): adds into {@code dst}, returns the remainder. */
-	public static ItemStack insertStack(ItemStack stack, Container dst, boolean keepLayout) {
-		return addTo(null, stack, dst, Integer.MAX_VALUE, keepLayout);
-	}
-
 	/**
 	 * True when {@code stack} would at least partly fit into {@code dst} under the keep layout rule (no change made). Mirrors
 	 * {@link #addTo}, {@code canPlaceItem} included, so a "yes" here means an insert really moves something.
@@ -310,6 +305,19 @@ public final class TransporterLogic {
 			if (room && dst.canPlaceItem(i, stack)) return true;
 		}
 		return false;
+	}
+
+	/** How many items of {@code stack} {@code dst} could take under the keep layout rule (no change made); same rules as {@link #canInsert}. */
+	public static int roomFor(Container dst, ItemStack stack, boolean keepLayout) {
+		boolean layout = layoutRule(keepLayout, dst, stack);
+		int cap = Math.min(stack.getMaxStackSize(), dst.getMaxStackSize());
+		int room = 0;
+		for (int i = 0; i < dst.getContainerSize(); i++) {
+			ItemStack cur = dst.getItem(i);
+			int r = cur.isEmpty() ? (layout ? 0 : cap) : ItemStack.isSameItemSameComponents(cur, stack) ? cap - cur.getCount() : 0;
+			if (r > 0 && dst.canPlaceItem(i, stack)) room += r;
+		}
+		return room;
 	}
 
 	/** True when some carried stack would at least partly fit into {@code dst} ({@link #canInsert}). */

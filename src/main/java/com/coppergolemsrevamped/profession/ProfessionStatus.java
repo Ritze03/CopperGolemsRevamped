@@ -5,6 +5,7 @@ import com.coppergolemsrevamped.core.GolemData;
 import com.coppergolemsrevamped.profession.Profession.AssignSpec;
 import com.coppergolemsrevamped.profession.Profession.Kind;
 import com.coppergolemsrevamped.profession.butcher.ButcherLogic;
+import com.coppergolemsrevamped.profession.chest_sorter.ChestSorterLogic;
 import com.coppergolemsrevamped.profession.crafter.CrafterLogic;
 import com.coppergolemsrevamped.profession.distributor.DistributorLogic;
 import com.coppergolemsrevamped.profession.lumber.LumberLogic;
@@ -43,10 +44,10 @@ public final class ProfessionStatus {
 		if (p == null) return "Idle";
 		if (data.following) return "Following you";
 		if (WalkTo.active(golem)) return "Walking to a target";
-		if (p.runsVanillaBrain()) return "Sorting items between chests";
 		if (missing(p, data) != null) return "Waiting for targets";
 		return switch (p.id().getPath()) {
 			case "transporter" -> transporter(golem, data);
+			case "chest_sorter" -> ChestSorterLogic.status(golem);
 			case "butcher" -> ButcherLogic.status(golem);
 			case "cleaner" -> "Picking up loose items";
 			case "farmer" -> "Farming the field";
@@ -65,9 +66,9 @@ public final class ProfessionStatus {
 		if (p == null) return "Next: wait for a profession";
 		if (data.following) return "Next: work again when Follow is off";
 		AssignSpec m = missing(p, data);
-		if (m != null && !p.runsVanillaBrain()) return "Next: set " + m.label().getString();
+		if (m != null) return "Next: set " + m.label().getString();
 		return switch (p.id().getPath()) {
-			case "chest_sorter" -> "Next: sort the next item";
+			case "chest_sorter" -> "Next: take the next placeable item from the input chest";
 			case "transporter" -> "Next: deliver to chest B";
 			case "cleaner" -> "Next: deliver to the output chest";
 			case "butcher" -> "Next: deliver the drops to the output chest";

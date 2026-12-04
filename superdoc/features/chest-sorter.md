@@ -1,92 +1,99 @@
 # Chest Sorter profession
 
-Vanilla sorting behaviour (`runsVanillaBrain = true`, no assigns, tick is a no-op, **no slot groups**: the GUI
-is just the control row). The one change: the golem visits up to **64** chests before it gives up and wanders
-(vanilla: 10).
+Takes items from an **input chest** and puts them into the chests inside an assigned **area** (up to 16x16), but only items
+that some chest in the area can take. It moves at the Transporter's speed and has the Transporter's inventory. Id
+`coppergolemsrevamped:chest_sorter`, `runsVanillaBrain = false`.
 
-## Setup rule (what vanilla requires)
-
-Chest Sorter adds nothing to the sorting itself, so a setup that does not match vanilla's rule looks like
-"does nothing". The rule (`CopperGolemAi`, `TransportItemsBetweenContainers`):
-
-- **Source**: a copper chest (`BlockTags.COPPER_CHESTS`: any oxidation stage, waxed or not) holding items.
-  The golem takes up to 16 of the first non-empty slot.
-- **Destination**: only a regular `Chest` or `TrappedChest`. Barrels, shulker boxes, hoppers and copper chests
-  are never destinations.
-- The destination accepts the item only if it is **empty or already holds the same item type** in some slot
-  (components ignored). A chest full of other things is skipped, and the golem tries the next one.
-- Both within 32 blocks horizontally and 8 vertically; not locked or blocked (block above a chest), a double
-  chest counts as one.
-- After visiting 64 chests (vanilla golems: 10) with no match, or when nothing is reachable, the golem
-  wanders for 140 ticks before trying again. A fresh golem also waits 60-99 ticks before its first trip.
-- The golem must not be following the player, and (Chest Sorter or not) panicking stops the behaviour.
-
-Why: vanilla sorting is the whole feature; the mod only raises the visited limit.
+Why: user request, "takes an area of up to 16x16 and places items into the chests inside it; takes from an input chest and
+only takes items it can actually place; same speed and inventory as the Transporter". The earlier version was vanilla
+sorting with a higher visited-chest limit and no targets.
 
 ## Entry points
 
-- `profession/chest_sorter/ChestSorterProfession:init` declares it (id `coppergolemsrevamped:chest_sorter`, empty
-  slot list).
-- `ChestSorterProfession:visitedLimit` returns 64 for a Copper Golem with this profession, 10 for any other body.
-- `ChestSorterProfession:migrateLegacyItems` drops items an old save left in the list (see below).
-- `mixin/TransportItemsBetweenContainersMixin` applies the limit.
+- `profession/chest_sorter/ChestSorterProfession:init` declares it: slot group `carry` (the Transporter's:
+  `TransporterProfession:CARRY_SLOTS` = 9 slots, max 64, same GUI cells, shown in the hand; no filter group); assigns `input`
+  (`Kind.CHEST`, "Assign Input Chest") and `area` (`Kind.AREA`, "Assign Area", max 16); tick `ChestSorterLogic::tick`.
+- `profession/chest_sorter/ChestSorterLogic:tick` is the work loop; `ChestSorterLogic:status` feeds the Status tab.
 
-## Visited limit
+## Setup
 
-Why: an earlier version let waxed copper blocks in a GUI slot raise the limit (10 + blocks). The user removed
-the whole upgrade mechanic and set a fixed 64. The limit stays per golem (not a global constant change), so
-other golems keep vanilla's 10.
+- **Assign Input Chest**: any container the Transporter accepts as a source (`TransporterLogic:containerAt`), not only
+  copper chests. A golem built next to a chest gets it prefilled (the first CHEST assign, `GolemService:prefillSpawnChest`).
+- **Assign Area**: two opposite corners, footprint at most 16x16 (see [assign-mode.md](assign-mode.md): a larger request is
+  capped to 16x16 at assign time, not refused; `AssignMode:areaFits` / `clampCorner`). The box is the Cleaner's
+  (`CleanerLogic:box`, key `area_a` / `area_b`): x/z inclusive, y from the lower click to the higher click +2.
+  Why shared: same mechanism the user named, and chests sit on the clicked floor blocks, so the Y rule has to include the
+  blocks above the click.
+- Unassigned (also an old save that was a vanilla Chest Sorter): the golem idles, Status shows "Waiting for targets" and
+  "Next: set Assign Input Chest" like every other profession.
 
-## Mixin
+## Which chest an item goes to
 
-`@ModifyConstant(method = "setVisitedBlockPos", constant = @Constant(intValue = 10))` on
-`TransportItemsBetweenContainers`; the handler also takes the target's args (`body, level, target`) and
-returns `visitedLimit(body)`. `setVisitedBlockPos` has exactly one `10`: the `size() > 10` check. The `50` in
-`markVisitedBlockPosAsUnreachable` is a separate limit and is untouched.
+(Defaults chosen by the lead for this task; the user can change them.)
 
-Why: vanilla's limit is the bare literal 10 (`MAX_VISITED_POSITIONS` is inlined and unused), so the 11th
-distinct chest triggers the 140-tick wander cooldown. The limit must be per golem, so the literal cannot just be changed globally: the mixin consults the body.
-Golems without the profession get 10 back, i.e. unchanged vanilla.
+- **Destinations** = every container block entity in the area box in loaded chunks (`ChestSorterLogic:destinations`), i.e.
+  everything the Transporter can deliver to (chests, barrels, shulker boxes, copper chests, hoppers, furnaces ... subject
+  to `canPlaceItem`), except the input chest. A double chest counts once.
+- An item goes to a chest that **already holds the same item type** (`ItemStack.isSameItem`, components ignored, as
+  vanilla's sorter does) and has room. Only when no such chest has room does it go to a **completely empty** chest.
+  A chest that is full, or holds only other types, is skipped (`ChestSorterLogic:targets`). With several candidates the
+  nearest to the golem wins.
+- Overflow: a chest that holds the type but is full does not block the empty-chest fallback. Judgement call: the literal
+  "only when no chest holds it" would strand overflow in the input chest forever; vanilla also moves on to the next chest
+  when one is full.
+- **Placeable check on pick-up** (`ChestSorterLogic:takePlaceable`): per input slot the golem takes
+  `min(items in the slot, total room in the item's targets - what it already carries of it, budget)`. An item with no
+  target stays in the input chest and is never picked up, so the golem never holds something it cannot place.
+  Why: vanilla's sorter picked up first and then carried the item around forever when no chest wanted it; the user wants
+  it never to pick it up.
+- Delivery goes by trips: one target container per trip for the carried stacks that belong there; other carried types get
+  their own trips. If nothing in the area takes the carry any more (chests changed meanwhile), the golem returns it to the
+  input chest (Transporter's "return trip") instead of idling with it.
+- The area chests are rescanned for every decision (take, choosing a target, arrival), not cached: chests filling up or
+  changing mid-trip are handled by re-choosing.
 
-The Chest Sorter is not subject to the mod's transfer limit: it runs vanilla's brain (one stack per trip). See [../architecture/transfer-limit.md](../architecture/transfer-limit.md).
+## Same speed and inventory as the Transporter
+
+- Inventory: the same carry group (9 slots, 64 each, same cells and hand display). Test `sameInventoryAsTransporter`.
+- Speed: `Interact:approach` at speed 1.0, lid open/close via `Interact:openChest`, and every move through the
+  `TransferBudget` (16 items per 5 ticks; see [../architecture/transfer-limit.md](../architecture/transfer-limit.md)). A take
+  cut short by the budget stays at the chest (`State.loading`) and continues next window, exactly like the Transporter's.
+- Reused from `TransporterLogic`: `carry`, `containerAt`, `takeable`, `takeAll`, `insertAll` (via `TransferBudget`),
+  `isEmpty`, plus `roomFor` (new, how many items a container can take under Keep layout; next to `canInsert`). Not copied.
+- Not carried over: the Transporter's far-walk give-up for chests in unloaded chunks. The sorter treats an unloaded input
+  chest as "missing" and retries in 40 ticks; the area is at most 16x16 and assigned near the golem.
 
 ## Keep layout
 
-With the golem's Keep layout settings on (see [keep-layout.md](keep-layout.md)) the same mixin class also changes the pick-up
-and put-down, each part by its own flag. **Taking** (`keepLayoutTake`): a source needs a slot with more than 1 item and the
-golem leaves 1 behind. **Storing** (`keepLayoutStore`): a destination needs a stack of the same item to merge into, empty
-slots are never used, and the pick-up only takes types some destination accepts. With a flag off, that part stays vanilla. Unstackable items keep vanilla's rule: only a chest that is empty or
-already holds the same item (`isSameItem`) takes them. A type no destination in range can take is left in the copper
-chest (the golem picks the next slot), because vanilla never returns a held item and would carry it forever, blocking the
-rest of the copper chest. Details and the why: [keep-layout.md](keep-layout.md) "Where".
+Same semantics as the Transporter ([keep-layout.md](keep-layout.md)): **Take** on leaves 1 in each input slot
+(`TransporterLogic:takeable`); **Store** on only merges into non-empty same-item slots (`roomFor` counts no empty slots), so
+an empty chest is never filled with a stackable item and such an item stays in the input chest. Unstackable items keep the
+"chest holds the same item, or is empty" rule (the rule above already is that), Keep layout does not loosen it.
+
+## Removed with the rework
+
+- `mixin/TransportItemsBetweenContainersMixin` (visited limit 64 and the Keep layout injections): only the sorter ran the
+  vanilla `TransportItemsBetweenContainers` brain, so the whole mixin became dead.
+- `ChestSorterProfession:visitedLimit`, `migrateLegacyItems`, `walkHome` (home), `GolemData:home` and its codec field. The
+  home existed only because the vanilla brain strolled away. Old saves with a `home` field load fine (lenient codec ignores
+  the unknown field).
+- `migrateLegacyItems` (waxed blocks of the oldest version were dropped at the golem): judged unnecessary now, because the
+  old slot index 0 is a carry slot: a leftover waxed block just sits in the carry, is returned to the input chest or handed
+  out on a profession change, nothing is lost.
+- The `runsVanillaBrain` flag and the vanilla-brain path in `GolemTicker` are still there as a generic mechanism but no
+  profession uses it any more.
 
 ## Old saves
 
-Saves from the waxed-block version hold waxed copper blocks in `GolemData.items` index 0. `migrateLegacyItems`
-drops them at the golem (`GolemService:dropAll`) and clears the list. Called from `GolemTicker:tick` (once per brain
-step, an early return unless a sorter still holds items). Why there and not in `visitedLimit`: `GolemTicker` never calls
-`Profession.tick` for vanilla-brain professions, and `visitedLimit` is a getter that the vanilla behaviour queries and
-that must not mutate. Until the first tick the items stay in the save, and death or a profession change drops them as
-for any profession (no item is lost). `GolemMenu` copes with zero slot groups (Inventory tab: "No inventory").
+A sorter saved with the vanilla setup has no assigns and no items: it idles harmlessly (Status "Waiting for targets"). The
+list is padded to 9 slots by `GolemData:fitItems`. A real item still held in the hand from the vanilla pick-up stays there
+(the hand display never overwrites a real held item) until the profession changes or the golem dies, then it is handed out.
 
-## Home
+## Tests (`ChestSorterTest`, `KeepLayout` cases included)
 
-The sorter keeps a home (`GolemData:home`) and walks back when it strays more than 24 blocks (8 vertical): see
-[golem-safety.md](golem-safety.md). Why: with no chest in range the vanilla brain strolls away for good.
-
-## Tests (`ChestSorterTest`)
-
-- `visitedLimit`: no profession 10, sorter 64; the declaration has no slots and runs the vanilla brain.
-- `mixinAppliesLimit`: a test subclass exposes the protected `setVisitedBlockPos`; with 63 seeded chests the 64th
-  does not start the cooldown and the 65th does; a control golem seeded with 10 enters cooldown on the 11th.
-  Fails if the mixin is not registered. Gotcha: a freshly spawned golem already carries
-  `TRANSPORT_ITEMS_COOLDOWN_TICKS`, so the test erases it first.
-- `legacyItemsAreDropped`: blocks in items[0] become item entities at the golem and the list is cleared by one
-  `GolemTicker:tick`.
-- `menuWithoutSlotGroups`: `GolemMenu` for a sorter and for a golem with no profession are the same 6-row menu
-  (54 top slots plus the player inventory).
-- `sortsFreshGolem`, `sortsWaxedOxidizedSourceIntoMatchingChest`, `sortsAfterBeingTransporter`: end-to-end.
-  Copper chest with 10 cobblestone and a wooden chest (empty, or holding 1 cobblestone) 5 blocks apart; golem
-  spawned normally, profession set via `GolemService:changeProfession` (the last one after a Transporter
-  stint with navigation active); succeed when the source is empty and the destination holds everything.
-  These pass, which shows the brain, mixin and profession switching work.
+`sameInventoryAsTransporter`, `areaLimit16`, `unassignedSorterIdles`, `sortsIntoHoldingChestElseEmpty` (input with
+cobblestone and dirt; chest A holds 1 cobblestone, B is empty: cobblestone goes to A, dirt to B; the golem comes from a
+Transporter stint), `unplaceableItemsStayInTheInput` (checked every tick that the golem never carries it), `takesOnlyWhatFits`,
+`overflowGoesToAnEmptyChest`, `chestsOutsideTheAreaAreIgnored`, `keepsLayout`, `keepLayoutNeverFillsEmptyChest`,
+`unstackableGoesToChestHoldingIt`, `movesAtTheTransferLimit`. Elsewhere: `FreezeTest:frozenChestSorterDoesNotSort`,
+`MenuTest` (carry group like the Transporter's).

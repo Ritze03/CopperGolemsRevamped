@@ -1,0 +1,297 @@
+package com.coppergolemsrevamped.profession.chest_sorter;
+
+import com.coppergolemsrevamped.ai.Interact;
+import com.coppergolemsrevamped.ai.TransferBudget;
+import com.coppergolemsrevamped.core.GolemData;
+import com.coppergolemsrevamped.profession.cleaner.CleanerLogic;
+import com.coppergolemsrevamped.profession.transporter.TransporterLogic;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
+
+import org.jspecify.annotations.Nullable;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
+import net.minecraft.world.Container;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.entity.animal.golem.CopperGolem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.ChestType;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * Chest Sorter work loop: input chest -> carry -> the area chest that already holds the item (else an empty one).
+ * It only takes what it can place, so the carry never holds something without a home. The Transporter's helpers do the
+ * moving (carry slots, budgeted take/insert, Keep layout, lid, walking).
+ */
+public final class ChestSorterLogic {
+	private ChestSorterLogic() {}
+
+	static final int RETRY_TICKS = 40;
+	static final double SPEED = 1.0;
+
+	private enum Mode { TAKE, DELIVER, BACK }
+
+	/** Transient per-golem state; the persistent state is only GolemData items + assignments. */
+	private static final class State {
+		int cooldown;
+		@Nullable BlockPos target;
+		Mode mode = Mode.TAKE;
+		/** A take cut short by the transfer budget goes on before the carry is delivered. */
+		boolean loading;
+		final Interact.Approach walk = new Interact.Approach();
+	}
+
+	private static final Map<CopperGolem, State> STATES = new WeakHashMap<>();
+
+	/** Drops this golem's transient state ({@link com.coppergolemsrevamped.profession.Profession.Forget}). */
+	public static void forget(CopperGolem golem) {
+		STATES.remove(golem);
+	}
+
+	/** A container in the area (both halves of a double chest are one). */
+	record Dest(BlockPos pos, Container container) {}
+
+	public static void tick(ServerLevel level, CopperGolem golem, GolemData data) {
+		State s = STATES.computeIfAbsent(golem, g -> new State());
+		if (s.cooldown > 0) {
+			s.cooldown--;
+			return;
+		}
+		BlockPos in = data.assignments.get(ChestSorterProfession.INPUT);
+		AABB box = CleanerLogic.box(data);
+		Container src = in == null ? null : TransporterLogic.containerAt(level, in);
+		if (src == null || box == null) {
+			golem.getNavigation().stop();
+			s.target = null;
+			s.cooldown = RETRY_TICKS;
+			return;
+		}
+		List<ItemStack> carry = TransporterLogic.carry(data);
+		if (s.target == null) {
+			if (s.loading || TransporterLogic.isEmpty(carry)) {
+				s.mode = Mode.TAKE;
+				s.target = in;
+			} else {
+				Dest d = pick(golem, carry, destinations(level, box, in), data.keepLayoutStore);
+				s.mode = d == null ? Mode.BACK : Mode.DELIVER; // nothing in the area takes the carry any more: back to the input
+				s.target = d == null ? in : d.pos();
+			}
+		}
+		BlockPos target = s.target;
+		if (!Interact.approach(level, golem, target, s.walk, SPEED)) return;
+		golem.getLookControl().setLookAt(Vec3.atCenterOf(target));
+		switch (s.mode) {
+			case TAKE -> take(level, golem, data, s, src, in, box, carry);
+			case DELIVER -> deliver(level, golem, data, s, box, in, carry);
+			case BACK -> insertBack(level, golem, s, src, in, carry);
+		}
+		GolemData.save(golem, data);
+	}
+
+	private static void take(ServerLevel level, CopperGolem golem, GolemData data, State s, Container src, BlockPos in, AABB box, List<ItemStack> carry) {
+		boolean loading = s.loading;
+		boolean moved = takePlaceable(level, golem, src, carry, destinations(level, box, in), data) > 0;
+		if (moved) Interact.openChest(level, golem, in, Interact.Action.TAKE);
+		if (TransferBudget.exhausted(level, golem)) {
+			// budget used up, not "chest empty": stay, keep the lid open and go on next window
+			s.loading = true;
+			Interact.openChest(level, golem, in, Interact.Action.TAKE);
+			s.cooldown = TransferBudget.waitTicks(level);
+			return;
+		}
+		s.loading = false;
+		s.cooldown = moved || loading ? Interact.OPEN_TICKS : RETRY_TICKS;
+		s.target = null;
+		if (moved || loading) s.walk.reset();
+	}
+
+	private static void deliver(ServerLevel level, CopperGolem golem, GolemData data, State s, AABB box, BlockPos in, List<ItemStack> carry) {
+		BlockPos pos = s.target;
+		List<Dest> dests = destinations(level, box, in);
+		Dest here = null;
+		for (Dest d : dests) if (d.pos().equals(pos)) here = d;
+		// the carry stacks that belong in this container (others wait for their own trip)
+		List<Integer> idx = new ArrayList<>();
+		List<ItemStack> sub = new ArrayList<>();
+		if (here != null) {
+			for (int i = 0; i < carry.size(); i++) {
+				ItemStack st = carry.get(i);
+				if (st.isEmpty()) continue;
+				for (Dest t : targets(dests, st, data.keepLayoutStore)) {
+					if (t.pos().equals(pos)) {
+						idx.add(i);
+						sub.add(st);
+					}
+				}
+			}
+		}
+		if (sub.isEmpty()) { // the chest changed meanwhile: choose again
+			s.target = null;
+			s.walk.reset();
+			s.cooldown = 5;
+			return;
+		}
+		int moved = TransferBudget.insert(level, golem, sub, here.container(), data.keepLayoutStore);
+		for (int k = 0; k < idx.size(); k++) carry.set(idx.get(k), sub.get(k));
+		if (moved > 0) Interact.openChest(level, golem, pos, Interact.Action.INSERT);
+		if (TransporterLogic.isEmpty(sub)) {
+			s.target = null;
+			s.walk.reset();
+			s.cooldown = Interact.OPEN_TICKS;
+		} else if (TransferBudget.exhausted(level, golem)) { // cut short, not "chest full": go on next window
+			Interact.openChest(level, golem, pos, Interact.Action.INSERT);
+			s.cooldown = TransferBudget.waitTicks(level);
+		} else { // the chest filled up meanwhile: choose again
+			s.target = null;
+			s.walk.reset();
+			s.cooldown = moved > 0 ? Interact.OPEN_TICKS : 5;
+		}
+	}
+
+	private static void insertBack(ServerLevel level, CopperGolem golem, State s, Container src, BlockPos in, List<ItemStack> carry) {
+		if (TransferBudget.insert(level, golem, carry, src, false) > 0) Interact.openChest(level, golem, in, Interact.Action.INSERT);
+		if (TransporterLogic.isEmpty(carry)) {
+			s.target = null;
+			s.walk.reset();
+			s.cooldown = Interact.OPEN_TICKS;
+		} else if (TransferBudget.exhausted(level, golem)) {
+			Interact.openChest(level, golem, in, Interact.Action.INSERT);
+			s.cooldown = TransferBudget.waitTicks(level);
+		} else {
+			s.cooldown = RETRY_TICKS; // the input chest is full too: the stacks stay and are retried
+			s.target = null;
+		}
+	}
+
+	/**
+	 * Takes from {@code src} only items some area chest can place, and at most what fits there (minus what is already
+	 * carried of that type); Keep layout (taking) leaves 1 per slot. Budgeted. Returns the number of items moved.
+	 */
+	static int takePlaceable(ServerLevel level, CopperGolem golem, Container src, List<ItemStack> carry, List<Dest> dests, GolemData data) {
+		int total = 0;
+		for (int i = 0; i < src.getContainerSize() && !TransferBudget.exhausted(level, golem); i++) {
+			ItemStack in = src.getItem(i);
+			if (in.isEmpty()) continue;
+			int avail = TransporterLogic.takeable(src, in, data.keepLayoutTake);
+			int fit = room(dests, in, data.keepLayoutStore) - carried(carry, in);
+			int n = Math.min(Math.min(avail, fit), TransferBudget.remaining(level, golem));
+			if (n <= 0) continue;
+			SimpleContainer tmp = new SimpleContainer(1);
+			tmp.setItem(0, in.copyWithCount(n));
+			int moved = TransporterLogic.takeAll(tmp, carry, n);
+			if (moved <= 0) continue;
+			src.setItem(i, moved == in.getCount() ? ItemStack.EMPTY : in.copyWithCount(in.getCount() - moved));
+			TransferBudget.spend(level, golem, moved);
+			total += moved;
+		}
+		if (total > 0) src.setChanged();
+		return total;
+	}
+
+	private static int carried(List<ItemStack> carry, ItemStack like) {
+		int n = 0;
+		for (ItemStack c : carry) if (!c.isEmpty() && ItemStack.isSameItemSameComponents(c, like)) n += c.getCount();
+		return n;
+	}
+
+	/** True when some slot of {@code c} holds the same item type ({@link ItemStack#isSameItem}, as vanilla's sorter). */
+	static boolean holds(Container c, ItemStack stack) {
+		for (int i = 0; i < c.getContainerSize(); i++) {
+			ItemStack cur = c.getItem(i);
+			if (!cur.isEmpty() && ItemStack.isSameItem(cur, stack)) return true;
+		}
+		return false;
+	}
+
+	/**
+	 * The containers {@code stack} may go to: those that already hold the item type and have room; only when there is none,
+	 * the empty containers with room. Full containers and ones with only other types are skipped.
+	 */
+	static List<Dest> targets(List<Dest> dests, ItemStack stack, boolean keepLayoutStore) {
+		List<Dest> same = new ArrayList<>();
+		List<Dest> empty = new ArrayList<>();
+		for (Dest d : dests) {
+			if (TransporterLogic.roomFor(d.container(), stack, keepLayoutStore) <= 0) continue;
+			if (holds(d.container(), stack)) same.add(d);
+			else if (d.container().isEmpty()) empty.add(d);
+		}
+		return same.isEmpty() ? empty : same;
+	}
+
+	/** Total room for {@code stack} in its {@link #targets}. */
+	static int room(List<Dest> dests, ItemStack stack, boolean keepLayoutStore) {
+		int n = 0;
+		for (Dest d : targets(dests, stack, keepLayoutStore)) n += TransporterLogic.roomFor(d.container(), stack, keepLayoutStore);
+		return n;
+	}
+
+	/** The nearest target of the first carried stack that has one, or null when none of the carry can be placed. */
+	private static @Nullable Dest pick(CopperGolem golem, List<ItemStack> carry, List<Dest> dests, boolean keepLayoutStore) {
+		for (ItemStack st : carry) {
+			if (st.isEmpty()) continue;
+			Dest best = null;
+			double bd = Double.MAX_VALUE;
+			for (Dest d : targets(dests, st, keepLayoutStore)) {
+				double dd = golem.distanceToSqr(Vec3.atCenterOf(d.pos()));
+				if (dd < bd) {
+					bd = dd;
+					best = d;
+				}
+			}
+			if (best != null) return best;
+		}
+		return null;
+	}
+
+	/**
+	 * Every container block entity inside the area box in loaded chunks (what the Transporter can deliver to: any
+	 * container), except the input chest. A double chest is listed once.
+	 */
+	static List<Dest> destinations(ServerLevel level, AABB box, BlockPos input) {
+		List<Dest> out = new ArrayList<>();
+		for (int cx = Mth.floor(box.minX) >> 4; cx <= Mth.floor(box.maxX - 1e-6) >> 4; cx++) {
+			for (int cz = Mth.floor(box.minZ) >> 4; cz <= Mth.floor(box.maxZ - 1e-6) >> 4; cz++) {
+				LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
+				if (chunk == null) continue;
+				for (BlockEntity be : chunk.getBlockEntities().values()) {
+					BlockPos p = be.getBlockPos();
+					if (!(be instanceof Container) || !box.contains(p.getX() + 0.5, p.getY() + 0.5, p.getZ() + 0.5)) continue;
+					BlockPos other = otherHalf(level, p);
+					if (p.equals(input) || input.equals(other)) continue;
+					// a double chest counts once: keep the half with the smaller position
+					if (other != null && other.asLong() < p.asLong() && box.contains(other.getX() + 0.5, other.getY() + 0.5, other.getZ() + 0.5)) continue;
+					Container c = TransporterLogic.containerAt(level, p);
+					if (c != null) out.add(new Dest(p.immutable(), c));
+				}
+			}
+		}
+		return out;
+	}
+
+	private static @Nullable BlockPos otherHalf(ServerLevel level, BlockPos p) {
+		BlockState st = level.getBlockState(p);
+		if (!(st.getBlock() instanceof ChestBlock) || !st.hasProperty(ChestBlock.TYPE) || st.getValue(ChestBlock.TYPE) == ChestType.SINGLE) return null;
+		return p.relative(ChestBlock.getConnectedDirection(st));
+	}
+
+	/** Status line for the Status tab. */
+	public static String status(CopperGolem golem) {
+		State s = STATES.get(golem);
+		if (s == null) return "Sorting items into the area's chests";
+		return switch (s.mode) {
+			case TAKE -> "Taking placeable items from the input chest";
+			case DELIVER -> "Putting items into the area's chests";
+			case BACK -> "Returning items to the input chest";
+		};
+	}
+}

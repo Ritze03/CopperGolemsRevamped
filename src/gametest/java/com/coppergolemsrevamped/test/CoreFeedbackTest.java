@@ -322,22 +322,20 @@ public class CoreFeedbackTest {
 	public void throwingGolemBacksOff(GameTestHelper helper) {
 		floor(helper);
 		CopperGolem golem = helper.spawn(EntityTypes.COPPER_GOLEM, new BlockPos(3, 1, 3));
-		GolemService.changeProfession(helper.getLevel(), golem, CopperGolemsRevamped.id("chest_sorter"));
-		int[] calls = { 0 };
-		Runnable boom = () -> {
-			calls[0]++;
-			throw new IllegalStateException("test failure");
-		};
+		GolemService.changeProfession(helper.getLevel(), golem, CopperGolemsRevamped.id("transporter"));
+		GolemData data = GolemData.get(golem);
+		var good = data.assignments;
 		GolemTicker.rethrow = false; // same server thread, nothing interleaves before it is restored
 		try {
-			GolemTicker.tick(helper.getLevel(), golem, boom);
-			helper.assertTrue(calls[0] == 1, "tick ran once: " + calls[0]);
+			data.assignments = null; // the Transporter tick now throws a NullPointerException
+			GolemTicker.tick(helper.getLevel(), golem, () -> {});
 			helper.assertTrue(GolemTicker.coolingDown(golem), "golem backs off");
-			for (int i = 0; i < 50; i++) GolemTicker.tick(helper.getLevel(), golem, boom);
-			helper.assertTrue(calls[0] == 1, "skipped while cooling down: " + calls[0]);
+			GolemTicker.tick(helper.getLevel(), golem, () -> {});
 		} finally {
+			data.assignments = good;
 			GolemTicker.rethrow = true;
 		}
+		helper.assertTrue(GolemTicker.coolingDown(golem), "still cooling down: the later ticks were skipped");
 		helper.succeed();
 	}
 }

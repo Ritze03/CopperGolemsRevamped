@@ -20,8 +20,8 @@ public final class ProfessionHelp {
 			"Carries everything from chest A to chest B, up to 9 stacks per trip.",
 			"The 9 slots are what it carries right now."),
 		"chest_sorter", List.of(
-			"Sorts items between chests like a vanilla golem, no assignments needed.",
-			"It visits up to 64 chests before it gives up and wanders."),
+			"Takes items from the input chest and puts them into the chests of the area, up to 9 stacks per trip.",
+			"An item goes to a chest that already holds that item, otherwise to an empty chest. Items no chest in the area can take stay in the input chest."),
 		"cleaner", List.of(
 			"Picks up dropped items inside the area and brings them to the output chest.",
 			"The 9 slots are what it carries."),
@@ -40,6 +40,8 @@ public final class ProfessionHelp {
 	private static final Map<String, String> ASSIGNS = Map.ofEntries(
 		Map.entry("transporter/input", "the chest the golem takes items from (chest A)"),
 		Map.entry("transporter/output", "the chest the golem puts the items into (chest B)"),
+		Map.entry("chest_sorter/input", "the chest the golem takes items from"),
+		Map.entry("chest_sorter/area", "two opposite corners of the area whose chests are sorted into"),
 		Map.entry("cleaner/area", "two opposite corners of the area to clean"),
 		Map.entry("cleaner/output", "the chest the collected items go to"),
 		Map.entry("crafter/input", "the chest the ingredients are taken from"),
