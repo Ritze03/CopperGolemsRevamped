@@ -13,6 +13,7 @@
 			"com.coppergolemsrevamped.test.MenuTest",
 			"com.coppergolemsrevamped.test.ChestSorterTest",
 			"com.coppergolemsrevamped.test.StoragePlanTest",
+			"com.coppergolemsrevamped.test.ReorderTest",
 			"com.coppergolemsrevamped.test.CleanerTest",
 			"com.coppergolemsrevamped.test.ButcherTest",
 			"com.coppergolemsrevamped.test.CrafterTest",
@@ -31,6 +32,8 @@
 			"com.coppergolemsrevamped.test.HealthTest",
 			"com.coppergolemsrevamped.test.GolemSafetyTest",
 			"com.coppergolemsrevamped.test.HighlightTest",
+			"com.coppergolemsrevamped.test.PlanHighlightTest",
+			"com.coppergolemsrevamped.test.ReachTest",
 			"com.coppergolemsrevamped.test.StorageMenuTest"
 		],
 		"fabric-client-gametest": [

@@ -1,0 +1,162 @@
+package com.coppergolemsrevamped.profession.chest_sorter;
+
+import com.coppergolemsrevamped.core.GolemData;
+import com.coppergolemsrevamped.core.StoragePlanData;
+import com.coppergolemsrevamped.profession.chest_sorter.ChestSorterLogic.Dest;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.List;
+import java.util.Map;
+
+import org.jspecify.annotations.Nullable;
+
+import com.coppergolemsrevamped.profession.cleaner.CleanerLogic;
+import com.coppergolemsrevamped.profession.transporter.TransporterLogic;
+
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.Container;
+import net.minecraft.world.entity.animal.golem.CopperGolem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * Reordering (Auto sort with a plan): items lying in the wrong planned chest are moved to where the plan puts them. Pure
+ * decisions over {@link Dest}s; the trip itself is in {@link ChestSorterLogic}. See storage-plan.md, Reorder.
+ * Rank 0 = wrong category, or an Overflow chest holding something its category has room for now (drain back);
+ * rank 1 = right category, wrong sub-category chest whose own sub has room.
+ */
+final class Reorder {
+	private Reorder() {}
+
+	/** Per-scan cache: the plan targets of an item type over all chests (the source chest is only removed when it is among them). */
+	static final class Memo {
+		final Map<Item, List<Dest>> full = new HashMap<>();
+	}
+
+	/** The chest's plan code (chests not in the plan count as Overflow). */
+	private static int code(GolemData data, Dest d) {
+		Integer c = data.storage.plan.get(d.pos().asLong());
+		return c == null ? StoragePlanData.code(StorageCategories.OVERFLOW, 0) : c;
+	}
+
+	/** Where a stack lying in {@code source} should move (chests with room, source excluded), empty when it is where it belongs or has nowhere to go. */
+	static List<Dest> targets(List<Dest> dests, Dest source, ItemStack stack, GolemData data, Memo memo) {
+		return rankedTargets(dests, source, stack, data, memo, null);
+	}
+
+	/** As {@link #targets}; {@code rank} (if not null) gets the rank of the move in [0]. */
+	private static List<Dest> rankedTargets(List<Dest> dests, Dest source, ItemStack stack, GolemData data, Memo memo, int @Nullable [] rank) {
+		int code = code(data, source);
+		int cc = StoragePlanData.catOf(code);
+		StorageCategories.Slot s = StorageCategories.classify(stack);
+		boolean overflowSrc = cc == StorageCategories.OVERFLOW;
+		if (overflowSrc && s.cat() == StorageCategories.OVERFLOW) return List.of();
+		if (cc == s.cat() && StoragePlanData.subOf(code) == s.sub()) return List.of();
+		List<Dest> t = memo.full.computeIfAbsent(stack.getItem(), k -> StoragePlan.targets(dests, stack, data));
+		if (t.isEmpty()) return t;
+		// the plan's best chests include the source itself: the item is already where it would go (a spill or Overflow stack that stays)
+		if (t.stream().anyMatch(d -> d.pos().equals(source.pos()))) return List.of();
+		int tcode = code(data, t.get(0));
+		int r;
+		if (overflowSrc) {
+			if (StoragePlanData.catOf(tcode) == StorageCategories.OVERFLOW) return List.of(); // its category has no room: it stays
+			r = 0;
+		} else if (cc != s.cat()) {
+			r = 0;
+		} else {
+			if (StoragePlanData.catOf(tcode) != s.cat() || StoragePlanData.subOf(tcode) != s.sub()) return List.of(); // only into its own sub
+			r = 1;
+		}
+		if (rank != null) rank[0] = r;
+		return t;
+	}
+
+	/** A stack the golem can take out ({@code Keep layout (taking)} leaves 1 per slot: a stack of 1 then never moves). */
+	private static boolean movable(Container c, ItemStack st, GolemData data) {
+		return !st.isEmpty() && TransporterLogic.takeable(c, st, data.keepLayoutTake) > 0;
+	}
+
+	/**
+	 * Chests of other Auto-sort Chest Sorters' halls: their input chests and everything inside their areas. Two golems with
+	 * overlapping areas would otherwise move items back and forth by their different plans; such chests are left to sorting
+	 * only (one golem per hall, see storage-plan.md).
+	 */
+	record Foreign(Set<Long> inputs, List<AABB> areas) {
+		static final Foreign NONE = new Foreign(Set.of(), List.of());
+
+		List<Dest> filter(List<Dest> dests) {
+			if (inputs.isEmpty() && areas.isEmpty()) return dests;
+			List<Dest> out = new ArrayList<>(dests.size());
+			outer:
+			for (Dest d : dests) {
+				if (inputs.contains(d.pos().asLong())) continue;
+				for (AABB a : areas) if (a.contains(d.pos().getX() + 0.5, d.pos().getY() + 0.5, d.pos().getZ() + 0.5)) continue outer;
+				out.add(d);
+			}
+			return out;
+		}
+	}
+
+	static Foreign foreign(ServerLevel level, CopperGolem golem, GolemData data) {
+		AABB box = CleanerLogic.box(data);
+		if (box == null) return Foreign.NONE;
+		Set<Long> inputs = new HashSet<>();
+		List<AABB> areas = new ArrayList<>();
+		for (CopperGolem o : level.getEntitiesOfClass(CopperGolem.class, box.inflate(80))) {
+			if (o == golem) continue;
+			GolemData od = GolemData.get(o);
+			if (!ChestSorterProfession.ID.equals(od.profession) || !od.autoSort) continue;
+			AABB ob = CleanerLogic.box(od);
+			if (ob == null || !ob.intersects(box.inflate(1))) continue;
+			BlockPos in = od.assignments.get(ChestSorterProfession.INPUT);
+			if (in != null) inputs.add(in.asLong());
+			areas.add(ob);
+		}
+		return inputs.isEmpty() && areas.isEmpty() ? Foreign.NONE : new Foreign(inputs, areas);
+	}
+
+	/** Stacks in planned chests that could move now (a target with room). */
+	static int count(List<Dest> dests, GolemData data) {
+		Memo memo = new Memo();
+		int n = 0;
+		for (Dest d : dests) {
+			Container c = d.container();
+			for (int i = 0; i < c.getContainerSize(); i++) {
+				ItemStack st = c.getItem(i);
+				if (movable(c, st, data) && !targets(dests, d, st, data, memo).isEmpty()) n++;
+			}
+		}
+		return n;
+	}
+
+	/** The chest to reorder next: the nearest to the golem with a rank 0 stack, else the nearest with a rank 1 stack; null when all is in place. */
+	static @Nullable Dest findSource(CopperGolem golem, List<Dest> dests, GolemData data) {
+		Memo memo = new Memo();
+		int[] rank = new int[1];
+		Dest best = null;
+		int bestRank = 2;
+		double bd = Double.MAX_VALUE;
+		for (Dest d : dests) {
+			int r = 2;
+			Container c = d.container();
+			for (int i = 0; i < c.getContainerSize() && r > 0; i++) {
+				ItemStack st = c.getItem(i);
+				if (movable(c, st, data) && !rankedTargets(dests, d, st, data, memo, rank).isEmpty()) r = Math.min(r, rank[0]);
+			}
+			if (r == 2) continue;
+			double dd = golem.distanceToSqr(Vec3.atCenterOf(d.pos()));
+			if (r < bestRank || (r == bestRank && dd < bd)) {
+				best = d;
+				bestRank = r;
+				bd = dd;
+			}
+		}
+		return best;
+	}
+}

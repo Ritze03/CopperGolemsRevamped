@@ -50,7 +50,7 @@ public final class ChestSorterLogic {
 	/** Vertical reach in blocks (above or below): stacks of chests 5-6 high work from the floor. See chest-sorter.md, Reach. */
 	static final int REACH = ChestSorterProfession.REACH;
 
-	private enum Mode { TAKE, DELIVER, BACK }
+	private enum Mode { TAKE, DELIVER, BACK, REORDER }
 
 	/** Transient per-golem state; the persistent state is only GolemData items + assignments. */
 	private static final class State {
@@ -64,6 +64,12 @@ public final class ChestSorterLogic {
 		final Interact.Approach walk = new Interact.Approach();
 		/** Gives up on destinations the golem cannot reach ({@link WalkWatch}). */
 		final WalkWatch watch = new WalkWatch();
+		/** Game time before which no reorder trip is looked for (idle scans are at most every {@link #RETRY_TICKS}). */
+		long reorderAt;
+		/** The chest a reorder trip took from: what cannot be delivered goes back there. Null outside a reorder trip. */
+		@Nullable BlockPos reorderFrom;
+		/** Other Auto-sort golems' chests, refreshed at each reorder scan (never reordered, see {@link Reorder.Foreign}). */
+		Reorder.Foreign foreign = Reorder.Foreign.NONE;
 	}
 
 	private static final Map<CopperGolem, State> STATES = new WeakHashMap<>();
@@ -108,10 +114,34 @@ public final class ChestSorterLogic {
 			if (s.loading || TransporterLogic.isEmpty(carry)) {
 				s.mode = Mode.TAKE;
 				s.target = in;
+				if (!s.loading) {
+					s.reorderFrom = null;
+					if (planned(data) && level.getGameTime() >= s.reorderAt) { // the input has priority; only when it holds nothing placeable
+						List<Dest> dests = usable(level, box, in, data, s);
+						Dest r = null;
+						if (!placeable(src, dests, data)) {
+							s.foreign = Reorder.foreign(level, golem, data);
+							r = Reorder.findSource(golem, s.foreign.filter(dests), data);
+						}
+						if (r != null) {
+							s.mode = Mode.REORDER;
+							s.target = r.pos();
+							s.reorderFrom = r.pos();
+						} else {
+							s.reorderAt = level.getGameTime() + RETRY_TICKS;
+						}
+					}
+				}
 			} else {
-				Dest d = pick(golem, carry, usable(level, box, in, data, s), data);
-				s.mode = d == null ? Mode.BACK : Mode.DELIVER; // nothing in the area takes the carry any more: back to the input
-				s.target = d == null ? in : d.pos();
+				List<Dest> dests = usable(level, box, in, data, s);
+				Dest d = s.reorderFrom != null ? pickReorder(golem, carry, s.foreign.filter(dests), s.reorderFrom, data) : pick(golem, carry, dests, data);
+				if (d != null) {
+					s.mode = Mode.DELIVER;
+					s.target = d.pos();
+				} else { // nothing in the area takes the carry any more: back to where it came from (reorder) or the input
+					s.mode = Mode.BACK;
+					s.target = s.reorderFrom != null && TransporterLogic.containerAt(level, s.reorderFrom) != null ? s.reorderFrom : in;
+				}
 			}
 		}
 		if (s.target != s.lastTarget) {
@@ -120,7 +150,9 @@ public final class ChestSorterLogic {
 		}
 		BlockPos target = s.target;
 		if (!Interact.approach(level, golem, target, s.walk, SPEED, REACH)) {
-			if (s.watch.failed(target.asLong(), s.mode == Mode.DELIVER, level.getGameTime())) { // unreachable: choose another chest
+			boolean blockable = s.mode != Mode.TAKE && !(s.mode == Mode.BACK && target.equals(in));
+			if (s.watch.failed(target.asLong(), blockable, level.getGameTime())) { // unreachable: choose another chest
+				if (s.mode == Mode.BACK || s.mode == Mode.REORDER) s.reorderFrom = null; // the source is out: the input takes the carry
 				s.target = null;
 				s.walk.reset();
 			}
@@ -131,7 +163,16 @@ public final class ChestSorterLogic {
 		switch (s.mode) {
 			case TAKE -> take(level, golem, data, s, src, in, box, carry);
 			case DELIVER -> deliver(level, golem, data, s, box, in, carry);
-			case BACK -> insertBack(level, golem, s, src, in, carry);
+			case BACK -> {
+				Container to = target.equals(in) ? src : TransporterLogic.containerAt(level, target);
+				if (to == null) { // the reorder source is gone: the input takes it
+					s.target = null;
+					s.reorderFrom = null;
+				} else {
+					insertBack(level, golem, s, to, target, carry);
+				}
+			}
+			case REORDER -> reorderTake(level, golem, data, s, box, in, carry);
 		}
 		GolemData.save(golem, data);
 	}
@@ -178,10 +219,11 @@ public final class ChestSorterLogic {
 		List<ItemStack> sub = new ArrayList<>();
 		if (here != null) {
 			Map<Item, List<Dest>> memo = new HashMap<>();
+			java.util.function.Function<ItemStack, List<Dest>> where = carryTargets(dests, s, data);
 			for (int i = 0; i < carry.size(); i++) {
 				ItemStack st = carry.get(i);
 				if (st.isEmpty()) continue;
-				for (Dest t : memo(memo, dests, st, data)) {
+				for (Dest t : memo.computeIfAbsent(st.getItem(), k -> where.apply(st))) {
 					if (t.pos().equals(pos)) {
 						idx.add(i);
 						sub.add(st);
@@ -212,6 +254,82 @@ public final class ChestSorterLogic {
 		}
 	}
 
+	/**
+	 * Where carried stacks may go: normally by the plan; on a reorder trip only to chests strictly better than the source
+	 * ({@link Reorder#targets}), so a stack never goes where it would be "wrong" again and pick and deliver always agree.
+	 */
+	private static java.util.function.Function<ItemStack, List<Dest>> carryTargets(List<Dest> dests, State s, GolemData data) {
+		if (s.reorderFrom == null) return st -> targets(dests, st, data);
+		List<Dest> rd = s.foreign.filter(dests);
+		Dest from = null;
+		for (Dest d : rd) if (d.pos().equals(s.reorderFrom)) from = d;
+		if (from == null) return st -> List.of();
+		final Dest f = from;
+		Reorder.Memo rm = new Reorder.Memo();
+		return st -> Reorder.targets(rd, f, st, data, rm);
+	}
+
+	private static @Nullable Dest pickReorder(CopperGolem golem, List<ItemStack> carry, List<Dest> dests, BlockPos from, GolemData data) {
+		Dest src = null;
+		for (Dest d : dests) if (d.pos().equals(from)) src = d;
+		if (src == null) return null;
+		Reorder.Memo rm = new Reorder.Memo();
+		for (ItemStack st : carry) {
+			if (st.isEmpty()) continue;
+			Dest best = null;
+			double bd = Double.MAX_VALUE;
+			for (Dest d : Reorder.targets(dests, src, st, data, rm)) {
+				double dd = golem.distanceToSqr(Vec3.atCenterOf(d.pos()));
+				if (dd < bd) {
+					bd = dd;
+					best = d;
+				}
+			}
+			if (best != null) return best;
+		}
+		return null;
+	}
+
+	/** A reorder trip's pick-up: takes what the plan puts elsewhere (and has room there) out of the chest {@code s.target}. */
+	private static void reorderTake(ServerLevel level, CopperGolem golem, GolemData data, State s, AABB box, BlockPos in, List<ItemStack> carry) {
+		BlockPos pos = s.target;
+		List<Dest> dests = s.foreign.filter(usable(level, box, in, data, s));
+		Dest here = null;
+		for (Dest d : dests) if (d.pos().equals(pos)) here = d;
+		boolean loading = s.loading;
+		int moved = 0;
+		if (here != null) {
+			final Dest src = here;
+			Reorder.Memo rm = new Reorder.Memo();
+			moved = takeWith(level, golem, src.container(), carry, dests, data, st -> Reorder.targets(dests, src, st, data, rm));
+		}
+		if (moved > 0) Interact.openChest(level, golem, pos, Interact.Action.TAKE, Interact.TALL_CLOSE_DIST);
+		if (TransferBudget.exhausted(level, golem)) {
+			s.loading = true;
+			Interact.openChest(level, golem, pos, Interact.Action.TAKE, Interact.TALL_CLOSE_DIST);
+			s.cooldown = TransferBudget.waitTicks(level);
+			return;
+		}
+		s.loading = false;
+		s.target = null;
+		s.walk.reset();
+		s.cooldown = moved > 0 || loading ? Interact.OPEN_TICKS : 5;
+		if (moved <= 0 && !loading) { // the chest changed meanwhile: back to the input check, scan again later
+			s.reorderFrom = null;
+			s.reorderAt = level.getGameTime() + RETRY_TICKS;
+		}
+	}
+
+	/** True when the input holds something the golem could take now (a target with room); then no reorder trip is made. */
+	private static boolean placeable(Container src, List<Dest> dests, GolemData data) {
+		Map<Item, List<Dest>> memo = new HashMap<>();
+		for (int i = 0; i < src.getContainerSize(); i++) {
+			ItemStack in = src.getItem(i);
+			if (!in.isEmpty() && TransporterLogic.takeable(src, in, data.keepLayoutTake) > 0 && !memo(memo, dests, in, data).isEmpty()) return true;
+		}
+		return false;
+	}
+
 	private static void insertBack(ServerLevel level, CopperGolem golem, State s, Container src, BlockPos in, List<ItemStack> carry) {
 		if (TransferBudget.insert(level, golem, carry, src, false) > 0) Interact.openChest(level, golem, in, Interact.Action.INSERT, Interact.TALL_CLOSE_DIST);
 		if (TransporterLogic.isEmpty(carry)) {
@@ -224,6 +342,7 @@ public final class ChestSorterLogic {
 		} else {
 			s.cooldown = RETRY_TICKS; // the input chest is full too: the stacks stay and are retried
 			s.target = null;
+			s.reorderFrom = null; // no progress back into the reorder source: the next try is the normal pick / the input
 		}
 	}
 
@@ -234,14 +353,20 @@ public final class ChestSorterLogic {
 	 * ({@code promised}, per chest, in items), so two item types never count the same free slots twice.
 	 */
 	public static int takePlaceable(ServerLevel level, CopperGolem golem, Container src, List<ItemStack> carry, List<Dest> dests, GolemData data) {
+		return takeWith(level, golem, src, carry, dests, data, st -> targets(dests, st, data));
+	}
+
+	/** {@link #takePlaceable} with the targets of a stack given by {@code where} (a reorder trip excludes the source chest and the chests where the item would be wrong too). */
+	private static int takeWith(ServerLevel level, CopperGolem golem, Container src, List<ItemStack> carry, List<Dest> dests, GolemData data,
+			java.util.function.Function<ItemStack, List<Dest>> where) {
 		int total = 0;
 		Map<Item, List<Dest>> memo = new HashMap<>();
 		Map<BlockPos, Integer> promised = new HashMap<>();
-		for (ItemStack c : carry) if (!c.isEmpty()) promise(promised, memo(memo, dests, c, data), c, c.getCount(), data);
+		for (ItemStack c : carry) if (!c.isEmpty()) promise(promised, memo.computeIfAbsent(c.getItem(), k -> where.apply(c)), c, c.getCount(), data);
 		for (int i = 0; i < src.getContainerSize() && !TransferBudget.exhausted(level, golem); i++) {
 			ItemStack in = src.getItem(i);
 			if (in.isEmpty()) continue;
-			List<Dest> ts = memo(memo, dests, in, data);
+			List<Dest> ts = memo.computeIfAbsent(in.getItem(), k -> where.apply(in));
 			int avail = TransporterLogic.takeable(src, in, data.keepLayoutTake);
 			int fit = 0;
 			for (Dest d : ts) fit += itemsOf(Math.max(0, units(TransporterLogic.roomFor(d.container(), in, store(data, d.container())), in) - promised.getOrDefault(d.pos(), 0)), in);
@@ -365,6 +490,12 @@ public final class ChestSorterLogic {
 		return out;
 	}
 
+	/** {@link #destinations} without the chests this golem currently skips as unreachable (for callers outside the tick). */
+	static List<Dest> usableFor(ServerLevel level, CopperGolem golem, AABB box, BlockPos input, GolemData data) {
+		State s = STATES.get(golem);
+		return s == null ? destinations(level, box, input, data) : usable(level, box, input, data, s);
+	}
+
 	private static Dest dest(Container c, BlockPos p, Set<Identifier> seen, List<Container> held) {
 		Set<Item> known = new HashSet<>();
 		for (Container h : held) {
@@ -452,7 +583,11 @@ public final class ChestSorterLogic {
 	public static String status(CopperGolem golem) {
 		State s = STATES.get(golem);
 		if (s == null) return "Sorting items into the area's chests";
+		if (s.reorderFrom != null && s.mode != Mode.BACK && golem.level() instanceof ServerLevel level) {
+			return "Reordering: " + StoragePlan.misplacedStacks(level, golem) + " stacks left";
+		}
 		return switch (s.mode) {
+			case REORDER -> "Reordering the area's chests";
 			case TAKE -> "Taking placeable items from the input chest";
 			case DELIVER -> "Putting items into the area's chests";
 			case BACK -> "Returning items to the input chest";

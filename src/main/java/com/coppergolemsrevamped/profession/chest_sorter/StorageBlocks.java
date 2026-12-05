@@ -28,8 +28,9 @@ public final class StorageBlocks {
 	 * A block: its chests in fill order, for each chest its row (columns order: column) number within the block
 	 * ({@code unit}, equal numbers share a row: rows order = same y and same face, i.e. same depth position), and the bounding size: {@code w} along the longer horizontal axis,
 	 * {@code h} in y, {@code d} along the other horizontal axis.
+	 * {@code xLong}: the long axis is x (else z); {@code longSign}/{@code otherSign}: +1 when the fill starts at the low end of that axis, -1 at the high end (the end nearer the input chest).
 	 */
-	public record Block(List<BlockPos> chests, List<Integer> unit, int w, int h, int d) {}
+	public record Block(List<BlockPos> chests, List<Integer> unit, int w, int h, int d, boolean xLong, int longSign, int otherSign) {}
 
 	private static int find(int[] parent, int i) {
 		while (parent[i] != i) {
@@ -126,6 +127,6 @@ public final class StorageBlocks {
 			list.add(chests.get(k[0]).pos());
 			unit.add(u);
 		}
-		return new Block(List.copyOf(list), List.copyOf(unit), longMax - longMin + 1, maxY - minY + 1, otherMax - otherMin + 1);
+		return new Block(List.copyOf(list), List.copyOf(unit), longMax - longMin + 1, maxY - minY + 1, otherMax - otherMin + 1, xLong, longSign, otherSign);
 	}
 }

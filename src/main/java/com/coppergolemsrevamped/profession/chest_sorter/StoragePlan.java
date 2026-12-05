@@ -11,6 +11,7 @@ import com.coppergolemsrevamped.profession.transporter.TransporterLogic;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -54,7 +55,7 @@ public final class StoragePlan {
 	 * One chest: category and sub-category (indexes into {@link StorageCategories#ALL}), painted flag, content status and
 	 * {@code fresh} (it was never planned: it joined as Overflow when the area grew).
 	 */
-	public record ChestView(BlockPos pos, int cat, int sub, boolean painted, Status status, boolean fresh) {
+	public record ChestView(BlockPos pos, int cat, int sub, boolean painted, Status status, boolean fresh, int unit) {
 		public DyeColor color() {
 			return StorageCategories.color(cat);
 		}
@@ -69,7 +70,7 @@ public final class StoragePlan {
 	}
 
 	/** A block: its number (0 = nearest the input chest), chests in fill order and bounding size. */
-	public record BlockView(int index, List<ChestView> chests, int w, int h, int d) {}
+	public record BlockView(int index, List<ChestView> chests, int w, int h, int d, boolean xLong, int longSign, int otherSign) {}
 
 	/**
 	 * @param planned false when there is no plan (all chests then show as Overflow)
@@ -84,9 +85,11 @@ public final class StoragePlan {
 		}
 	}
 
-	private record Cached(long tick, View view) {}
+	private record Cached(long tick, View view, int rev) {}
 
 	private static final Map<CopperGolem, Cached> CACHE = new WeakHashMap<>();
+	private record Misplaced(long tick, int stacks, int rev) {}
+	private static final Map<CopperGolem, Misplaced> MISPLACED = new WeakHashMap<>();
 
 	// -- public API -------------------------------------------------------------------------------------------------
 
@@ -97,10 +100,114 @@ public final class StoragePlan {
 	 */
 	public static View get(ServerLevel level, CopperGolem golem) {
 		Cached c = CACHE.get(golem);
-		if (c != null && level.getGameTime() - c.tick() >= 0 && level.getGameTime() - c.tick() < VIEW_TICKS) return c.view();
+		if (c != null && level.getGameTime() - c.tick() >= 0 && level.getGameTime() - c.tick() < VIEW_TICKS && c.rev() == GolemData.get(golem).storage.revision) return c.view();
 		View v = build(level, golem);
-		CACHE.put(golem, new Cached(level.getGameTime(), v));
+		CACHE.put(golem, new Cached(level.getGameTime(), v, GolemData.get(golem).storage.revision));
 		return v;
+	}
+
+	/**
+	 * Stacks that lie in the wrong planned chest and could move now (the plan has a chest with room for them): what Auto sort
+	 * reordering still has to do ("Reorder: N stacks in the wrong chest"). 0 with no plan. Cached like {@link #get}
+	 * ({@link #VIEW_TICKS}, reset by changes through this class). See storage-plan.md, Reorder.
+	 */
+	public static int misplacedStacks(ServerLevel level, CopperGolem golem) {
+		Misplaced m = MISPLACED.get(golem);
+		long now = level.getGameTime();
+		if (m != null && now - m.tick() >= 0 && now - m.tick() < VIEW_TICKS && m.rev() == GolemData.get(golem).storage.revision) return m.stacks();
+		GolemData data = GolemData.get(golem);
+		BlockPos in = data.assignments.get(ChestSorterProfession.INPUT);
+		AABB box = CleanerLogic.box(data);
+		int n = 0;
+		if (in != null && box != null && data.autoSort) {
+			List<Dest> dests = ChestSorterLogic.usableFor(level, golem, box, in, data);
+			if (data.storage.hasPlan()) n = Reorder.count(Reorder.foreign(level, golem, data).filter(dests), data);
+		}
+		MISPLACED.put(golem, new Misplaced(now, n, data.storage.revision));
+		return n;
+	}
+
+	/** Result of {@link #paint} / {@link #unpaint}: nothing is changed unless {@code OK}. */
+	public enum EditResult { OK, NOT_LOADED, NOT_IN_AREA, NO_AREA, BAD_CATEGORY }
+
+	/**
+	 * A candidate plan made by {@link #preview}: {@code data} is a deep copy of the golem's {@link StoragePlanData} with the
+	 * new plan in it ({@code data.plan}: chest position to code, in fill order; {@code data.anchor}),
+	 * {@code categoryChests[cat]} the chests each category gets, {@code chests} the chests it was made for.
+	 */
+	public record Preview(StoragePlanData data, int[] categoryChests, Set<Long> chests, int revision) {}
+
+	/**
+	 * The plan {@link #replan} would make now, as a {@link Preview}; nothing of the golem's is changed (the plan is made on a
+	 * deep copy, so an exception cannot leave the live data half-modified; the area scan is the same one {@link #get} runs,
+	 * which keeps the plan in step as every tick does). Null when the area is not fully loaded, there is no input or area, or
+	 * no chest. {@link #apply} installs it.
+	 */
+	public static @Nullable Preview preview(ServerLevel level, CopperGolem golem) {
+		GolemData data = GolemData.get(golem);
+		BlockPos in = data.assignments.get(ChestSorterProfession.INPUT);
+		AABB box = CleanerLogic.box(data);
+		if (in == null || box == null || !areaLoaded(level, box)) return null;
+		List<Dest> dests = ChestSorterLogic.destinations(level, box, in, data);
+		if (dests.isEmpty()) return null;
+		StoragePlanData cand = data.storage.copy();
+		planInto(level, data, cand, in, dests, p -> ChestSorterLogic.otherHalf(level, p));
+		int[] perCat = new int[StorageCategories.OVERFLOW + 1];
+		for (int code : cand.plan.values()) perCat[StoragePlanData.catOf(code)]++;
+		Set<Long> chests = new HashSet<>();
+		for (Dest d : dests) chests.add(d.pos().asLong());
+		return new Preview(cand, perCat, chests, data.storage.revision);
+	}
+
+	/**
+	 * Installs a {@link #preview} (its plan, painted chests, fresh set, missing map and anchor; the settings stay the golem's)
+	 * if the input/area anchor and the set of chests are unchanged since it was made. False otherwise (the area is not loaded,
+	 * a chest came or went, the input or area was re-assigned, or paint/unpaint/replan/a setting changed the plan data since): the caller previews again.
+	 */
+	public static boolean apply(ServerLevel level, CopperGolem golem, Preview pv) {
+		GolemData data = GolemData.get(golem);
+		BlockPos in = data.assignments.get(ChestSorterProfession.INPUT);
+		AABB box = CleanerLogic.box(data);
+		if (in == null || box == null || !areaLoaded(level, box)) return false;
+		List<Dest> dests = ChestSorterLogic.destinations(level, box, in, data);
+		Set<Long> now = new HashSet<>();
+		for (Dest d : dests) now.add(d.pos().asLong());
+		if (data.storage.revision != pv.revision() || !now.equals(pv.chests()) || !Arrays.equals(anchorOf(data, in), pv.data().anchor)) return false;
+		StoragePlanData sd = data.storage;
+		StoragePlanData c = pv.data().copy();
+		sd.plan = c.plan;
+		sd.painted = c.painted;
+		sd.fresh = c.fresh;
+		sd.missing.clear();
+		sd.missing.putAll(c.missing);
+		sd.anchor = c.anchor;
+		GolemData.save(golem, data);
+		touch(golem);
+		return true;
+	}
+
+	/** How many of {@code positions} (either half of a double chest) are chests of the golem's area: one area scan for all. */
+	public static int countPresent(ServerLevel level, CopperGolem golem, Collection<BlockPos> positions) {
+		GolemData data = GolemData.get(golem);
+		BlockPos in = data.assignments.get(ChestSorterProfession.INPUT);
+		AABB box = CleanerLogic.box(data);
+		if (in == null || box == null) return 0;
+		List<Dest> dests = ChestSorterLogic.destinations(level, box, in, data);
+		int n = 0;
+		for (BlockPos p : positions) if (canonical(level, dests, p) != null) n++;
+		return n;
+	}
+
+	/** A change through this class: bumps the revision (so a {@link Preview} made before it is stale) and drops the caches. */
+	private static void touch(CopperGolem golem) {
+		GolemData.get(golem).storage.revision++;
+		invalidate(golem);
+	}
+
+	/** Clears the cached {@link #get} view and {@link #misplacedStacks} count, so the next call reads the world again. */
+	public static void invalidate(CopperGolem golem) {
+		CACHE.remove(golem);
+		MISPLACED.remove(golem);
 	}
 
 	private static View build(ServerLevel level, CopperGolem golem) {
@@ -127,9 +234,9 @@ public final class StoragePlan {
 				int cat = code == null ? StorageCategories.OVERFLOW : StoragePlanData.catOf(code);
 				int sub = code == null ? 0 : StoragePlanData.subOf(code);
 				perSub[StorageCategories.flat(cat, sub)]++;
-				views.add(new ChestView(p, cat, sub, sd.painted.containsKey(p.asLong()), status(at.get(p.asLong()).container(), cat), isFresh));
+				views.add(new ChestView(p, cat, sub, sd.painted.containsKey(p.asLong()), status(at.get(p.asLong()).container(), cat), isFresh, bl.unit().get(views.size())));
 			}
-			blocks.add(new BlockView(b, List.copyOf(views), bl.w(), bl.h(), bl.d()));
+			blocks.add(new BlockView(b, List.copyOf(views), bl.w(), bl.h(), bl.d(), bl.xLong(), bl.longSign(), bl.otherSign()));
 		}
 		List<StorageCategories.Slot> unplaced = new ArrayList<>();
 		if (planned) {
@@ -171,57 +278,81 @@ public final class StoragePlan {
 		if (dests.isEmpty()) return false;
 		planAll(level, data, in, dests);
 		GolemData.save(golem, data);
-		CACHE.remove(golem);
+		touch(golem);
 		return true;
+	}
+
+	/** {@link #paint(ServerLevel, CopperGolem, Collection, int)} for one chest; false unless it painted. */
+	public static boolean paint(ServerLevel level, CopperGolem golem, BlockPos pos, int cat) {
+		return paint(level, golem, List.of(pos), cat) == EditResult.OK;
 	}
 
 	/**
-	 * Paints a chest (either half of a double chest) with a category (never a sub-category: the golem assigns those). The
-	 * category's sub-categories are redistributed. False when the chest is not in the area or part of the area is not loaded.
+	 * Paints chests (either half of a double chest each) with a category (never a sub-category: the golem assigns those); one
+	 * area scan and one redistribution of the sub-categories for all. All or nothing: a position that is not a chest of the
+	 * area gives {@code NOT_IN_AREA} and paints none.
 	 */
-	public static boolean paint(ServerLevel level, CopperGolem golem, BlockPos pos, int cat) {
-		if (cat < 0 || cat > StorageCategories.OVERFLOW) return false;
+	public static EditResult paint(ServerLevel level, CopperGolem golem, Collection<BlockPos> positions, int cat) {
+		if (cat < 0 || cat > StorageCategories.OVERFLOW) return EditResult.BAD_CATEGORY;
 		GolemData data = GolemData.get(golem);
 		BlockPos in = data.assignments.get(ChestSorterProfession.INPUT);
 		AABB box = CleanerLogic.box(data);
-		if (in == null || box == null || !areaLoaded(level, box)) return false;
+		if (in == null || box == null) return EditResult.NO_AREA;
+		if (!areaLoaded(level, box)) return EditResult.NOT_LOADED;
 		List<Dest> dests = ChestSorterLogic.destinations(level, box, in, data);
-		BlockPos key = canonical(level, dests, pos);
-		if (key == null) return false;
+		List<BlockPos> keys = new ArrayList<>();
+		for (BlockPos pos : positions) {
+			BlockPos key = canonical(level, dests, pos);
+			if (key == null) return EditResult.NOT_IN_AREA;
+			keys.add(key);
+		}
 		StoragePlanData sd = data.storage;
-		sd.painted.put(key.asLong(), cat);
-		if (sd.hasPlan()) {
+		Map<Integer, Integer> need = new TreeMap<>();
+		for (BlockPos key : keys) {
+			sd.painted.put(key.asLong(), cat);
+			if (!sd.hasPlan()) continue;
 			Integer old = sd.plan.get(key.asLong());
 			sd.plan.put(key.asLong(), StoragePlanData.code(cat, 0));
 			sd.fresh.remove(key.asLong());
-			Map<Integer, Integer> need = new TreeMap<>();
-			need.put(cat, 1);
-			if (old != null && StoragePlanData.catOf(old) != cat) need.put(StoragePlanData.catOf(old), 1);
-			reassign(level, data, in, dests, need, p -> ChestSorterLogic.otherHalf(level, p));
+			need.merge(cat, 1, Integer::sum);
+			if (old != null && StoragePlanData.catOf(old) != cat) need.merge(StoragePlanData.catOf(old), 1, Integer::sum);
 		}
+		if (sd.hasPlan()) reassign(level, data, in, dests, need, p -> ChestSorterLogic.otherHalf(level, p));
 		GolemData.save(golem, data);
-		CACHE.remove(golem);
-		return true;
+		touch(golem);
+		return EditResult.OK;
 	}
 
-	/** Removes the paint of a chest (either half); it keeps its category until the next re-plan. False when not loaded or not in the area. */
+	/** {@link #unpaint(ServerLevel, CopperGolem, Collection)} for one chest; false unless it unpainted. */
 	public static boolean unpaint(ServerLevel level, CopperGolem golem, BlockPos pos) {
+		return unpaint(level, golem, List.of(pos)) == EditResult.OK;
+	}
+
+	/** Removes the paint of chests (either half); they keep their category until the next re-plan. One area scan; all or nothing like {@link #paint(ServerLevel, CopperGolem, Collection, int)}. */
+	public static EditResult unpaint(ServerLevel level, CopperGolem golem, Collection<BlockPos> positions) {
 		GolemData data = GolemData.get(golem);
 		BlockPos in = data.assignments.get(ChestSorterProfession.INPUT);
 		AABB box = CleanerLogic.box(data);
-		if (in == null || box == null || !areaLoaded(level, box)) return false;
-		BlockPos key = canonical(level, ChestSorterLogic.destinations(level, box, in, data), pos);
-		if (key == null) return false;
-		data.storage.painted.remove(key.asLong());
+		if (in == null || box == null) return EditResult.NO_AREA;
+		if (!areaLoaded(level, box)) return EditResult.NOT_LOADED;
+		List<Dest> dests = ChestSorterLogic.destinations(level, box, in, data);
+		List<BlockPos> keys = new ArrayList<>();
+		for (BlockPos pos : positions) {
+			BlockPos key = canonical(level, dests, pos);
+			if (key == null) return EditResult.NOT_IN_AREA;
+			keys.add(key);
+		}
+		for (BlockPos key : keys) data.storage.painted.remove(key.asLong());
 		GolemData.save(golem, data);
-		CACHE.remove(golem);
-		return true;
+		touch(golem);
+		return EditResult.OK;
 	}
 
 	/** Sets the fill order and re-plans (false: the re-plan was refused, see {@link #replan}; the setting is stored anyway). */
 	public static boolean setFillOrder(ServerLevel level, CopperGolem golem, FillOrder order) {
 		GolemData data = GolemData.get(golem);
 		data.storage.fillOrder = order;
+		data.storage.revision++;
 		GolemData.save(golem, data);
 		return replan(level, golem);
 	}
@@ -230,6 +361,7 @@ public final class StoragePlan {
 	public static boolean setSpare(ServerLevel level, CopperGolem golem, float spare) {
 		GolemData data = GolemData.get(golem);
 		data.storage.spare = spare;
+		data.storage.revision++;
 		GolemData.save(golem, data);
 		return replan(level, golem);
 	}
@@ -238,6 +370,7 @@ public final class StoragePlan {
 	public static boolean setEven(ServerLevel level, CopperGolem golem, boolean even) {
 		GolemData data = GolemData.get(golem);
 		data.storage.even = even;
+		data.storage.revision++;
 		GolemData.save(golem, data);
 		return replan(level, golem);
 	}
@@ -246,6 +379,7 @@ public final class StoragePlan {
 	public static boolean setMultiplier(ServerLevel level, CopperGolem golem, int cat, float multiplier) {
 		GolemData data = GolemData.get(golem);
 		data.storage.setMultiplier(cat, multiplier);
+		data.storage.revision++;
 		GolemData.save(golem, data);
 		return replan(level, golem);
 	}
@@ -287,6 +421,13 @@ public final class StoragePlan {
 
 	/** {@link #syncCore} with the double chest lookup supplied by the caller (tests without placed chests). */
 	public static void syncCore(ServerLevel level, GolemData data, BlockPos input, List<Dest> dests, boolean allLoaded, long now, Function<BlockPos, BlockPos> otherHalf) {
+		StoragePlanData sd = data.storage;
+		int before = sd.plan.hashCode() * 31 + sd.fresh.hashCode();
+		syncInner(level, data, input, dests, allLoaded, now, otherHalf);
+		if (before != sd.plan.hashCode() * 31 + sd.fresh.hashCode()) sd.revision++; // the cached views are stale now
+	}
+
+	private static void syncInner(ServerLevel level, GolemData data, BlockPos input, List<Dest> dests, boolean allLoaded, long now, Function<BlockPos, BlockPos> otherHalf) {
 		StoragePlanData sd = data.storage;
 		long[] anchor = anchorOf(data, input);
 		if (sd.anchor != null && !Arrays.equals(sd.anchor, anchor)) { // input or area re-assigned: the old plan is for another hall (paint stays where chests match)
@@ -383,7 +524,7 @@ public final class StoragePlan {
 		return out;
 	}
 
-	private static double[] weights(ServerLevel level, GolemData data, BlockPos input, List<Dest> dests) {
+	private static double[] weights(ServerLevel level, StoragePlanData sd, BlockPos input, List<Dest> dests) {
 		double[] stacks = new double[StorageCategories.FLAT_COUNT];
 		List<Container> all = new ArrayList<>();
 		double slots = 0;
@@ -403,7 +544,7 @@ public final class StoragePlan {
 		}
 		double[] measured = new double[stacks.length];
 		for (int i = 0; i < stacks.length; i++) measured[i] = StoragePlanner.measuredChests(stacks[i], perChest);
-		return StoragePlanner.weights(data.storage.multipliers, measured);
+		return StoragePlanner.weights(sd.multipliers, measured);
 	}
 
 	private static void planAll(ServerLevel level, GolemData data, BlockPos input, List<Dest> dests) {
@@ -411,12 +552,16 @@ public final class StoragePlan {
 	}
 
 	private static void planAll(ServerLevel level, GolemData data, BlockPos input, List<Dest> dests, Function<BlockPos, BlockPos> otherHalf) {
-		StoragePlanData sd = data.storage;
+		planInto(level, data, data.storage, input, dests, otherHalf);
+	}
+
+	/** Plans into {@code sd} (the golem's own data, or a copy for {@link #preview}); {@code data} gives the anchor. */
+	private static void planInto(ServerLevel level, GolemData data, StoragePlanData sd, BlockPos input, List<Dest> dests, Function<BlockPos, BlockPos> otherHalf) {
 		List<Block> blocks = StorageBlocks.detect(chestsOf(level, dests, otherHalf), input, sd.fillOrder);
 		Set<Long> present = new HashSet<>();
 		for (Dest d : dests) present.add(d.pos().asLong());
 		sd.painted.keySet().retainAll(present);
-		StoragePlanner.Result r = StoragePlanner.plan(blocks, sd.painted, weights(level, data, input, dests), sd.spare, sd.even);
+		StoragePlanner.Result r = StoragePlanner.plan(blocks, sd.painted, weights(level, sd, input, dests), sd.spare, sd.even);
 		sd.plan = new LinkedHashMap<>(r.plan());
 		sd.fresh.clear();
 		sd.missing.clear();
@@ -478,7 +623,7 @@ public final class StoragePlan {
 		for (Block b : blocks) order.addAll(b.chests());
 		for (BlockPos p : order) if (sd.plan.putIfAbsent(p.asLong(), StoragePlanData.code(StorageCategories.OVERFLOW, 0)) == null) sd.fresh.add(p.asLong());
 		if (!need.isEmpty()) {
-			double[] w = weights(level, data, input, dests);
+			double[] w = weights(level, data.storage, input, dests);
 			for (Map.Entry<Integer, Integer> e : need.entrySet()) {
 				int cat = e.getKey();
 				List<BlockPos> chests = new ArrayList<>();
