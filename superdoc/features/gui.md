@@ -28,7 +28,7 @@ shears use. Any item in either hand stays vanilla (decision D4).
 its normal chest screen. There are exactly 54 top slots (cell = row*9 + column, row-major) followed by the 27 + 9
 player slots (`addStandardInventorySlots`); the client desyncs if the count is not 54 + 36.
 
-The 54 top slots are fixed `GolemMenu.ViewSlot` objects. Each routes `getItem` / `set` / `remove` / `mayPlace` /
+The 54 top slots are fixed `CellMenu.ViewSlot` objects (base class of `GolemMenu` and the [hall browser](hall-browser.md)). Each routes `getItem` / `set` / `remove` / `mayPlace` /
 `mayPickup` / `getMaxStackSize` / `setChanged` to the `Cell` currently at its index (`Cell.Icon`: a control, label or
 filler; `Cell.Store`: a view of one `GolemData.items` slot). A tab switch is `GolemMenu:showTab`: set the tab, rebuild
 the cell array (`GolemViews:build`), and vanilla's `broadcastChanges` sends the slots whose contents changed.

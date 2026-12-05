@@ -2,6 +2,7 @@ package com.coppergolemsrevamped.highlight;
 
 import com.coppergolemsrevamped.CopperGolemsRevamped;
 import com.coppergolemsrevamped.highlight.HighlightSettings.Show;
+import com.coppergolemsrevamped.menu.HallMenu;
 import com.coppergolemsrevamped.profession.chest_sorter.StorageCategories;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -24,7 +25,7 @@ import net.minecraft.server.dialog.Dialog;
 import net.minecraft.server.level.ServerPlayer;
 
 /**
- * {@code /coppergolem} (alias {@code /cg}): opens the settings dialog; {@code /coppergolem set ...} changes the
+ * {@code /coppergolem} (alias {@code /cg}): opens the storage hall browser ({@code settings}: the settings dialog, {@code search <text>}: the browser filtered); {@code /coppergolem set ...} changes the
  * settings (the dialog's Save button runs it). Open to everyone. See superdoc/features/highlights.md.
  */
 public final class HighlightCommand {
@@ -36,7 +37,12 @@ public final class HighlightCommand {
 
 	static void register(CommandDispatcher<CommandSourceStack> d) {
 		LiteralCommandNode<CommandSourceStack> node = d.register(Commands.literal("coppergolem")
-			.executes(c -> open(c.getSource().getPlayerOrException()))
+			.executes(c -> openBrowser(c.getSource().getPlayerOrException()))
+			.then(Commands.literal("settings").executes(c -> openSettings(c.getSource().getPlayerOrException())))
+			.then(Commands.literal("search")
+				.executes(c -> search(c.getSource().getPlayerOrException(), ""))
+				.then(Commands.argument("text", StringArgumentType.greedyString())
+					.executes(c -> search(c.getSource().getPlayerOrException(), StringArgumentType.getString(c, "text")))))
 			.then(Commands.literal("set")
 				.then(single("show", HighlightCommand::setShow))
 				.then(single("range", HighlightCommand::setRange))
@@ -53,7 +59,7 @@ public final class HighlightCommand {
 								.then(Commands.literal("category").then(arg("category_value").executes(c -> setAll(c, true))
 									.then(Commands.literal("labels").then(arg("labels_value").executes(c -> setAll(c, true))
 										.then(Commands.literal("hideempty").then(arg("hideempty_value").executes(c -> setAll(c, true))))))))))))))))));
-		d.register(Commands.literal("cg").executes(c -> open(c.getSource().getPlayerOrException())).redirect(node));
+		d.register(Commands.literal("cg").executes(c -> openBrowser(c.getSource().getPlayerOrException())).redirect(node));
 	}
 
 	private interface Setter {
@@ -192,7 +198,18 @@ public final class HighlightCommand {
 
 	// ---- dialog ----
 
-	private static int open(ServerPlayer player) {
+	private static int openBrowser(ServerPlayer player) {
+		HallMenu.open(player);
+		return 1;
+	}
+
+	private static int search(ServerPlayer player, String text) {
+		HallMenu.search(player, text);
+		return 1;
+	}
+
+	/** {@code /cg settings} and the browser's Settings button: the settings dialog. */
+	public static int openSettings(ServerPlayer player) {
 		Dialog d = dialog(HighlightSettings.get(player));
 		if (d == null) {
 			player.sendSystemMessage(Component.literal("Could not open the dialog; use /coppergolem set ..."));

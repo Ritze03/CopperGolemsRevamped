@@ -23,13 +23,10 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
-import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.animal.golem.CopperGolem;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerInput;
-import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
@@ -42,11 +39,8 @@ import net.minecraft.world.item.ItemStack;
  * client). Cell index = row * 9 + column; the player inventory follows the 54 top cells.
  * See superdoc/features/gui.md.
  */
-public class GolemMenu extends AbstractContainerMenu {
+public class GolemMenu extends CellMenu {
 	private static final double MAX_DIST_SQ = 64.0;
-	static final int COLS = 9;
-	static final int ROWS = 6;
-	static final int TOP = COLS * ROWS;
 	/** Ticks between live refreshes of the Status tab. */
 	private static final int STATUS_REFRESH = 10;
 	/** Ticks between live refreshes of the Storage plan pages. */
@@ -61,7 +55,6 @@ public class GolemMenu extends AbstractContainerMenu {
 	/** Menu slot indices of the Inventory tab's quick-move targets, last declared group first. */
 	private final List<Integer> quickMoveCells = new ArrayList<>();
 
-	private Cell[] cells = new Cell[TOP];
 	private Tab tab;
 	private boolean confirming;
 	private @Nullable Identifier pending;
@@ -74,7 +67,7 @@ public class GolemMenu extends AbstractContainerMenu {
 	}
 
 	public GolemMenu(int id, Inventory inv, CopperGolem golem, Tab tab) {
-		super(MenuType.GENERIC_9x6, id);
+		super(id, inv);
 		this.golem = golem;
 		this.profession = GolemService.profession(golem);
 		if (profession != null && TransporterProfession.ID.equals(profession.id())) TransporterProfession.migrate(GolemData.get(golem));
@@ -91,9 +84,6 @@ public class GolemMenu extends AbstractContainerMenu {
 				for (int i = 0; i < g.count(); i++) quickMoveCells.add((g.row() + i / g.width()) * COLS + g.col() + i % g.width());
 			}
 		}
-		SimpleContainer dummy = new SimpleContainer(TOP); // never read: every ViewSlot overrides what a Slot does with it
-		for (int cell = 0; cell < TOP; cell++) addSlot(new ViewSlot(dummy, cell, 8 + (cell % COLS) * 18, 18 + (cell / COLS) * 18));
-		addStandardInventorySlots(inv, 8, 18 + ROWS * 18 + 13);
 		rebuild();
 	}
 
@@ -364,39 +354,27 @@ public class GolemMenu extends AbstractContainerMenu {
 		return golem.isAlive() && player.distanceToSqr(golem) <= MAX_DIST_SQ;
 	}
 
-	/** The cell currently at a top slot (tests and views). */
-	Cell cell(int index) {
-		return cells[index];
-	}
-
 	// ---- clicks ----
 
+	@Override
+	protected boolean debounced(int slotId, int button, ContainerInput input) {
+		return storage != null && storage.debounced(slotId, button, input);
+	}
+
 	/**
-	 * Icon cells (controls, labels, filler) never move items: PICKUP / QUICK_MOVE run the control, every other input
-	 * on them (CLONE would copy the icon for creative players, SWAP / THROW / PICKUP_ALL) is dropped. A cell that only shows a display copy
-	 * (faded input, ghost output) handles PICKUP itself (place a fitting item) and drops every other input, so the
-	 * copy can never reach a cursor, however the click is made. QUICK_CRAFT is always passed on, swallowing it would corrupt the drag state (the slots refuse
-	 * placement anyway).
+	 * A cell that only shows a display copy (faded input, ghost output) handles PICKUP itself (place a fitting item) and
+	 * drops every other input, so the copy can never reach a cursor, however the click is made.
 	 */
 	@Override
-	public void clicked(int slotId, int button, ContainerInput input, Player player) {
-		if (slotId >= 0 && slotId < TOP && input != ContainerInput.QUICK_CRAFT) {
-			Cell c = cells[slotId];
-			if (c instanceof Cell.Icon icon) {
-				if (icon.control() != null && (input == ContainerInput.PICKUP || input == ContainerInput.QUICK_MOVE)
-					&& player instanceof ServerPlayer sp && stillValid(sp)
-					&& !(storage != null && storage.debounced(slotId, button, input))) {
-					icon.control().click(sp, button, input);
-				}
-				return;
-			}
-			if (c instanceof Cell.Store s && s.placeholder()) {
-				placeholderClick(s, button, input, player);
-				return;
-			}
-		}
-		super.clicked(slotId, button, input, player);
-		// the Recipe tab's arrow lore and ghost preview name the outcome of the template: refresh after any real slot change
+	protected boolean storeClick(Cell.Store s, int button, ContainerInput input, Player player) {
+		if (!s.placeholder()) return false;
+		placeholderClick(s, button, input, player);
+		return true;
+	}
+
+	/** The Recipe tab's arrow lore and ghost preview name the outcome of the template: refresh after any real slot change. */
+	@Override
+	protected void afterVanillaClick() {
 		if (tab == Tab.RECIPE && !confirming) rebuild();
 	}
 
@@ -486,54 +464,5 @@ public class GolemMenu extends AbstractContainerMenu {
 		// The profession is fixed per menu: close if another player changed it or the stored list shrank.
 		GolemData d = GolemData.get(golem);
 		return Objects.equals(d.profession, openedProfession) && d.items.size() >= itemCount;
-	}
-
-	/**
-	 * One of the 54 top slots. Every Slot behaviour routes to the cell of the current view; the backing container is
-	 * a dummy that is never read. A display copy is only ever returned from {@code getItem}, never stored.
-	 */
-	private final class ViewSlot extends Slot {
-		final int cell;
-
-		ViewSlot(Container dummy, int cell, int x, int y) {
-			super(dummy, cell, x, y);
-			this.cell = cell;
-		}
-
-		@Override
-		public ItemStack getItem() {
-			Cell c = cells[cell];
-			return c instanceof Cell.Icon i ? i.stack() : ((Cell.Store) c).display();
-		}
-
-		@Override
-		public void set(ItemStack stack) {
-			if (cells[cell] instanceof Cell.Store s) s.set(stack);
-		}
-
-		@Override
-		public ItemStack remove(int amount) {
-			return cells[cell] instanceof Cell.Store s ? s.remove(amount) : ItemStack.EMPTY;
-		}
-
-		@Override
-		public void setChanged() {
-			if (cells[cell] instanceof Cell.Store s) s.changed();
-		}
-
-		@Override
-		public boolean mayPlace(ItemStack stack) {
-			return cells[cell] instanceof Cell.Store s && s.mayPlace(stack);
-		}
-
-		@Override
-		public boolean mayPickup(Player player) {
-			return cells[cell] instanceof Cell.Store s && s.mayPickup();
-		}
-
-		@Override
-		public int getMaxStackSize() {
-			return cells[cell] instanceof Cell.Store s ? s.maxStack() : 64;
-		}
 	}
 }

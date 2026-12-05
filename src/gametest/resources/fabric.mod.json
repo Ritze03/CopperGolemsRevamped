@@ -34,7 +34,8 @@
 			"com.coppergolemsrevamped.test.HighlightTest",
 			"com.coppergolemsrevamped.test.PlanHighlightTest",
 			"com.coppergolemsrevamped.test.ReachTest",
-			"com.coppergolemsrevamped.test.StorageMenuTest"
+			"com.coppergolemsrevamped.test.StorageMenuTest",
+			"com.coppergolemsrevamped.test.HallBrowserTest"
 		],
 		"fabric-client-gametest": [
 			"com.coppergolemsrevamped.test.GolemGuiClientTest",

@@ -63,7 +63,7 @@ respawn (`HighlightSettings.ATTACHMENT`); the codec is lenient and snaps the ran
 
 ## Command and dialog (`highlight/HighlightCommand`)
 
-`/coppergolem` (alias `/cg`, permission level 0) opens a vanilla dialog (`ServerPlayer#openDialog`), built from dialog
+`/coppergolem` (alias `/cg`, permission level 0) opens the storage hall browser ([hall-browser.md](hall-browser.md)); `/cg settings` and the browser's Settings button open a vanilla dialog (`ServerPlayer#openDialog`, `HighlightCommand:openSettings`), built from dialog
 JSON: single option Show, single option Category (All + the 13 category names), number range "Range (distance to a storage area)" 4-32 step 2, booleans Through walls, Debug mode, Labels and Hide empty chests, buttons Save / Cancel.
 Initial values are the current settings.
 Save is `dynamic/run_command` with the template `coppergolem set all $(show) range $(range) walls $(walls) debug $(debug) category $(category) labels $(labels) hideempty $(hide_empty)` (a template without the trailing `category <v>`, `labels <v>` and/or `hideempty <v>` still works and keeps the stored values);

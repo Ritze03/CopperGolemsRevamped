@@ -24,6 +24,7 @@ Agent-facing documentation for the project. Start at the overview.
 - [features/butcher.md](features/butcher.md): Butcher profession, keeps 8 adults per kind in an area (max 16x16): culls the surplus with a sword or axe (Looting applies), breeds with food from a chest, delivers the drops.
 - [features/lumber.md](features/lumber.md): Lumber profession, fells a whole assigned tree from the ground (flood fill, 2x2 and branches), collects drops, replants, bone meal, axe wear.
 - [features/smelter.md](features/smelter.md): Smelter profession, feeds up to 8 furnaces of an area (even split, fuel, collect, XP), never blocks on a full chest, foreign input or unreachable furnace.
+- [features/hall-browser.md](features/hall-browser.md): `/cg` storage hall browser: read-only chest GUI listing the nearest hall's items, search, sort, paging, highlight the chests, Settings button.
 - [features/highlights.md](features/highlights.md): per-player highlights as fake display entities (API, settings, `/coppergolem` dialog, debug mode, Show buttons).
 - [features/collector.md](features/collector.md): Collector profession, collects the inventories of an area into one output chest (an inverted Distributor), only what the output can still hold.
 - [features/distributor.md](features/distributor.md): Distributor profession, splits the input chest evenly over all inventories of an area (a multiple of N per item type), returns what does not fit.

@@ -47,6 +47,7 @@ public class CopperGolemsRevamped implements ModInitializer {
 		HighlightSettings.init();
 		Highlights.init();
 		HighlightCommand.init();
+		com.coppergolemsrevamped.menu.HallMenu.init();
 		LOGGER.info("Copper Golems Revamped initialized");
 	}
 
