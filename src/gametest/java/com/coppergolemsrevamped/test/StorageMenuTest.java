@@ -502,4 +502,36 @@ public class StorageMenuTest {
 			helper.succeed();
 		});
 	}
+
+	@GameTest
+	public void loadMakesAnotherPlayersPreviewStale(GameTestHelper helper) {
+		CopperGolem g = hall(helper);
+		ServerPlayer a = player(helper, g);
+		ServerPlayer b = player(helper, g);
+		GolemMenu menuA = open(helper, g, a);
+		GolemMenu menuB = open(helper, g, b);
+		GolemData d = GolemData.get(g);
+		d.storage.saveSlot(0);
+		GolemData.save(g, d);
+		click(menuA, a, 0, 6, 0, PICKUP); // A previews
+		click(menuB, b, 0, 7, 0, PICKUP);
+		click(menuB, b, 4, 2, 0, PICKUP); // B loads slot 1
+		click(menuA, a, 5, 2, 0, PICKUP); // A applies the old preview: refused, shows a new comparison
+		helper.assertTrue(name(at(menuA, 5, 2)).contains("Apply"), "A's stale preview was not installed; A sees a new comparison");
+		helper.succeed();
+	}
+
+	@GameTest
+	public void openBlockStaysTheSameBlock(GameTestHelper helper) {
+		CopperGolem g = hall(helper);
+		ServerPlayer p = player(helper, g);
+		GolemMenu menu = blockPage(helper, g, p, -1);
+		helper.assertTrue(name(at(menu, 0, 2)).contains("Block 2 of 2"), "block 2 open");
+		// the nearer block disappears: the open block is now block 1 of 1 and stays open
+		for (int x = 2; x <= 3; x++) helper.setBlock(new BlockPos(x, 1, 3), Blocks.AIR);
+		StoragePlan.invalidate(g);
+		for (int i = 0; i < 20; i++) menu.broadcastChanges();
+		helper.assertTrue(menu.inStorage() && isChestCell(menu, 1, 3) && !isChestCell(menu, 1, 4), "the 4-chest block is still shown, got " + name(at(menu, 0, 2)));
+		helper.succeed();
+	}
 }

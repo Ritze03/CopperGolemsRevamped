@@ -61,6 +61,8 @@ final class StorageMenu {
 	private final GolemMenu m;
 	Page page = Page.OVERVIEW;
 	int block;
+	/** First chest of the open block: the block is found by it again on every build (re-detection may reorder blocks). */
+	private @Nullable BlockPos blockFirst;
 	int part;
 	int overviewPage;
 	/** Selected brush: a category index, or {@link #BRUSH_ERASER} (hand back to the golem). */
@@ -184,6 +186,11 @@ final class StorageMenu {
 				lore("Assign an input chest and an area with chests", "on the Targets tab first."), false, 1)));
 			return;
 		}
+		if (page == Page.BLOCK) {
+			BlockView open = blockFirst == null ? null : findBlock(blockFirst);
+			if (open == null) page = Page.OVERVIEW; // the block is gone
+			else block = open.index();
+		}
 		block = Math.max(0, Math.min(block, v.blocks().size() - 1));
 		if (page == Page.BLOCK) part = Math.max(0, Math.min(part, parts(v.blocks().get(block)) - 1));
 		overviewPage = Math.max(0, Math.min(overviewPage, (v.blocks().size() - 1) / OVERVIEW_PAGE));
@@ -232,7 +239,7 @@ final class StorageMenu {
 			? icon(item(Items.ARROW, name(overviewPaging ? "Previous page" : "Previous block", ChatFormatting.WHITE), List.of(), false, 1), (p, b) -> {
 				if (page == Page.OVERVIEW) overviewPage--;
 				else {
-					block--;
+					openBlock(block - 1);
 					part = 0;
 				}
 				refresh();
@@ -241,7 +248,7 @@ final class StorageMenu {
 			? icon(item(Items.ARROW, name(overviewPaging ? "Next page" : "Next block", ChatFormatting.WHITE), List.of(), false, 1), (p, b) -> {
 				if (page == Page.OVERVIEW) overviewPage++;
 				else {
-					block++;
+					openBlock(block + 1);
 					part = 0;
 				}
 				refresh();
@@ -374,7 +381,7 @@ final class StorageMenu {
 					} else if (in == ContainerInput.QUICK_MOVE) {
 						paintAll(p, now.chests());
 					} else {
-						block = now.index();
+						openBlock(now.index());
 						part = 0;
 						page = Page.BLOCK;
 					}
@@ -382,6 +389,13 @@ final class StorageMenu {
 				refresh();
 			}));
 		}
+	}
+
+	private void openBlock(int idx) {
+		View v = view();
+		idx = Math.max(0, Math.min(idx, v.blocks().size() - 1));
+		block = idx;
+		blockFirst = v.blocks().get(idx).chests().get(0).pos();
 	}
 
 	private @Nullable BlockView findBlock(BlockPos firstChest) {
@@ -637,6 +651,10 @@ final class StorageMenu {
 	}
 
 	private void replanPage(Cell[] cells) {
+		StoragePlan.Preview shown = pending;
+		if (shown != null && shown.revision() != GolemData.get(m.golem()).storage.revision && preview()) {
+			StoragePlan.Preview fresh = pending;
+		}
 		int[] old = oldCounts, now = newCounts;
 		if (old == null || now == null) {
 			page = Page.OVERVIEW;
@@ -712,14 +730,12 @@ final class StorageMenu {
 	}
 
 	private void load(ServerPlayer p, int slot) {
-		GolemData d = GolemData.get(m.golem());
-		if (!d.storage.loadSlot(slot)) {
+		if (!StoragePlan.loadSlot(m.golem(), slot)) {
 			p.sendSystemMessage(Component.literal("Slot " + (slot + 1) + " is empty."));
 			refresh();
 			return;
 		}
-		GolemData.save(m.golem(), d);
-		StoragePlan.invalidate(m.golem());
+		GolemData d = GolemData.get(m.golem());
 		List<BlockPos> keys = new ArrayList<>();
 		for (Long key : d.storage.plan.keySet()) keys.add(BlockPos.of(key));
 		int here = StoragePlan.countPresent(level(), m.golem(), keys);

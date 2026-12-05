@@ -47,7 +47,7 @@ shows "No chests to plan".
 - **Re-plan** (bar cell 6): a confirm page. `StoragePlan:preview` computes the new plan on a copy (the live data is untouched) and gives the per-category chest counts; nothing is changed until **Apply**, which installs exactly the previewed plan (`StoragePlan:apply`). If the hall changed since (chest set, anchor or any edit), Apply refuses and the page shows a fresh comparison with "The hall changed — here is the new comparison."; a second Apply then installs that one. The page lists each category's chests old → new
   (changed ones glow gold). **Keep the old layout** closes it. Painted chests keep their category either way.
 - **Layout slots**: 3 slots (columns 2, 4, 6): the slot cell shows the saved chest count and painted count, below it Save
-  (row 3), Load (row 4, only when used) and Clear (row 5). Load copies the slot over the plan and paint, drops the view cache (`StoragePlan:invalidate`) and reports in chat how
+  (row 3), Load (row 4, only when used) and Clear (row 5). Load copies the slot over the plan and paint, goes through `StoragePlan:loadSlot` (bumps the revision, so other players' open previews go stale) and reports in chat how
   many of its chests are in the area now (`StoragePlan:countPresent`, one scan) (the plan's anchor/most-gone rule re-plans a changed hall on the next sync).
 
 ## Clicks on a chest cell

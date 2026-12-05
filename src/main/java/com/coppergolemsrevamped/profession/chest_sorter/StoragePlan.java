@@ -198,6 +198,15 @@ public final class StoragePlan {
 		return n;
 	}
 
+	/** Loads layout slot {@code slot} over the plan and paint (bumps the revision, so earlier previews are stale); false when the slot is empty. */
+	public static boolean loadSlot(CopperGolem golem, int slot) {
+		GolemData data = GolemData.get(golem);
+		if (!data.storage.loadSlot(slot)) return false;
+		GolemData.save(golem, data);
+		touch(golem);
+		return true;
+	}
+
 	/** A change through this class: bumps the revision (so a {@link Preview} made before it is stale) and drops the caches. */
 	private static void touch(CopperGolem golem) {
 		GolemData.get(golem).storage.revision++;
