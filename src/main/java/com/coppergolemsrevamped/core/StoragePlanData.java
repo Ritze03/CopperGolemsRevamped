@@ -79,6 +79,15 @@ public final class StoragePlanData {
 	public boolean even = true;
 	/** Category size multiplier per category (0.5, 1, 2 or 4). */
 	public float[] multipliers = defaultMultipliers();
+	/**
+	 * Input chest and both area corners ({@code BlockPos.asLong}) the plan was made for, null = unknown. A different
+	 * anchor means the player re-assigned the input or the area: the plan is dropped (the painted chests stay).
+	 */
+	public long[] anchor;
+	/** Chests that joined the plan as Overflow on growth (never planned); cleared by a full re-plan. */
+	public java.util.Set<Long> fresh = new java.util.LinkedHashSet<>();
+	/** Runtime only: planned chests currently missing, position to the game time they were first missed (debounce). */
+	public final Map<Long, Long> missing = new java.util.HashMap<>();
 	/** Three layout slots; null = empty. */
 	public Layout[] slots = new Layout[SLOTS];
 
@@ -114,6 +123,8 @@ public final class StoragePlanData {
 		if (l == null) return false;
 		plan = new LinkedHashMap<>(l.plan);
 		painted = new LinkedHashMap<>(l.painted);
+		fresh.clear();
+		missing.clear();
 		return true;
 	}
 
@@ -129,26 +140,39 @@ public final class StoragePlanData {
 	public void clearPlan() {
 		plan.clear();
 		painted.clear();
+		fresh.clear();
+		missing.clear();
+		anchor = null;
 	}
 
 	// -- codec ------------------------------------------------------------------------------------------------------
+	// Compact: positions as a long array, values as an int array (NBT long/int arrays); empty slots are not written.
 
-	private record Entry(long pos, int value) {}
+	private record Packed(long[] pos, int[] val) {}
 
-	private static final Codec<Entry> ENTRY = RecordCodecBuilder.create(i -> i.group(
-		Codec.LONG.fieldOf("p").forGetter(Entry::pos),
-		Codec.INT.fieldOf("v").forGetter(Entry::value)
-	).apply(i, Entry::new));
+	private static final Codec<Packed> PACKED = RecordCodecBuilder.create(i -> i.group(
+		Codec.LONG_STREAM.lenientOptionalFieldOf("p", java.util.stream.LongStream.empty()).forGetter(x -> java.util.stream.LongStream.of(x.pos())),
+		Codec.INT_STREAM.lenientOptionalFieldOf("v", java.util.stream.IntStream.empty()).forGetter(x -> java.util.stream.IntStream.of(x.val()))
+	).apply(i, (p, v) -> new Packed(p.toArray(), v.toArray())));
 
-	private static final Codec<Map<Long, Integer>> ENTRIES = LenientCodecs.tolerant(ENTRY.listOf().xmap(l -> {
+	private static Packed pack(Map<Long, Integer> m) {
+		long[] p = new long[m.size()];
+		int[] v = new int[m.size()];
+		int k = 0;
+		for (Map.Entry<Long, Integer> e : m.entrySet()) {
+			p[k] = e.getKey();
+			v[k++] = e.getValue();
+		}
+		return new Packed(p, v);
+	}
+
+	private static Map<Long, Integer> unpack(Packed x) {
 		Map<Long, Integer> m = new LinkedHashMap<>();
-		for (Entry e : l) m.put(e.pos(), e.value());
+		for (int k = 0; k < Math.min(x.pos().length, x.val().length); k++) m.put(x.pos()[k], x.val()[k]);
 		return m;
-	}, m -> {
-		List<Entry> l = new ArrayList<>();
-		m.forEach((k, v) -> l.add(new Entry(k, v)));
-		return l;
-	}), new LinkedHashMap<>(), "storage plan entries");
+	}
+
+	private static final Codec<Map<Long, Integer>> ENTRIES = LenientCodecs.tolerant(PACKED.xmap(StoragePlanData::unpack, StoragePlanData::pack), new LinkedHashMap<>(), "storage plan entries");
 
 	private static final Codec<Layout> LAYOUT = RecordCodecBuilder.create(i -> i.group(
 		ENTRIES.lenientOptionalFieldOf("plan", Map.of()).forGetter(l -> l.plan),
@@ -160,13 +184,32 @@ public final class StoragePlanData {
 		return l;
 	}));
 
-	/** Slots as a list of exactly {@link #SLOTS} layouts; an empty slot is written as an empty layout with {@code used=false}. */
-	private record SlotEntry(boolean used, Layout layout) {}
+	/** A used slot with its index; only used slots are written. */
+	private record SlotEntry(int index, Layout layout) {}
 
 	private static final Codec<SlotEntry> SLOT = RecordCodecBuilder.create(i -> i.group(
-		Codec.BOOL.lenientOptionalFieldOf("used", false).forGetter(SlotEntry::used),
+		Codec.INT.lenientOptionalFieldOf("i", -1).forGetter(SlotEntry::index),
 		LAYOUT.lenientOptionalFieldOf("layout", new Layout()).forGetter(SlotEntry::layout)
 	).apply(i, SlotEntry::new));
+
+	private static final Codec<long[]> LONGS = Codec.LONG_STREAM.xmap(java.util.stream.LongStream::toArray, java.util.stream.LongStream::of);
+
+	/** Table fingerprint ({@code StorageCategories:signature}) the codes were written with; 0 = none stored. */
+	private static int tableSignature() {
+		return com.coppergolemsrevamped.profession.chest_sorter.StorageCategories.signature();
+	}
+
+	private static boolean validCode(int code) {
+		int c = catOf(code);
+		int sub = subOf(code);
+		return c >= 0 && c < com.coppergolemsrevamped.profession.chest_sorter.StorageCategories.ALL.size()
+			&& sub < com.coppergolemsrevamped.profession.chest_sorter.StorageCategories.ALL.get(c).subs().size();
+	}
+
+	private static void clean(Map<Long, Integer> plan, Map<Long, Integer> painted) {
+		plan.values().removeIf(v -> !validCode(v));
+		painted.values().removeIf(v -> v < 0 || v >= com.coppergolemsrevamped.profession.chest_sorter.StorageCategories.ALL.size());
+	}
 
 	public static final Codec<StoragePlanData> CODEC = RecordCodecBuilder.create(i -> i.group(
 		ENTRIES.lenientOptionalFieldOf("plan", Map.of()).forGetter(d -> d.plan),
@@ -181,10 +224,13 @@ public final class StoragePlanData {
 		}),
 		SLOT.listOf().lenientOptionalFieldOf("slots", List.of()).forGetter(d -> {
 			List<SlotEntry> l = new ArrayList<>();
-			for (Layout s : d.slots) l.add(new SlotEntry(s != null, s == null ? new Layout() : s));
+			for (int k = 0; k < SLOTS; k++) if (d.slots[k] != null) l.add(new SlotEntry(k, d.slots[k]));
 			return l;
-		})
-	).apply(i, (p, q, fo, sp, ev, mu, sl) -> {
+		}),
+		LONGS.lenientOptionalFieldOf("anchor").forGetter(d -> java.util.Optional.ofNullable(d.anchor)),
+		LONGS.lenientOptionalFieldOf("fresh", new long[0]).forGetter(d -> d.fresh.stream().mapToLong(Long::longValue).toArray()),
+		Codec.INT.lenientOptionalFieldOf("table", 0).forGetter(d -> tableSignature())
+	).apply(i, (p, q, fo, sp, ev, mu, sl, an, fr, table) -> {
 		StoragePlanData d = new StoragePlanData();
 		d.plan.putAll(p);
 		d.painted.putAll(q);
@@ -192,7 +238,22 @@ public final class StoragePlanData {
 		d.spare = sp >= 0f && sp <= 0.5f ? sp : 0.1f;
 		d.even = ev;
 		for (int k = 0; k < CATEGORIES && k < mu.size(); k++) if (mu.get(k) > 0f) d.multipliers[k] = mu.get(k);
-		for (int k = 0; k < SLOTS && k < sl.size(); k++) if (sl.get(k).used()) d.slots[k] = sl.get(k).layout().copy();
+		for (SlotEntry e : sl) if (e.index() >= 0 && e.index() < SLOTS) d.slots[e.index()] = e.layout().copy();
+		d.anchor = an.filter(a -> a.length == 3).orElse(null);
+		for (long f : fr) d.fresh.add(f);
+		// a plan written for another category table, or with out-of-range codes, must not be applied (it would remap or crash)
+		if (table != tableSignature()) {
+			d.plan.clear();
+			d.painted.clear();
+			d.fresh.clear();
+			d.anchor = null;
+			for (Layout l : d.slots) if (l != null) {
+				l.plan.clear();
+				l.painted.clear();
+			}
+		}
+		clean(d.plan, d.painted);
+		for (Layout l : d.slots) if (l != null) clean(l.plan, l.painted);
 		return d;
 	}));
 }

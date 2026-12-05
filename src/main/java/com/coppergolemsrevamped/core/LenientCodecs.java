@@ -25,8 +25,8 @@ final class LenientCodecs {
 				DataResult<Pair<A, T>> r = codec.decode(ops, input);
 				if (r.isSuccess()) return r;
 				A kept = r.resultOrPartial().map(Pair::getFirst).orElse(fallback);
-				CopperGolemsRevamped.LOGGER.warn("Golem {} could not be read fully ({}), kept: {}",
-					what, r.error().map(e -> e.message()).orElse("?"), kept);
+				CopperGolemsRevamped.LOGGER.warn("Golem {} could not be read fully ({}), kept a partial or default value",
+					what, r.error().map(e -> e.message()).orElse("?"));
 				return DataResult.success(Pair.of(kept, input));
 			}
 

@@ -19,6 +19,15 @@ working while no player is near. Code: `chunk/GolemChunkLoader`. Index: [../READ
   never releases.
 - `changeProfession` calls `keep` right away, so the chunks load without waiting for a tick.
 
+## Work area of the Chest Sorter (Auto sort)
+
+With Auto sort on and an area assigned, the Chest Sorter additionally keeps the area box plus a one block margin loaded
+(`GolemChunkLoader:keepArea`, called from `ChestSorterLogic:tick`): one radius-0 ticket (level 33, FULL, no entity ticking) per chunk,
+at most 6x6 chunks for a 64x64 area, refreshed with the golem's ticket, released with it (`release`, Auto sort off, profession
+change). Why: the golem's own ticket (radius 3) leaves a 64-long area partly unloaded when the golem stands at one end, and the storage
+plan is only made or changed for a fully loaded area ([../features/storage-plan.md](../features/storage-plan.md)). Limit: no player
+near is fine, but the area chunks stay loaded as long as the golem lives and has Auto sort.
+
 ## Unloaded targets
 
 A golem never loads a chunk by reading one of its targets. Every read of an assigned position goes through

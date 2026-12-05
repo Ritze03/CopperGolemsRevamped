@@ -26,7 +26,7 @@ public final class StorageBlocks {
 
 	/**
 	 * A block: its chests in fill order, for each chest its row (columns order: column) number within the block
-	 * ({@code unit}, equal numbers share a row), and the bounding size: {@code w} along the longer horizontal axis,
+	 * ({@code unit}, equal numbers share a row: rows order = same y and same face, i.e. same depth position), and the bounding size: {@code w} along the longer horizontal axis,
 	 * {@code h} in y, {@code d} along the other horizontal axis.
 	 */
 	public record Block(List<BlockPos> chests, List<Integer> unit, int w, int h, int d) {}
@@ -106,7 +106,7 @@ public final class StorageBlocks {
 			BlockPos p = chests.get(i).pos();
 			int l = (xLong ? p.getX() : p.getZ()) * longSign;
 			int o = (xLong ? p.getZ() : p.getX()) * otherSign;
-			keyed.add(rows ? new int[] {i, -p.getY(), l, o} : new int[] {i, l, -p.getY(), o});
+			keyed.add(rows ? new int[] {i, -p.getY(), o, l} : new int[] {i, l, -p.getY(), o});
 		}
 		keyed.sort((a, b) -> {
 			for (int k = 1; k < 4; k++) if (a[k] != b[k]) return Integer.compare(a[k], b[k]);
@@ -115,11 +115,13 @@ public final class StorageBlocks {
 		List<BlockPos> list = new ArrayList<>();
 		List<Integer> unit = new ArrayList<>();
 		int u = -1;
-		int last = Integer.MIN_VALUE;
+		long last = Long.MIN_VALUE;
 		for (int[] k : keyed) {
-			if (u < 0 || k[1] != last) {
+			// a row is a layer and a face (y, depth position); a column is one position along the long axis
+			long rowKey = rows ? ((long) k[1] << 32) ^ (k[2] & 0xffffffffL) : k[1];
+			if (u < 0 || rowKey != last) {
 				u++;
-				last = k[1];
+				last = rowKey;
 			}
 			list.add(chests.get(k[0]).pos());
 			unit.add(u);

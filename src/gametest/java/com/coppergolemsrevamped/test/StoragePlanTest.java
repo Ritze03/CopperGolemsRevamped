@@ -14,6 +14,7 @@ import com.coppergolemsrevamped.profession.chest_sorter.StorageBlocks.Chest;
 import com.coppergolemsrevamped.profession.chest_sorter.StorageCategories;
 import com.coppergolemsrevamped.profession.chest_sorter.StoragePlan;
 import com.coppergolemsrevamped.profession.chest_sorter.StoragePlanner;
+import com.coppergolemsrevamped.profession.chest_sorter.WalkWatch;
 import com.coppergolemsrevamped.profession.cleaner.CleanerLogic;
 import com.mojang.serialization.DataResult;
 
@@ -27,6 +28,7 @@ import java.util.Set;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -41,6 +43,8 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.phys.AABB;
 
@@ -217,11 +221,21 @@ public class StoragePlanTest {
 		helper.succeed();
 	}
 
+	/** Halls with fewer chests than sub-categories plan per category: every category a chest, Overflow keeps at least one. */
 	@GameTest
-	public void tooFewChestsPlacesWhatFits(GameTestHelper helper) {
-		StoragePlanner.Result r = plan(hall(2), Map.of(), 0.1, true);
-		helper.assertTrue(r.plan().size() == 36 && !r.unplaced().isEmpty(), "36 chests cannot hold every sub: unplaced " + r.unplaced().size());
-		helper.assertTrue(StoragePlanData.catOf(r.plan().values().iterator().next()) == 0, "the first chests are Stone");
+	public void smallHallsGiveEveryCategoryAChestAndKeepOverflow(GameTestHelper helper) {
+		for (int n : new int[] {30, 54, 100}) {
+			StoragePlanner.Result r = plan(hall(6).subList(0, n), Map.of(), 0.1, true);
+			helper.assertTrue(r.plan().size() == n, n + " chests planned " + r.plan().size());
+			Set<Integer> cats = new HashSet<>();
+			int over = 0;
+			for (int code : r.plan().values()) {
+				cats.add(StoragePlanData.catOf(code));
+				if (StoragePlanData.catOf(code) == StorageCategories.OVERFLOW) over++;
+			}
+			helper.assertTrue(cats.size() == 13, n + " chests: categories with a chest " + cats.size());
+			helper.assertTrue(over >= 1, n + " chests: no Overflow chest");
+		}
 		helper.succeed();
 	}
 
@@ -236,6 +250,12 @@ public class StoragePlanTest {
 		return out;
 	}
 
+	/** Syncs twice, at 0 and after the gone debounce, so a removal takes effect at once; an unloaded area changes nothing. */
+	private static void sync(GameTestHelper helper, GolemData data, List<Dest> dests, boolean loaded) {
+		StoragePlan.syncCore(helper.getLevel(), data, input(helper), dests, loaded, 0);
+		StoragePlan.syncCore(helper.getLevel(), data, input(helper), dests, loaded, StoragePlan.GONE_TICKS);
+	}
+
 	private static BlockPos input(GameTestHelper helper) {
 		return helper.absolutePos(new BlockPos(0, 1, 0));
 	}
@@ -245,10 +265,10 @@ public class StoragePlanTest {
 		GolemData data = new GolemData();
 		List<Dest> three = dests(helper, 3);
 		List<Dest> two = three.subList(0, 36);
-		StoragePlan.syncCore(helper.getLevel(), data, input(helper), two, true);
+		sync(helper, data, two, true);
 		Map<Long, Integer> before = new java.util.LinkedHashMap<>(data.storage.plan);
 		helper.assertTrue(before.size() == 36, "planned " + before.size());
-		StoragePlan.syncCore(helper.getLevel(), data, input(helper), three, true);
+		sync(helper, data, three, true);
 		helper.assertTrue(data.storage.plan.equals(before), "growth must not re-plan");
 		Dest fresh = three.get(40);
 		helper.assertTrue(!data.storage.plan.containsKey(fresh.pos().asLong()), "new chest is not in the plan");
@@ -262,13 +282,13 @@ public class StoragePlanTest {
 	public void shrinkReplansOnlyTheAffectedCategories(GameTestHelper helper) {
 		GolemData data = new GolemData();
 		List<Dest> all = dests(helper, 3);
-		StoragePlan.syncCore(helper.getLevel(), data, input(helper), all, true);
+		sync(helper, data, all, true);
 		Map<Long, Integer> before = new java.util.LinkedHashMap<>(data.storage.plan);
 		// remove the last block: whichever categories lived there are re-planned, the others stay as they were
 		List<Dest> left = all.subList(0, 36);
 		Set<Integer> affected = new HashSet<>();
 		for (Dest d : all.subList(36, 54)) affected.add(StoragePlanData.catOf(before.get(d.pos().asLong())));
-		StoragePlan.syncCore(helper.getLevel(), data, input(helper), left, true);
+		sync(helper, data, left, true);
 		helper.assertTrue(data.storage.plan.size() == 36, "plan size " + data.storage.plan.size());
 		for (Dest d : left) {
 			int was = before.get(d.pos().asLong());
@@ -283,11 +303,11 @@ public class StoragePlanTest {
 	public void emptiedCategoryTakesOverflowChests(GameTestHelper helper) {
 		GolemData data = new GolemData();
 		List<Dest> all = dests(helper, 14);
-		StoragePlan.syncCore(helper.getLevel(), data, input(helper), all, true);
+		sync(helper, data, all, true);
 		int cat = StoragePlanData.catOf(data.storage.plan.get(all.get(0).pos().asLong()));
 		List<Dest> left = new ArrayList<>();
 		for (Dest d : all) if (StoragePlanData.catOf(data.storage.plan.get(d.pos().asLong())) != cat) left.add(d);
-		StoragePlan.syncCore(helper.getLevel(), data, input(helper), left, true);
+		sync(helper, data, left, true);
 		boolean has = false;
 		for (int v : data.storage.plan.values()) has |= StoragePlanData.catOf(v) == cat;
 		helper.assertTrue(has, "category " + cat + " got no chest from Overflow");
@@ -298,12 +318,12 @@ public class StoragePlanTest {
 	public void noReplanWhileTheAreaIsPartlyUnloaded(GameTestHelper helper) {
 		GolemData data = new GolemData();
 		List<Dest> all = dests(helper, 3);
-		StoragePlan.syncCore(helper.getLevel(), data, input(helper), all, true);
+		sync(helper, data, all, true);
 		Map<Long, Integer> before = new java.util.LinkedHashMap<>(data.storage.plan);
-		StoragePlan.syncCore(helper.getLevel(), data, input(helper), all.subList(0, 36), false);
+		sync(helper, data, all.subList(0, 36), false);
 		helper.assertTrue(data.storage.plan.equals(before), "a plan must not shrink while part of the area is unloaded");
 		GolemData none = new GolemData();
-		StoragePlan.syncCore(helper.getLevel(), none, input(helper), all, false);
+		sync(helper, none, all, false);
 		helper.assertTrue(!none.storage.hasPlan(), "no plan is made while part of the area is unloaded");
 		AABB box = new AABB(0, 0, 0, 40, 5, 10);
 		helper.assertTrue(StoragePlan.allChunksLoaded(box, (x, z) -> true) && !StoragePlan.allChunksLoaded(box, (x, z) -> !(x == 1 && z == 0)), "chunk guard");
@@ -512,6 +532,291 @@ public class StoragePlanTest {
 			best = Math.min(best, System.nanoTime() - t);
 		}
 		helper.assertTrue(best < 20_000_000L, "takePlaceable took " + best / 1_000_000.0 + " ms");
+		helper.succeed();
+	}
+
+	// -- QC round: walking, anchors, double chests, codes, debounce, guards ---------------------------------------------
+
+	@GameTest
+	public void walkWatchResetsAfterAGiveUp(GameTestHelper helper) {
+		WalkWatch w = new WalkWatch();
+		w.walking = WalkWatch.GIVE_UP; // as if the golem had walked 900 ticks without arriving
+		helper.assertTrue(w.failed(7L, true, 1000), "gives up on the 901st tick");
+		helper.assertTrue(w.walking == 0 && w.isBlocked(7L, 1000) && !w.isBlocked(7L, 1000 + WalkWatch.BLOCK_TICKS), "blocked for 1200 ticks, counter reset");
+		helper.assertTrue(!w.failed(8L, true, 1001) && !w.isBlocked(8L, 1001), "the next target is not blocked at once");
+		w.walking = WalkWatch.GIVE_UP;
+		helper.assertTrue(!w.failed(9L, false, 1002) && w.walking == 0 && !w.isBlocked(9L, 1002), "the input chest is retried, never blocked");
+		helper.succeed();
+	}
+
+	@GameTest
+	public void changingTheAreaStartsAFreshPlan(GameTestHelper helper) {
+		GolemData data = new GolemData();
+		data.assignments.put("area_a", helper.absolutePos(new BlockPos(0, 0, 0)));
+		data.assignments.put("area_b", helper.absolutePos(new BlockPos(7, 4, 7)));
+		List<Dest> hall = dests(helper, 3);
+		sync(helper, data, hall, true);
+		helper.assertTrue(data.storage.plan.size() == 54, "planned " + data.storage.plan.size());
+		// another area assigned: the plan is rebuilt for the destinations given, not shrunk
+		data.assignments.put("area_b", helper.absolutePos(new BlockPos(7, 4, 6)));
+		List<Dest> other = new ArrayList<>(hall.subList(0, 18));
+		sync(helper, data, other, true);
+		Set<Long> keys = new HashSet<>();
+		for (Dest d : other) keys.add(d.pos().asLong());
+		helper.assertTrue(data.storage.plan.size() == 18 && data.storage.plan.keySet().equals(keys), "plan after the area changed: " + data.storage.plan.size());
+		helper.succeed();
+	}
+
+	@GameTest
+	public void mostChestsGoneMakesANewPlan(GameTestHelper helper) {
+		GolemData data = new GolemData();
+		List<Dest> hall = dests(helper, 3);
+		sync(helper, data, hall, true);
+		List<Dest> few = new ArrayList<>(hall.subList(0, 20)); // 34 of 54 gone
+		sync(helper, data, few, true);
+		helper.assertTrue(data.storage.plan.size() == 20, "plan size " + data.storage.plan.size());
+		helper.assertTrue(data.storage.fresh.isEmpty(), "a new plan has no fresh chests");
+		helper.succeed();
+	}
+
+	@GameTest
+	public void aChestMissingForAWhileIsNotGoneYet(GameTestHelper helper) {
+		GolemData data = new GolemData();
+		List<Dest> hall = dests(helper, 3);
+		StoragePlan.syncCore(helper.getLevel(), data, input(helper), hall, true, 0);
+		long key = hall.get(5).pos().asLong();
+		int code = data.storage.plan.get(key);
+		data.storage.painted.put(key, StoragePlanData.catOf(code));
+		List<Dest> without = new ArrayList<>(hall);
+		without.remove(5);
+		StoragePlan.syncCore(helper.getLevel(), data, input(helper), without, true, 10);
+		StoragePlan.syncCore(helper.getLevel(), data, input(helper), without, true, 10 + StoragePlan.GONE_TICKS - 1);
+		helper.assertTrue(data.storage.plan.containsKey(key) && data.storage.painted.containsKey(key), "entry dropped before the debounce");
+		StoragePlan.syncCore(helper.getLevel(), data, input(helper), hall, true, 10 + StoragePlan.GONE_TICKS); // it came back
+		helper.assertTrue(data.storage.plan.get(key) == code && data.storage.painted.containsKey(key) && data.storage.missing.isEmpty(), "entry kept when the chest returns");
+		helper.succeed();
+	}
+
+	@GameTest
+	public void aSubThatLostItsLastChestTakesOneFromTheLargestSub(GameTestHelper helper) {
+		GolemData data = new GolemData();
+		List<Dest> hall = dests(helper, 14);
+		sync(helper, data, hall, true);
+		Map<Long, Integer> before = new java.util.LinkedHashMap<>(data.storage.plan);
+		// a chest that is the only one of its sub in a category that also has a sub with 2+ chests
+		Dest victim = null;
+		for (Dest d : hall) {
+			int code = before.get(d.pos().asLong());
+			int cat = StoragePlanData.catOf(code);
+			if (cat == StorageCategories.OVERFLOW) continue;
+			Map<Integer, Integer> per = new HashMap<>();
+			for (int v : before.values()) if (StoragePlanData.catOf(v) == cat) per.merge(v, 1, Integer::sum);
+			int big = 0;
+			for (int n : per.values()) big = Math.max(big, n);
+			if (per.get(code) == 1 && big >= 2) {
+				victim = d;
+				break;
+			}
+		}
+		helper.assertTrue(victim != null, "no suitable chest in the plan");
+		int vcode = before.get(victim.pos().asLong());
+		List<Dest> left = new ArrayList<>(hall);
+		left.remove(victim);
+		sync(helper, data, left, true);
+		boolean has = false;
+		for (int v : data.storage.plan.values()) has |= v == vcode;
+		helper.assertTrue(has, "the sub lost its only chest and got none back");
+		int changed = 0;
+		for (Dest d : left) if (!before.get(d.pos().asLong()).equals(data.storage.plan.get(d.pos().asLong()))) changed++;
+		helper.assertTrue(changed == 1, "only one chest changes sub, " + changed + " did");
+		helper.succeed();
+	}
+
+	/** A single chest becoming half of a double chest (listed at another position) keeps its plan and paint entries. */
+	@GameTest
+	public void doubleChestKeepsItsPlanEntry(GameTestHelper helper) {
+		GolemData data = new GolemData();
+		List<Dest> hall = dests(helper, 3);
+		sync(helper, data, hall, true);
+		Dest old = hall.get(10);
+		BlockPos p = old.pos();
+		BlockPos halfOfD = p.above(5); // the new listed half, next to p's old position in the data only
+		SimpleContainer c = new SimpleContainer(54);
+		int code = data.storage.plan.get(p.asLong());
+		data.storage.painted.put(p.asLong(), StoragePlanData.catOf(code));
+		// p is now the other half of a double chest listed at halfOfD: p is no longer a destination
+		List<Dest> merged = new ArrayList<>(hall);
+		merged.remove(old);
+		merged.add(new Dest(halfOfD, c, Set.of(), List.of(c), Set.of(), 0L));
+		java.util.function.Function<BlockPos, BlockPos> other = q -> q.equals(halfOfD) ? p : null;
+		StoragePlan.syncCore(helper.getLevel(), data, input(helper), merged, true, 0, other);
+		helper.assertTrue(data.storage.plan.containsKey(halfOfD.asLong()) && data.storage.plan.get(halfOfD.asLong()) == code && !data.storage.plan.containsKey(p.asLong()), "plan entry moved to the new key");
+		helper.assertTrue(data.storage.painted.containsKey(halfOfD.asLong()) && !data.storage.painted.containsKey(p.asLong()), "paint moved with it");
+		helper.assertTrue(data.storage.fresh.isEmpty() && data.storage.plan.size() == 54, "no new Overflow chest, plan size " + data.storage.plan.size());
+		// the reverse: the listed half is gone, the other half is a single chest next to the old key
+		BlockPos listed = hall.get(20).pos();
+		Dest listedDest = hall.get(20);
+		BlockPos neighbour = listed.south(); // free cell next to it (the hall's aisle)
+		SimpleContainer c2 = new SimpleContainer(27);
+		int code2 = data.storage.plan.get(listed.asLong());
+		List<Dest> split = new ArrayList<>(merged);
+		split.remove(listedDest);
+		split.add(new Dest(neighbour, c2, Set.of(), List.of(c2), Set.of(), 0L));
+		StoragePlan.syncCore(helper.getLevel(), data, input(helper), split, true, 5, q -> null);
+		helper.assertTrue(data.storage.plan.containsKey(neighbour.asLong()) && data.storage.plan.get(neighbour.asLong()) == code2 && !data.storage.plan.containsKey(listed.asLong()), "the single half took the entry");
+		helper.succeed();
+	}
+
+	@GameTest
+	public void badCodesAndAChangedTableDoNotCrashOrRemap(GameTestHelper helper) {
+		GolemData d = new GolemData();
+		d.storage.plan.put(1L, StoragePlanData.code(99, 0));
+		d.storage.plan.put(2L, StoragePlanData.code(0, 200));
+		d.storage.plan.put(3L, COBBLE);
+		d.storage.painted.put(1L, 77);
+		d.storage.painted.put(3L, 0);
+		StoragePlanData s = roundTrip(d).storage;
+		helper.assertTrue(s.plan.size() == 1 && s.plan.get(3L) == COBBLE && s.painted.size() == 1 && s.painted.containsKey(3L), "bad entries dropped: " + s.plan + " " + s.painted);
+		// a plan written for another table is ignored, settings stay
+		d.storage.spare = 0.2f;
+		CompoundTag t = (CompoundTag) GolemData.CODEC.encodeStart(NbtOps.INSTANCE, d).getOrThrow();
+		t.getCompoundOrEmpty("storage_plan").putInt("table", StorageCategories.signature() + 1);
+		GolemData e = GolemData.CODEC.parse(NbtOps.INSTANCE, t).getOrThrow();
+		helper.assertTrue(!e.storage.hasPlan() && e.storage.painted.isEmpty() && e.storage.spare == 0.2f, "table mismatch: plan " + e.storage.plan);
+		helper.succeed();
+	}
+
+	@GameTest
+	public void guardBoxCoversTheMarginChunk(GameTestHelper helper) {
+		AABB box = new AABB(0, 0, 0, 16, 5, 10); // ends exactly at the chunk border
+		helper.assertTrue(StoragePlan.allChunksLoaded(box, (x, z) -> x == 0 && z == 0), "the box itself needs chunk 0 only");
+		helper.assertTrue(!StoragePlan.allChunksLoaded(StoragePlan.guardBox(box), (x, z) -> x == 0 && z == 0), "with the margin chunk 1 is needed too");
+		helper.succeed();
+	}
+
+	@GameTest(maxTicks = 100)
+	public void autoSortKeepsTheAreaLoadedAndFarAreasRefusePaint(GameTestHelper helper) {
+		floor(helper);
+		chest(helper, INPUT);
+		chest(helper, A);
+		CopperGolem golem = planned(helper, Map.of(A, COBBLE));
+		helper.runAfterDelay(5, () -> {
+			helper.assertTrue(com.coppergolemsrevamped.chunk.GolemChunkLoader.areaChunks(golem) >= 1, "no area chunks held");
+			GolemData d = GolemData.get(golem);
+			d.autoSort = false;
+			GolemData.save(golem, d);
+		});
+		helper.runAfterDelay(40, () -> {
+			helper.assertTrue(com.coppergolemsrevamped.chunk.GolemChunkLoader.areaChunks(golem) == 0, "area chunks kept with Auto sort off");
+			// an area in an unloaded part of the world: nothing is planned, painted or changed
+			GolemData d = GolemData.get(golem);
+			BlockPos far = helper.absolutePos(new BlockPos(20000, 1, 20000));
+			d.assignments.put(ChestSorterProfession.INPUT, far);
+			d.assignments.put("area_a", far.offset(1, -1, 1));
+			d.assignments.put("area_b", far.offset(5, -1, 3));
+			GolemData.save(golem, d);
+			helper.assertTrue(!StoragePlan.paint(helper.getLevel(), golem, far.offset(2, 0, 2), 3) && !StoragePlan.replan(helper.getLevel(), golem) && !StoragePlan.unpaint(helper.getLevel(), golem, far.offset(2, 0, 2)), "refused while unloaded");
+			helper.succeed();
+		});
+	}
+
+	@GameTest
+	public void rowsOfADeepBlockAreFacesNotLayers(GameTestHelper helper) {
+		List<Chest> chests = new ArrayList<>();
+		for (int y = 0; y < 3; y++) for (int z = 0; z < 2; z++) for (int x = 0; x < 6; x++) chests.add(new Chest(new BlockPos(x, 64 + y, z), null));
+		Block b = StorageBlocks.detect(chests, new BlockPos(-5, 64, -5), FillOrder.ROWS).get(0);
+		helper.assertTrue(b.w() == 6 && b.h() == 3 && b.d() == 2 && b.chests().size() == 36, "size " + b.w() + "x" + b.h() + "x" + b.d());
+		for (int row = 0; row < 6; row++) {
+			BlockPos first = b.chests().get(row * 6);
+			for (int k = 0; k < 6; k++) {
+				BlockPos q = b.chests().get(row * 6 + k);
+				helper.assertTrue(q.getY() == first.getY() && q.getZ() == first.getZ() && q.getX() == k, "row " + row + " chest " + k + " is " + q);
+				helper.assertTrue(b.unit().get(row * 6 + k).equals(b.unit().get(row * 6)), "row number of " + q);
+			}
+		}
+		helper.assertTrue(b.chests().get(0).getY() == 66 && b.chests().get(0).getZ() == 0, "starts at the top, near face");
+		helper.succeed();
+	}
+
+	/** Room is booked in slots: a free slot promised to ender pearls (stack 16) is not promised again to cobblestone. */
+	@GameTest
+	public void promisedRoomIsInSlotsNotItems(GameTestHelper helper) {
+		floor(helper);
+		CopperGolem golem = helper.spawn(EntityTypes.COPPER_GOLEM, new BlockPos(3, 1, 5));
+		GolemService.changeProfession(helper.getLevel(), golem, ChestSorterProfession.ID);
+		GolemData data = GolemData.get(golem);
+		data.autoSort = true;
+		SimpleContainer chest = new SimpleContainer(27);
+		for (int i = 0; i < 26; i++) chest.setItem(i, new ItemStack(Items.DIRT, 64));
+		BlockPos pos = helper.absolutePos(A);
+		Dest d = new Dest(pos, chest, Set.of(), List.of(chest), Set.of(), 0L);
+		data.storage.plan.put(pos.asLong(), OVER);
+		SimpleContainer in = new SimpleContainer(27);
+		in.setItem(0, new ItemStack(Items.ENDER_PEARL, 16));
+		in.setItem(1, new ItemStack(Items.COBBLESTONE, 64));
+		int moved = ChestSorterLogic.takePlaceable(helper.getLevel(), golem, in, ChestSorterLogic.carry(data), List.of(d), data);
+		helper.assertTrue(moved == 16 && in.getItem(1).getCount() == 64, "moved " + moved + ", cobblestone left " + in.getItem(1).getCount());
+		helper.succeed();
+	}
+
+	/** The API: status of Overflow chests, fresh flag, by-position lookup, either half of a double chest, cached view. */
+	@GameTest(maxTicks = 100)
+	public void apiViewPaintAndDoubleChests(GameTestHelper helper) {
+		floor(helper);
+		chest(helper, INPUT);
+		helper.setBlock(A, Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.NORTH).setValue(ChestBlock.TYPE, ChestType.LEFT));
+		helper.setBlock(A.east(), Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.NORTH).setValue(ChestBlock.TYPE, ChestType.RIGHT));
+		ChestBlockEntity over = chest(helper, B);
+		over.setItem(0, new ItemStack(Items.DIAMOND, 3));
+		chest(helper, new BlockPos(6, 1, 1));
+		CopperGolem golem = planned(helper, Map.of(A, COBBLE, B, OVER));
+		helper.runAfterDelay(3, () -> {
+			StoragePlan.View v = StoragePlan.get(helper.getLevel(), golem);
+			helper.assertTrue(v == StoragePlan.get(helper.getLevel(), golem), "view is cached within a few ticks");
+			StoragePlan.ChestView o = v.find(helper.absolutePos(B));
+			helper.assertTrue(o != null && o.status() == StoragePlan.Status.SORTED && !o.fresh(), "Overflow chest with items: " + o);
+			StoragePlan.ChestView fresh = v.find(helper.absolutePos(new BlockPos(6, 1, 1)));
+			helper.assertTrue(fresh != null && fresh.fresh() && v.newChestCount() == 1, "the unplanned chest is fresh: " + fresh + " count " + v.newChestCount());
+			BlockPos canon = StoragePlan.canonical(helper.getLevel(), golem, helper.absolutePos(A.east()));
+			helper.assertTrue(helper.absolutePos(A).equals(canon), "either half maps to the listed one: " + canon);
+			helper.assertTrue(StoragePlan.paint(helper.getLevel(), golem, helper.absolutePos(A.east()), 9), "paint by the other half");
+			helper.assertTrue(GolemData.get(golem).storage.painted.containsKey(helper.absolutePos(A).asLong()), "stored under the listed half");
+			helper.assertTrue(StoragePlan.unpaint(helper.getLevel(), golem, helper.absolutePos(A.east())) && GolemData.get(golem).storage.painted.isEmpty(), "unpaint by the other half");
+			helper.succeed();
+		});
+	}
+
+	private static Item reg(String path) {
+		return net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(net.minecraft.resources.Identifier.withDefaultNamespace(path));
+	}
+
+	@GameTest
+	public void commonSurvivalItemsAreNotOverflow(GameTestHelper helper) {
+		Item[] items = {Items.CRAFTING_TABLE, Items.FURNACE, Items.LADDER, Items.TORCH, Items.CHEST, Items.BARREL, Items.IRON_BARS, Items.DRIPSTONE_BLOCK,
+			Items.POINTED_DRIPSTONE, Items.SPONGE, Items.SCULK, Items.HONEYCOMB, Items.HONEY_BOTTLE, Items.RESIN_BLOCK, Items.RESIN_CLUMP, Items.TURTLE_EGG,
+			Items.BREAD, Items.COOKED_BEEF, Items.ARROW, Items.BUCKET, Items.SHEARS, Items.BOW, Items.SADDLE, Items.IRON_HORSE_ARMOR, Items.LEATHER,
+			Items.FEATHER, Items.EGG, Items.COBWEB, Items.SLIME_BALL, Items.GUNPOWDER, Items.ENDER_PEARL, Items.BLAZE_ROD, Items.BOOK, Items.PAPER,
+			Items.GLASS_BOTTLE, Items.EXPERIENCE_BOTTLE, Items.ANVIL, Items.ENCHANTING_TABLE, Items.BOOKSHELF, Items.REDSTONE, Items.PISTON, Items.RAIL,
+			Items.HOPPER, Items.TNT, Items.SUGAR_CANE, Items.CACTUS, Items.KELP, Items.VINE, Items.LILY_PAD, Items.COAL, Items.DIAMOND, Items.CLAY_BALL,
+			Items.FLINT, Items.OBSIDIAN, Items.GRAVEL, Items.MELON_SLICE, Items.CARROT, Items.SCAFFOLDING, Items.LOOM, Items.COMPOSTER, Items.LODESTONE,
+			reg("copper_torch"), reg("copper_bars"), Items.IRON_CHAIN, reg("copper_lantern"), Items.COPPER_PICKAXE, reg("copper_door"), Items.HONEY_BLOCK,
+			Items.DISC_FRAGMENT_5, Items.SNIFFER_EGG, Items.WHEAT, Items.STICK, Items.SMITHING_TABLE, Items.CARTOGRAPHY_TABLE, Items.FLETCHING_TABLE, Items.STONECUTTER};
+		StringBuilder bad = new StringBuilder();
+		for (Item it : items) if (StorageCategories.classify(new ItemStack(it)).cat() == StorageCategories.OVERFLOW) bad.append(it).append(' ');
+		helper.assertTrue(bad.length() == 0, "still Overflow: " + bad);
+		slot(helper, Items.DRIPSTONE_BLOCK, "Stone", "Dripstone");
+		slot(helper, Items.LADDER, "Wood", "Ladders & scaffolding");
+		slot(helper, Items.HONEYCOMB, "Food", "Honey");
+		slot(helper, Items.HONEY_BLOCK, "Food", "Honey");
+		slot(helper, reg("copper_torch"), "Redstone", "Lamps & lights");
+		slot(helper, reg("copper_bars"), "Ores & metals", "Metal building");
+		slot(helper, Items.CRAFTING_TABLE, "Tools & weapons", "Workstations");
+		slot(helper, Items.COPPER_PICKAXE, "Tools & weapons", "Tools");
+		slot(helper, reg("copper_door"), "Ores & metals", "Copper blocks");
+		slot(helper, Items.SPONGE, "Plants", "Water plants");
+		slot(helper, Items.SCULK, "Earth", "Sculk");
+		slot(helper, Items.SCULK_SENSOR, "Redstone", "Dust & components");
+		slot(helper, net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(net.minecraft.resources.Identifier.withDefaultNamespace("red_cushion")), "Colour", "Cushions");
 		helper.succeed();
 	}
 

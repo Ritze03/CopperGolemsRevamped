@@ -35,7 +35,9 @@ public final class StorageCategories {
 	/** An item's place: indexes into {@link #ALL} and that category's subs. */
 	public record Slot(int cat, int sub) {}
 
-	public static final List<Category> ALL = new ArrayList<>();
+	/** The table (unmodifiable after class init). */
+	public static final List<Category> ALL;
+	private static final List<Category> BUILD = new ArrayList<>();
 	/** Index of the Overflow category (the last one; its one sub-category takes whatever no rule matches). */
 	public static final int OVERFLOW;
 	/** Number of sub-categories over all categories; {@link #flat} indexes them. */
@@ -77,7 +79,7 @@ public final class StorageCategories {
 	}
 
 	private static void cat(String name, DyeColor color, Sub... subs) {
-		ALL.add(new Category(name, color, List.of(subs)));
+		BUILD.add(new Category(name, color, List.of(subs)));
 	}
 
 	private static final String SHAPES = "(_(stairs|slab|wall|button|pressure_plate))?";
@@ -107,6 +109,7 @@ public final class StorageCategories {
 			sub("Basalt", rx("(smooth_|polished_)?basalt")),
 			sub("Bricks", rx("brick|bricks|brick" + SHAPES)),
 			sub("Mud bricks", rx("mud_brick(s|_stairs|_slab|_wall)?")),
+			// "cut_standstone_slab" is sic: Mojang's own registry spelling of the cut sandstone slab
 			sub("Sandstone", 2, rx("(cut_|chiseled_|smooth_)?sandstone" + SHAPES + "|cut_standstone_slab")),
 			sub("Red sandstone", rx("(cut_|chiseled_|smooth_)?red_sandstone" + SHAPES)),
 			sub("Prismarine", rx("(dark_)?prismarine(_bricks?)?" + SHAPES + "|prismarine_(shard|crystals)")),
@@ -114,8 +117,9 @@ public final class StorageCategories {
 			sub("Quartz", rx("smooth_quartz(_stairs|_slab)?|chiseled_quartz_block|quartz_(block|bricks|pillar|stairs|slab)")),
 			sub("Purpur", rx("purpur_(block|pillar|stairs|slab)")),
 			sub("End stone bricks", rx("end_stone_brick(s|_stairs|_slab|_wall)")),
-			sub("Resin bricks", rx("(chiseled_)?resin_brick(s|_stairs|_slab|_wall)?")),
-			sub("Sulfur & cinnabar", rx("(polished_|chiseled_)?(sulfur|cinnabar)(_bricks?)?" + SHAPES + "|potent_sulfur|chiseled_(sulfur|cinnabar)")));
+			sub("Resin bricks", rx("(chiseled_)?resin_brick(s|_stairs|_slab|_wall)?|resin_block")),
+			sub("Sulfur & cinnabar", rx("(polished_|chiseled_)?(sulfur|cinnabar)(_bricks?)?" + SHAPES + "|potent_sulfur|chiseled_(sulfur|cinnabar)")),
+			sub("Dripstone", ids("dripstone_block", "pointed_dripstone")));
 
 		cat("Wood", DyeColor.BROWN,
 			sub("Oak", 4, wood("oak", "").or(ids("stick"))),
@@ -130,7 +134,8 @@ public final class StorageCategories {
 			sub("Poplar", wood("poplar", "")),
 			sub("Bamboo", wood("bamboo", "")),
 			sub("Crimson", wood("crimson", "")),
-			sub("Warped", wood("warped", "")));
+			sub("Warped", wood("warped", "")),
+			sub("Ladders & scaffolding", ids("ladder", "scaffolding")));
 
 		cat("Colour", DyeColor.MAGENTA,
 			sub("Wool", 2, tag("wool")),
@@ -144,7 +149,8 @@ public final class StorageCategories {
 			sub("Dyes", tag("dyes")),
 			sub("Candles", tag("candles")),
 			sub("Beds", tag("beds").or(rx(".*_bed"))),
-			sub("Banners", tag("banners").or(rx(".*banner_pattern"))));
+			sub("Banners", tag("banners").or(rx(".*banner_pattern"))),
+			sub("Cushions", rx("cushion|.*_cushion")));
 
 		cat("Earth", DyeColor.GRAY,
 			sub("Dirt & grass", 5, ids("dirt", "coarse_dirt", "rooted_dirt", "dirt_path", "grass_block", "podzol", "mycelium", "farmland").or(tag("dirt", "grass_blocks"))),
@@ -154,7 +160,8 @@ public final class StorageCategories {
 			sub("Snow & ice", ids("snow", "snow_block", "snowball", "ice", "packed_ice", "blue_ice")),
 			sub("Nether ground", 3, ids("netherrack", "soul_sand", "soul_soil", "crimson_nylium", "warped_nylium", "magma_block")),
 			sub("End stone", ids("end_stone")),
-			sub("Obsidian", ids("obsidian", "crying_obsidian")));
+			sub("Obsidian", ids("obsidian", "crying_obsidian")),
+			sub("Sculk", ids("sculk", "sculk_vein", "sculk_catalyst", "sculk_shrieker")));
 
 		cat("Plants", DyeColor.GREEN,
 			sub("Saplings", tag("saplings").or(ids("azalea", "flowering_azalea", "mangrove_propagule"))),
@@ -164,7 +171,7 @@ public final class StorageCategories {
 			sub("Crops", 2, ids("wheat", "hay_block", "pumpkin", "carved_pumpkin", "melon", "cocoa_beans", "nether_wart_block", "warped_wart_block")),
 			sub("Mushrooms", rx("(red|brown)_mushroom(_block)?|mushroom_stem|shelf_mushroom|(crimson|warped)_fungus")),
 			sub("Vines & moss", rx(".*vines?|.*moss.*|glow_lichen|hanging_roots|spore_blossom|(flowering_)?azalea|.*dripleaf|short_grass|tall_grass|fern|large_fern|dead_bush|bush|red_shrub|firefly_bush|leaf_litter|.*dry_grass|nether_sprouts|(crimson|warped)_roots")),
-			sub("Water plants", rx("kelp|seagrass|sea_pickle|lily_pad|dried_kelp_block|.*coral.*|frogspawn")),
+			sub("Water plants", rx("kelp|seagrass|sea_pickle|lily_pad|dried_kelp_block|.*coral.*|frogspawn|sponge|wet_sponge")),
 			sub("Cactus, cane & bamboo", ids("cactus", "sugar_cane", "bamboo")));
 
 		cat("Ores & metals", DyeColor.YELLOW,
@@ -176,23 +183,25 @@ public final class StorageCategories {
 				"small_amethyst_bud", "medium_amethyst_bud", "large_amethyst_bud", "budding_amethyst")),
 			sub("Fuel", 2, tag("coals").or(ids("coal_block"))),
 			sub("Storage blocks", rx("(iron|gold|diamond|emerald|lapis|netherite|amethyst)_block")),
-			sub("Copper blocks", s -> s.getItem() instanceof BlockItem && path(s).contains("copper") && !path(s).endsWith("_ore")));
+			sub("Metal building", rx("iron_bars|copper_bars|(waxed_)?((exposed|weathered|oxidized)_)?copper_bars|iron_chain|(waxed_)?((exposed|weathered|oxidized)_)?copper_chain|chain")),
+			sub("Copper blocks", rx("(waxed_)?((exposed|weathered|oxidized)_)?(copper_block|cut_copper(_stairs|_slab)?|chiseled_copper|copper_grate|copper_door|copper_trapdoor)")));
 
 		cat("Redstone", DyeColor.RED,
 			sub("Dust & components", 2, ids("redstone", "redstone_block", "repeater", "comparator", "redstone_torch", "observer", "target", "lever",
 				"tripwire_hook", "daylight_detector", "sculk_sensor", "calibrated_sculk_sensor", "lightning_rod", "note_block").or(tag("lightning_rods"))),
-			sub("Pistons & mechanisms", ids("piston", "sticky_piston", "slime_block", "honey_block", "dispenser", "crafter", "iron_door", "iron_trapdoor",
+			sub("Pistons & mechanisms", ids("piston", "sticky_piston", "slime_block", "dispenser", "crafter", "iron_door", "iron_trapdoor",
 				"light_weighted_pressure_plate", "heavy_weighted_pressure_plate")),
-			sub("Hoppers & droppers", ids("hopper", "dropper", "chest", "trapped_chest", "barrel", "ender_chest").or(tag("shulker_boxes"))),
+			sub("Hoppers & droppers", ids("hopper", "dropper", "chest", "trapped_chest", "barrel", "ender_chest").or(tag("shulker_boxes")).or(rx("(waxed_)?((exposed|weathered|oxidized)_)?copper_chest"))),
 			sub("Rails & minecarts", tag("rails").or(rx(".*minecart"))),
-			sub("Lamps & lights", rx("redstone_lamp|.*lantern|.*torch|glowstone|sea_lantern|shroomlight|jack_o_lantern|end_rod|.*campfire|.*froglight|light")));
+			sub("Lamps & lights", rx("redstone_lamp|.*lantern|.*torch|glowstone|sea_lantern|shroomlight|jack_o_lantern|end_rod|.*campfire|.*froglight|light|(waxed_)?((exposed|weathered|oxidized)_)?copper_bulb")));
 
 		cat("Tools & weapons", DyeColor.LIGHT_BLUE,
 			sub("Tools", 2, tag("pickaxes", "axes", "shovels", "hoes")),
 			sub("Weapons", tag("swords", "spears").or(ids("bow", "crossbow", "trident", "mace", "shield"))),
 			sub("Arrows & ammo", ids("arrow", "spectral_arrow", "tipped_arrow", "wind_charge", "fire_charge", "firework_rocket", "firework_star", "flint")),
 			sub("Utility", ids("shears", "fishing_rod", "flint_and_steel", "brush", "compass", "recovery_compass", "clock", "spyglass", "lead", "name_tag",
-				"carrot_on_a_stick", "warped_fungus_on_a_stick", "map", "filled_map", "goat_horn").or(rx(".*bucket|.*bundle|.*_map"))));
+				"carrot_on_a_stick", "warped_fungus_on_a_stick", "map", "filled_map", "goat_horn").or(rx(".*bucket|.*bundle|.*_map"))),
+			sub("Workstations", ids("crafting_table", "furnace", "blast_furnace", "smoker", "loom", "stonecutter", "composter", "smithing_table", "fletching_table", "cartography_table", "lodestone")));
 
 		cat("Armor & smithing", DyeColor.BLUE,
 			sub("Armor", 2, tag("head_armor", "chest_armor", "leg_armor", "foot_armor").or(ids("turtle_helmet", "elytra"))),
@@ -205,9 +214,10 @@ public final class StorageCategories {
 				"rabbit", "cooked_rabbit", "cod", "cooked_cod", "salmon", "cooked_salmon", "tropical_fish", "pufferfish")),
 			sub("Crop food", 2, ids("apple", "carrot", "potato", "poisonous_potato", "beetroot", "melon_slice", "sweet_berries", "glow_berries",
 				"chorus_fruit", "popped_chorus_fruit", "dried_kelp")),
-			sub("Baked & sweets", ids("bread", "cookie", "cake", "pumpkin_pie", "baked_potato", "sugar", "honey_bottle")),
+			sub("Baked & sweets", ids("bread", "cookie", "cake", "pumpkin_pie", "baked_potato", "sugar")),
 			sub("Golden & special", ids("golden_apple", "enchanted_golden_apple", "golden_carrot", "glistering_melon_slice")),
-			sub("Soups & stews", ids("mushroom_stew", "rabbit_stew", "beetroot_soup", "suspicious_stew", "bowl")));
+			sub("Soups & stews", ids("mushroom_stew", "rabbit_stew", "beetroot_soup", "suspicious_stew", "bowl")),
+			sub("Honey", ids("honeycomb", "honey_bottle", "honeycomb_block", "honey_block")));
 
 		cat("Mob drops", DyeColor.LIME,
 			sub("Rotten flesh", 2, ids("rotten_flesh")),
@@ -218,7 +228,7 @@ public final class StorageCategories {
 			sub("Pearls & eyes", ids("ender_pearl", "ender_eye")),
 			sub("Leather & feathers", ids("leather", "feather", "rabbit_hide", "turtle_scute", "armadillo_scute", "scute", "egg", "blue_egg", "brown_egg", "ink_sac", "glow_ink_sac")),
 			sub("Rare drops", ids("nether_star", "dragon_egg", "totem_of_undying", "shulker_shell", "heart_of_the_sea", "nautilus_shell", "trial_key",
-				"ominous_trial_key", "ominous_bottle", "breeze_rod", "blaze_rod", "ghast_tear", "phantom_membrane").or(tag("skulls"))));
+				"ominous_trial_key", "ominous_bottle", "breeze_rod", "blaze_rod", "ghast_tear", "phantom_membrane", "resin_clump", "turtle_egg", "sniffer_egg", "disc_fragment_5").or(tag("skulls"))));
 
 		cat("Brewing & magic", DyeColor.PURPLE,
 			sub("Potions", ids("potion", "splash_potion", "lingering_potion", "glass_bottle", "dragon_breath")),
@@ -229,6 +239,7 @@ public final class StorageCategories {
 
 		cat("Overflow", DyeColor.WHITE, sub("Overflow", s -> true));
 
+		ALL = java.util.Collections.unmodifiableList(BUILD);
 		OVERFLOW = ALL.size() - 1;
 		OFFSET = new int[ALL.size() + 1];
 		for (int i = 0; i < ALL.size(); i++) OFFSET[i + 1] = OFFSET[i] + ALL.get(i).subs().size();
@@ -250,6 +261,17 @@ public final class StorageCategories {
 	public static Slot fromFlat(int flat) {
 		for (int c = ALL.size() - 1; c >= 0; c--) if (flat >= OFFSET[c]) return new Slot(c, flat - OFFSET[c]);
 		throw new IllegalArgumentException("flat " + flat);
+	}
+
+	/** A fingerprint of the table's names, stored with a saved plan: a changed table invalidates the old codes. */
+	public static int signature() {
+		StringBuilder sb = new StringBuilder();
+		for (Category c : ALL) {
+			sb.append(c.name()).append(':');
+			for (Sub u : c.subs()) sb.append(u.name()).append(',');
+			sb.append(';');
+		}
+		return sb.toString().hashCode();
 	}
 
 	/** Overflow's one slot. */

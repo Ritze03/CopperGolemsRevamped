@@ -56,20 +56,15 @@ public final class ChestSorterLogic {
 	private static final class State {
 		int cooldown;
 		@Nullable BlockPos target;
+		/** The target the walk watch is counting for. */
+		@Nullable BlockPos lastTarget;
 		Mode mode = Mode.TAKE;
 		/** A take cut short by the transfer budget goes on before the carry is delivered. */
 		boolean loading;
 		final Interact.Approach walk = new Interact.Approach();
-		/** Ticks spent walking to the current target without arriving. */
-		int walking;
-		/** Destinations the golem could not reach: position to the game time until which they are skipped. */
-		final Map<Long, Long> blocked = new HashMap<>();
+		/** Gives up on destinations the golem cannot reach ({@link WalkWatch}). */
+		final WalkWatch watch = new WalkWatch();
 	}
-
-	/** Walking to one destination this long (ticks) without arriving marks it unreachable. */
-	static final int WALK_GIVE_UP = 900;
-	/** An unreachable destination is skipped this long (ticks). */
-	static final int BLOCK_TICKS = 1200;
 
 	private static final Map<CopperGolem, State> STATES = new WeakHashMap<>();
 
@@ -101,6 +96,7 @@ public final class ChestSorterLogic {
 		BlockPos in = data.assignments.get(ChestSorterProfession.INPUT);
 		AABB box = CleanerLogic.box(data);
 		Container src = in == null ? null : TransporterLogic.containerAt(level, in);
+		keepAreaLoaded(level, golem, data, box);
 		if (src == null || box == null) {
 			golem.getNavigation().stop();
 			s.target = null;
@@ -118,18 +114,19 @@ public final class ChestSorterLogic {
 				s.target = d == null ? in : d.pos();
 			}
 		}
+		if (s.target != s.lastTarget) {
+			s.lastTarget = s.target;
+			s.watch.reset();
+		}
 		BlockPos target = s.target;
 		if (!Interact.approach(level, golem, target, s.walk, SPEED, REACH)) {
-			if (++s.walking > WALK_GIVE_UP && s.mode == Mode.DELIVER) { // unreachable: skip this chest for a while, choose another
-				s.blocked.put(target.asLong(), level.getGameTime() + BLOCK_TICKS);
+			if (s.watch.failed(target.asLong(), s.mode == Mode.DELIVER, level.getGameTime())) { // unreachable: choose another chest
 				s.target = null;
 				s.walk.reset();
-			} else if (s.walking > WALK_GIVE_UP) {
-				s.walking = 0;
 			}
 			return;
 		}
-		s.walking = 0;
+		s.watch.arrived();
 		golem.getLookControl().setLookAt(Vec3.atCenterOf(target));
 		switch (s.mode) {
 			case TAKE -> take(level, golem, data, s, src, in, box, carry);
@@ -137,6 +134,21 @@ public final class ChestSorterLogic {
 			case BACK -> insertBack(level, golem, s, src, in, carry);
 		}
 		GolemData.save(golem, data);
+	}
+
+	/**
+	 * With Auto sort the area (plus a one block margin) is kept loaded for this golem: the plan is only made or changed when
+	 * every chunk of the area is loaded, and the golem's own ticket (radius 3) can leave a 64 long area partly unloaded.
+	 */
+	private static void keepAreaLoaded(ServerLevel level, CopperGolem golem, GolemData data, @Nullable AABB box) {
+		java.util.Set<net.minecraft.world.level.ChunkPos> chunks = new HashSet<>();
+		if (data.autoSort && box != null) {
+			AABB g = StoragePlan.guardBox(box);
+			for (int cx = Mth.floor(g.minX) >> 4; cx <= Mth.floor(g.maxX - 1e-6) >> 4; cx++) {
+				for (int cz = Mth.floor(g.minZ) >> 4; cz <= Mth.floor(g.maxZ - 1e-6) >> 4; cz++) chunks.add(new net.minecraft.world.level.ChunkPos(cx, cz));
+			}
+		}
+		com.coppergolemsrevamped.chunk.GolemChunkLoader.keepArea(level, golem, chunks);
 	}
 
 	private static void take(ServerLevel level, CopperGolem golem, GolemData data, State s, Container src, BlockPos in, AABB box, List<ItemStack> carry) {
@@ -165,10 +177,11 @@ public final class ChestSorterLogic {
 		List<Integer> idx = new ArrayList<>();
 		List<ItemStack> sub = new ArrayList<>();
 		if (here != null) {
+			Map<Item, List<Dest>> memo = new HashMap<>();
 			for (int i = 0; i < carry.size(); i++) {
 				ItemStack st = carry.get(i);
 				if (st.isEmpty()) continue;
-				for (Dest t : targets(dests, st, data)) {
+				for (Dest t : memo(memo, dests, st, data)) {
 					if (t.pos().equals(pos)) {
 						idx.add(i);
 						sub.add(st);
@@ -231,7 +244,7 @@ public final class ChestSorterLogic {
 			List<Dest> ts = memo(memo, dests, in, data);
 			int avail = TransporterLogic.takeable(src, in, data.keepLayoutTake);
 			int fit = 0;
-			for (Dest d : ts) fit += Math.max(0, TransporterLogic.roomFor(d.container(), in, store(data, d.container())) - promised.getOrDefault(d.pos(), 0));
+			for (Dest d : ts) fit += itemsOf(Math.max(0, units(TransporterLogic.roomFor(d.container(), in, store(data, d.container())), in) - promised.getOrDefault(d.pos(), 0)), in);
 			int n = Math.min(Math.min(avail, fit), TransferBudget.remaining(level, golem));
 			if (n <= 0) continue;
 			SimpleContainer tmp = new SimpleContainer(1);
@@ -251,14 +264,23 @@ public final class ChestSorterLogic {
 		return memo.computeIfAbsent(stack.getItem(), k -> targets(dests, stack, data));
 	}
 
+	/** Room is booked in units of 1/64 of a full stack, so that stack sizes do not matter (a slot is 64 units whatever it holds). */
+	private static int units(int items, ItemStack like) {
+		return (int) Math.ceil(items * 64.0 / like.getMaxStackSize());
+	}
+
+	private static int itemsOf(int units, ItemStack like) {
+		return (int) Math.floor(units * (double) like.getMaxStackSize() / 64.0);
+	}
+
 	/** Books {@code count} items of {@code stack} against the room of its targets, nearest listed first. */
 	private static void promise(Map<BlockPos, Integer> promised, List<Dest> ts, ItemStack stack, int count, GolemData data) {
 		int left = count;
 		for (Dest d : ts) {
 			if (left <= 0) break;
-			int free = Math.max(0, TransporterLogic.roomFor(d.container(), stack, store(data, d.container())) - promised.getOrDefault(d.pos(), 0));
-			int take = Math.min(free, left);
-			if (take > 0) promised.merge(d.pos(), take, Integer::sum);
+			int free = Math.max(0, units(TransporterLogic.roomFor(d.container(), stack, store(data, d.container())), stack) - promised.getOrDefault(d.pos(), 0));
+			int take = Math.min(itemsOf(free, stack), left);
+			if (take > 0) promised.merge(d.pos(), units(take, stack), Integer::sum);
 			left -= take;
 		}
 	}
@@ -332,15 +354,14 @@ public final class ChestSorterLogic {
 		return null;
 	}
 
-	/** {@link #destinations} without the chests this golem gave up reaching ({@code s.blocked}, expiring). */
+	/** {@link #destinations} without the chests this golem gave up reaching ({@code s.watch}, expiring). */
 	private static List<Dest> usable(ServerLevel level, AABB box, BlockPos input, GolemData data, State s) {
 		List<Dest> all = destinations(level, box, input, data);
-		if (s.blocked.isEmpty()) return all;
 		long now = level.getGameTime();
-		s.blocked.values().removeIf(until -> until <= now);
-		if (s.blocked.isEmpty()) return all;
+		s.watch.expire(now);
+		if (s.watch.blocked.isEmpty()) return all;
 		List<Dest> out = new ArrayList<>(all.size());
-		for (Dest d : all) if (!s.blocked.containsKey(d.pos().asLong())) out.add(d);
+		for (Dest d : all) if (!s.watch.isBlocked(d.pos().asLong(), now)) out.add(d);
 		return out;
 	}
 

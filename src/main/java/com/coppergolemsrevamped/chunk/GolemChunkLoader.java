@@ -60,7 +60,43 @@ public final class GolemChunkLoader {
 	 */
 	private static final Map<Spot, Set<UUID>> USERS = new HashMap<>();
 
+	/**
+	 * The extra chunks a golem keeps loaded for its work area (Chest Sorter in Auto sort): per chunk a radius-0 ticket
+	 * (level 33, FULL: block entities readable, no entity ticking). At most 5x5 chunks for a 64x64 area.
+	 */
+	private static final Map<UUID, Set<Spot>> AREA = new HashMap<>();
+	private static final Map<Spot, Set<UUID>> AREA_USERS = new HashMap<>();
+
 	private GolemChunkLoader() {}
+
+	/**
+	 * Keeps {@code chunks} (the chunks of the golem's area) loaded for this golem; call every tick, it only works when the set
+	 * changed or on the refresh interval. Dropped with {@link #release}. Why: the golem's own ticket (radius 3) leaves a
+	 * 64-long area partly unloaded when the golem is at one end, and a storage plan can only be made for a loaded area.
+	 */
+	public static void keepArea(ServerLevel level, CopperGolem golem, Set<ChunkPos> chunks) {
+		Set<Spot> want = new HashSet<>();
+		for (ChunkPos c : chunks) want.add(new Spot(level.dimension(), c));
+		Set<Spot> old = AREA.getOrDefault(golem.getUUID(), Set.of());
+		if (want.equals(old) && golem.tickCount % REFRESH_TICKS != 0) return;
+		for (Spot sp : want) {
+			level.getChunkSource().addTicketWithRadius(TYPE, sp.chunk(), 0);
+			AREA_USERS.computeIfAbsent(sp, k -> new HashSet<>()).add(golem.getUUID());
+		}
+		for (Spot sp : old) if (!want.contains(sp)) dropArea(level.getServer(), golem.getUUID(), sp);
+		if (want.isEmpty()) AREA.remove(golem.getUUID());
+		else AREA.put(golem.getUUID(), want);
+	}
+
+	private static void dropArea(MinecraftServer server, UUID golem, Spot spot) {
+		Set<UUID> users = AREA_USERS.get(spot);
+		if (users == null) return;
+		users.remove(golem);
+		if (!users.isEmpty()) return;
+		AREA_USERS.remove(spot);
+		ServerLevel level = server.getLevel(spot.dimension());
+		if (level != null) level.getChunkSource().removeTicketWithRadius(TYPE, spot.chunk(), 0);
+	}
 
 	public static void init() {
 		// A removal that is not a plain chunk unload (killed, discarded, statue, dimension change) releases the ticket.
@@ -105,6 +141,13 @@ public final class GolemChunkLoader {
 	public static void release(ServerLevel level, CopperGolem golem) {
 		Spot old = HELD.remove(golem.getUUID());
 		if (old != null) drop(level.getServer(), golem.getUUID(), old);
+		Set<Spot> area = AREA.remove(golem.getUUID());
+		if (area != null) for (Spot sp : area) dropArea(level.getServer(), golem.getUUID(), sp);
+	}
+
+	/** Test hook: how many area chunks the golem keeps loaded. */
+	public static int areaChunks(CopperGolem golem) {
+		return AREA.getOrDefault(golem.getUUID(), Set.of()).size();
 	}
 
 	/** Test hook: is the golem registered as holding a ticket. */
@@ -131,5 +174,7 @@ public final class GolemChunkLoader {
 	private static void clear(MinecraftServer server) {
 		HELD.clear();
 		USERS.clear();
+		AREA.clear();
+		AREA_USERS.clear();
 	}
 }

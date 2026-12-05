@@ -37,7 +37,7 @@ Per class, with the `@GameTest` method count. Detail of what each test checks is
   conserved), `realOutputIsStillTakeOnly`, `handToolIsDisplayOnlyAndNeverDrops` (kills a golem, counts the drops), `vanillaThrowNeverSeesTheDisplayCopy`,
   `handDisplayRules`. The mock player (`makeMockServerPlayerInLevel`) can open and close menus, so reopen paths run too.
   See [gui.md](../features/gui.md).
-- `StoragePlanTest` (23): the storage plan, mostly pure (categories, blocks, plan, growth/shrink, placement, codec), see [storage-plan.md](../features/storage-plan.md).
+- `StoragePlanTest` (36): the storage plan, mostly pure (categories, blocks, plan, growth/shrink, placement, codec), see [storage-plan.md](../features/storage-plan.md).
 - `ChestSorterTest` (33): `carryHas27Slots`, `oldNineSlotSavePadsTo27`, `tallReachPredicate`, `deliversIntoChestFiveBlocksUp` (tower of 6 chests, golem on the floor), `movesAtDoubleTheTransporterLimit`, `areaLimit64`, `scanFindsChestsAcrossChunkBorders`, `readingOrderIsLongAxisThenOtherAxisThenTopDown`, Auto sort off (`autoSortOffNewTypeStays`), `unassignedSorterIdles`, `sortsOnlyIntoHoldingChests`,
   `unplaceableItemsStayInTheInput`, `takesOnlyWhatFits`, `overflowStaysInTheInput`, `rememberedItemsKeepAnEmptiedChestATarget`, `clearedMemoryForgetsTheEmptiedChest`, `rememberOffRecordsAndUsesNothing`, `chestsOutsideTheAreaAreIgnored`,
   `keepsLayout`, `keepLayoutNeverFillsEmptyChest`, `unstackableGoesToChestHoldingIt`, `movesAtTheTransferLimit` (32 per window),
@@ -89,8 +89,8 @@ Per class, with the `@GameTest` method count. Detail of what each test checks is
 - `HighlightTest` (20): settings codec/defaults/range snap/persistence, `diffIsAddsAndRemoves`, `capDropsTheFarthest`, range filter, `setSyncAndClearTrackWhatWasSent`, `flashExpires`, `fakeEntitiesCarryGlowAndColour` (glow flag and glow colour override in the data packet), `updateLoopFiltersByRangeAndAppliesWalls`, `commandSetUpdatesSettings`, `dialogBuildsForAnySettings`, both Show button flashes, debug collection, attachment registered at mod init, bare `/cg`, respawned player object resets state, flash channel reserved ([highlights.md](../features/highlights.md)). State-level: no packet is captured.
 - `HealthTest` (5): `suffocationDoesNothing`, `nonPlayerDamageIsIgnored`, `playerDamageHurts`, `voidAndKillStillKill`, `regeneratesOneHpPerThirtySeconds` ([health.md](../features/health.md)).
 
-Total: 364 `@GameTest` methods (`grep -c '@GameTest' src/gametest/java/com/coppergolemsrevamped/test/*.java` per file,
-`GolemGuiClientTest` and `ToolSwingClientTest` have none), so the log says `All 365 required tests passed` (see Gotchas). Update the numbers here when
+Total: 377 `@GameTest` methods (`grep -c '@GameTest' src/gametest/java/com/coppergolemsrevamped/test/*.java` per file,
+`GolemGuiClientTest` and `ToolSwingClientTest` have none), so the log says `All 378 required tests passed` (see Gotchas). Update the numbers here when
 you add or remove a test.
 
 **Register every new test class** in the `fabric-gametest` list of `src/gametest/resources/fabric.mod.json`. An

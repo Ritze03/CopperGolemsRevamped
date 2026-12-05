@@ -46,9 +46,9 @@ public final class StoragePlanner {
 		return w;
 	}
 
-	/** Chests worth of {@code items} stack-equivalents (a full stack of any item counts as 64 items): {@code ceil(items / (27 * 64))}. */
-	public static double measuredChests(double stackEquivalents) {
-		return Math.ceil(stackEquivalents * 64 / CHEST_ITEMS);
+	/** Chests worth of {@code stackEquivalents} full stacks: {@code ceil(stacks / slotsPerChest)} (27 for a single chest; the caller passes the average, so double chests count 54). */
+	public static double measuredChests(double stackEquivalents, double slotsPerChest) {
+		return Math.ceil(stackEquivalents / Math.max(1, slotsPerChest));
 	}
 
 	/** {@code total} split over {@code w} proportionally by the largest remainder method (ties: lower index). */
@@ -81,8 +81,12 @@ public final class StoragePlanner {
 		List<StorageCategories.Sub> subs = StorageCategories.ALL.get(cat).subs();
 		int k = subs.size();
 		int[] out = new int[k];
-		if (m < k) {
-			for (int j = 0; j < m; j++) out[j] = 1;
+		if (m < k) { // not enough chests: the heaviest subs get one each (ties: table order), the others spill into them at placement
+			Integer[] idx = new Integer[k];
+			for (int j = 0; j < k; j++) idx[j] = j;
+			Arrays.sort(idx, (a, b) -> weights[StorageCategories.flat(cat, a)] != weights[StorageCategories.flat(cat, b)]
+				? Double.compare(weights[StorageCategories.flat(cat, b)], weights[StorageCategories.flat(cat, a)]) : Integer.compare(a, b));
+			for (int j = 0; j < m; j++) out[idx[j]] = 1;
 			return out;
 		}
 		double[] w = new double[k];
@@ -124,13 +128,14 @@ public final class StoragePlanner {
 		for (Seq s : seq) blockSize[s.block()]++;
 		int biggest = 0;
 		for (int b : blockSize) biggest = Math.max(biggest, b);
+		int lim = Math.max(0, n - reserve); // the last `reserve` chests are never handed out
 		int p = 0;
 		int prev = -1;
 		boolean fits = true;
 		for (int cat = 0; cat < counts.length; cat++) {
 			int want = counts[cat];
 			if (want <= 0) continue;
-			if (p >= n) {
+			if (p >= lim) {
 				fits = false;
 				continue;
 			}
@@ -138,24 +143,58 @@ public final class StoragePlanner {
 			int rest = 0;
 			while (p + rest < n && seq.get(p + rest).block() == seq.get(p).block()) rest++;
 			if (!atStart && want > rest && (want <= biggest || rest < Math.min(4, want / 3.0))) {
+				rest = Math.min(rest, lim - p);
 				for (int k = 0; k < rest; k++) owner[p + k] = prev;
 				p += rest;
-				if (p >= n) {
+				if (p >= lim) {
 					fits = false;
 					continue;
 				}
 			}
-			int take = Math.min(want, n - p);
+			int take = Math.min(want, lim - p);
 			for (int k = 0; k < take; k++) owner[p + k] = cat;
 			p += take;
 			if (take < want) fits = false;
 			if (even && take > 0) {
 				Seq last = seq.get(p - 1);
-				while (p < n && seq.get(p).block() == last.block() && seq.get(p).unit() == last.unit()) owner[p++] = cat;
+				while (p < lim && seq.get(p).block() == last.block() && seq.get(p).unit() == last.unit()) owner[p++] = cat;
 			}
 			prev = cat;
 		}
-		return new Pack(owner, fits && n - p >= reserve);
+		return new Pack(owner, fits);
+	}
+
+	private static int[] categoryCounts(double[] catW, int[] paintedPer, int extra, int pct, boolean perCategory) {
+		int cats = catW.length;
+		int[] counts = new int[cats];
+		int[] sh = StoragePlanner.shares(extra * pct / 100, catW);
+		for (int cat = 0; cat < cats; cat++) counts[cat] = Math.max(0, 1 + sh[cat] - paintedPer[cat]);
+		return counts;
+	}
+
+	/**
+	 * Tries the extra share from 100% down in 5% steps; returns the first packing that fits, null when none does.
+	 * {@code perCategory}: {@code w} shares are per category (a hall smaller than the number of subs), else per sub.
+	 */
+	private static Pack attempt(List<Seq> seq, double[] shareW, double[][] w, int[] paintedPer, int extra, boolean even, int reserve, boolean perCategory) {
+		int cats = w.length;
+		for (int pct = 100; pct >= 0; pct -= 5) {
+			int[] counts;
+			if (perCategory) {
+				counts = categoryCounts(shareW, paintedPer, extra, pct, true);
+			} else {
+				int[] sub = shares(extra * pct / 100, shareW);
+				counts = new int[cats];
+				for (int cat = 0; cat < cats; cat++) {
+					int n = 0;
+					for (int j = 0; j < w[cat].length; j++) n += 1 + sub[StorageCategories.flat(cat, j)];
+					counts[cat] = Math.max(0, n - paintedPer[cat]);
+				}
+			}
+			Pack p = pack(seq, counts, even, Math.min(seq.size(), reserve));
+			if (p.fits()) return p;
+		}
+		return null;
 	}
 
 	/**
@@ -195,21 +234,25 @@ public final class StoragePlanner {
 			w[cat] = new double[k];
 			for (int j = 0; j < k; j++) w[cat][j] = weights[StorageCategories.flat(cat, j)];
 		}
-		int target = c - (int) Math.floor(c * spare);
-		int extra = Math.max(0, target - minimum);
+		int spareChests = (int) Math.floor(c * spare);
+		int target = c - spareChests;
 		double[] flatW = new double[StorageCategories.FLAT_COUNT - 1];
 		System.arraycopy(weights, 0, flatW, 0, flatW.length);
+		double[] catW = new double[cats];
+		for (int cat = 0; cat < cats; cat++) for (double x : w[cat]) catW[cat] += x;
+		// 1) one chest per sub plus the weighted rest; 2) the same without even sorting; 3) too small a hall (fewer chests than
+		// subs): plan per category (each at least one chest, Overflow keeps at least one), the subs split inside, uncovered subs spill
 		Pack best = null;
-		for (int pct = 100; pct >= 0; pct -= 5) {
-			int[] sub = shares(extra * pct / 100, flatW);
-			int[] counts = new int[cats];
-			for (int cat = 0; cat < cats; cat++) {
-				int n = 0;
-				for (int j = 0; j < w[cat].length; j++) n += 1 + sub[StorageCategories.flat(cat, j)];
-				counts[cat] = Math.max(0, n - paintedPer[cat]);
-			}
-			best = pack(seq, counts, even, Math.min(seq.size(), (int) Math.floor(c * spare)));
-			if (best.fits()) break;
+		if (target >= minimum) {
+			best = attempt(seq, flatW, w, paintedPer, target - minimum, even, spareChests, false);
+			if (best == null && even) best = attempt(seq, flatW, w, paintedPer, target - minimum, false, spareChests, false);
+		}
+		if (best == null) {
+			int reserve = Math.max(1, spareChests);
+			int avail = Math.max(0, Math.min(seq.size(), c) - reserve);
+			best = attempt(seq, catW, w, paintedPer, Math.max(0, avail - cats), even, reserve, true);
+			if (best == null && even) best = attempt(seq, catW, w, paintedPer, Math.max(0, avail - cats), false, reserve, true);
+			if (best == null) best = pack(seq, categoryCounts(catW, paintedPer, Math.min(cats, avail), 0, true), false, reserve);
 		}
 		// chests per category, in plan order
 		List<List<BlockPos>> perCat = new ArrayList<>();
