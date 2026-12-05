@@ -113,7 +113,7 @@ Rows order: top layer first, then by *face* (the depth position, nearest the inp
 ### Layout slots and settings
 
 `StoragePlanData`: `plan`, `painted`, `fillOrder`, `spare`, `even`, `multipliers[13]`, three layout `slots` (each a copy of plan +
-painted, `saveSlot(i)`, `loadSlot(i)`, `slotUsed(i)`, `clearSlot(i)`). Data only; the UI is another task. Saved compactly (positions as a long array, values as an int array, only used slots) with a fingerprint of the category table (`StorageCategories:signature`) and the input/area anchor; a plan with out-of-range codes or from another table is dropped on load (settings stay), so table edits never remap silently. Loading a slot
+painted, `saveSlot(i)`, `loadSlot(i)`, `slotUsed(i)`, `clearSlot(i)`). Data only; the menu is described in [storage-menu.md](storage-menu.md). Saved compactly (positions as a long array, values as an int array, only used slots) with a fingerprint of the category table (`StorageCategories:signature`) and the input/area anchor; a plan with out-of-range codes or from another table is dropped on load (settings stay), so table edits never remap silently. Loading a slot
 into an area that changed is reconciled by growth/shrink on the next decision. Leaving the Chest Sorter profession clears
 the plan, painted chests and remembered items (`GolemService:changeProfession`); slots are kept.
 
@@ -152,25 +152,44 @@ changed."
   rank 1 = right category, wrong sub-category chest, only moved into its own sub with room. An item already in its own
   sub chest stays. Painted chests: their category is fixed, other categories in them are misplaced like anywhere.
 - **Source choice**: `Reorder.findSource`, the chest nearest the golem that has a rank 0 stack, else the nearest with rank 1.
-  The cost is one `StoragePlan.targets` call per item type (memo), not per stack.
+  The cost is one `StoragePlan.targets` call per item type (memo), not per stack. Stacks the golem cannot take (Keep layout
+  (taking) leaves 1 per slot) are skipped in the scan and the counter, so the same chest is not chosen forever.
 - **Trip**: walk to the source, take the movable stacks (same room booking and `TransferBudget` as taking from the input,
   at most the carry), then the normal deliver path. The source chest is not a delivery target of that trip. What cannot be
-  delivered goes back to the source chest (`State.reorderFrom`, BACK mode; the input if the source is gone); nothing is dropped.
+  delivered goes back to the source chest (`State.reorderFrom`, BACK mode); nothing is dropped.
+  While `reorderFrom` is set, pick and deliver use the same rule, `Reorder.targets` only (strictly better chests than the
+  source, never "wrong" again), so a carry whose target filled mid-trip cannot loop; with no such chest it goes BACK. If BACK
+  makes no progress (the source is full again) or the source/BACK chest is unreachable (`WalkWatch` blocks REORDER and BACK
+  targets like delivery targets), `reorderFrom` is cleared and the input takes the carry.
+- **Stays crossed**: a spill (right category, other sub chest) or an Overflow stack whose best chests include the source stays
+  where it is; crossed spills are not "fixed" back and forth. A constant feed into the input (a hopper) starves reordering by
+  design: the input always has priority.
+- **One golem per hall**: chests that are another Auto-sort Chest Sorter's input, or inside its area, are never reordered
+  (neither source nor target, `Reorder.Foreign`, found with `getEntitiesOfClass` at each scan), because two plans would move
+  items back and forth. Normal sorting is not affected.
 - **Counter**: `StoragePlan.misplacedStacks(level, golem)` = stacks that could move now (stacks with nowhere to go are not
-  counted, they would never finish), cached `VIEW_TICKS`. The Status tab shows "Reordering: N stacks left" during a trip.
+  counted, they would never finish), cached `VIEW_TICKS` (also dropped when the golem's own sync changes the plan, `StoragePlanData.revision`), skips unreachable-blocked chests. The Status tab shows "Reordering: N stacks left" during a trip (not while returning items).
 
 ## API for the UI and highlight tasks (stable)
 
 ```java
 StoragePlan.get(ServerLevel, CopperGolem) -> View
 record View(boolean planned, List<BlockView> blocks, int newChestCount, List<StorageCategories.Slot> unplaced)
-record BlockView(int index, List<ChestView> chests, int w, int h, int d)       // chests in fill order, index 0 = nearest the input
-record ChestView(BlockPos pos, int cat, int sub, boolean painted, Status status, boolean fresh)  // + color(), catName(), subName(); fresh = never planned (joined as Overflow on growth)
+record BlockView(int index, List<ChestView> chests, int w, int h, int d, boolean xLong, int longSign, int otherSign)  // chests in fill order, index 0 = nearest the input; xLong = long axis is x; signs: +1 fill starts at the low end of the axis, -1 at the high end (StorageBlocks)
+record ChestView(BlockPos pos, int cat, int sub, boolean painted, Status status, boolean fresh, int unit)  // unit = row (columns order: column) number inside the block, equal = same row; + color(), catName(), subName(); fresh = never planned (joined as Overflow on growth)
 enum Status { SORTED, WRONG, EMPTY }   // all contents belong to its category / holds another category / empty
 StoragePlan.replan(ServerLevel, CopperGolem) -> boolean                          // false: part of the area unloaded, or no chest
 StoragePlan.paint(ServerLevel, CopperGolem, BlockPos, int cat) -> boolean         // cat 0..12, either half of a double chest, redistributes the subs
 StoragePlan.unpaint(ServerLevel, CopperGolem, BlockPos) -> boolean
-StoragePlan.misplacedStacks(ServerLevel, CopperGolem) -> int                     // stacks that reordering could still move (see Reorder)
+StoragePlan.paint(ServerLevel, CopperGolem, Collection<BlockPos>, int cat) -> EditResult   // batch: one scan, one redistribution; all or nothing
+StoragePlan.unpaint(ServerLevel, CopperGolem, Collection<BlockPos>) -> EditResult
+enum EditResult { OK, NOT_LOADED, NOT_IN_AREA, NO_AREA, BAD_CATEGORY }
+StoragePlan.preview(ServerLevel, CopperGolem) -> Preview | null                  // what replan() would make, on a deep copy (StoragePlanData.copy()); null: area not loaded / no chest
+record Preview(StoragePlanData data, int[] categoryChests, Set<Long> chests)       // data.plan = pos->code in fill order; categoryChests[cat]; chests = the set it was made for
+StoragePlan.apply(ServerLevel, CopperGolem, Preview) -> boolean                  // installs plan/painted/fresh/missing/anchor only if the chest set and anchor are unchanged, else false (preview again)
+StoragePlan.countPresent(ServerLevel, CopperGolem, Collection<BlockPos>) -> int   // how many positions are chests of the area, one scan
+StoragePlan.invalidate(CopperGolem)                                              // drops the cached View and misplaced count
+StoragePlan.misplacedStacks(ServerLevel, CopperGolem) -> int
 StoragePlan.canonical(ServerLevel, CopperGolem, BlockPos) -> BlockPos            // the listed half of a chest, null if not in the area
 StoragePlan.setFillOrder / setSpare / setEven / setMultiplier(ServerLevel, CopperGolem, ...) -> boolean   // store the setting and replan (false: replan refused, setting stored)
 View.find(BlockPos) -> ChestView                                                  // by listed position

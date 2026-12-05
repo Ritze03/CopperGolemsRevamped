@@ -240,4 +240,176 @@ public class ReorderTest {
 			helper.assertTrue(count(b, Items.DIRT) == 10 && count(a, Items.STONE) == 10 && total(a) == 10 && total(b) == 10, "A " + total(a) + ", B " + total(b));
 		});
 	}
+
+	/** H1: the picked target fills mid-trip and the only other chest is not better than the source: the carry goes back, no endless loop. */
+	@GameTest(maxTicks = 1500)
+	public void carryDoesNotLoopWhenTheTargetFills(GameTestHelper helper) {
+		floor(helper);
+		chest(helper, INPUT);
+		ChestBlockEntity a = chest(helper, A);
+		ChestBlockEntity b = chest(helper, B);
+		ChestBlockEntity c = chest(helper, C);
+		a.setItem(0, new ItemStack(Items.COBBLESTONE, 20));
+		a.setItem(1, new ItemStack(Items.STONE, 20));
+		CopperGolem golem = planned(helper, Map.of(A, STONE, B, COBBLE, C, OVER));
+		boolean[] filled = {false};
+		helper.onEachTick(() -> {
+			if (!filled[0] && carried(golem) > 0) {
+				filled[0] = true;
+				fill(b, Items.GRAVEL);
+			}
+		});
+		helper.succeedWhen(() -> {
+			helper.assertTrue(filled[0], "the golem never picked the cobblestone up");
+			helper.assertTrue(carried(golem) == 0 && count(a, Items.COBBLESTONE) == 20 && c.isEmpty(), "A " + count(a, Items.COBBLESTONE) + ", carried " + carried(golem) + ", C " + total(c));
+		});
+	}
+
+	/** M1: the source is full again when the golem comes back: the input takes the carry instead of retrying forever. */
+	@GameTest(maxTicks = 1500)
+	public void fullSourceFallsBackToTheInput(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		ChestBlockEntity a = chest(helper, A);
+		ChestBlockEntity b = chest(helper, B);
+		a.setItem(0, new ItemStack(Items.COBBLESTONE, 20));
+		CopperGolem golem = planned(helper, Map.of(A, STONE, B, COBBLE));
+		boolean[] filled = {false};
+		helper.onEachTick(() -> {
+			if (!filled[0] && carried(golem) > 0) {
+				filled[0] = true;
+				fill(b, Items.GRAVEL);
+				for (int i = 0; i < a.getContainerSize(); i++) if (a.getItem(i).isEmpty()) a.setItem(i, new ItemStack(Items.GRAVEL, 64));
+			}
+		});
+		helper.succeedWhen(() -> {
+			helper.assertTrue(filled[0], "the golem never picked the cobblestone up");
+			helper.assertTrue(carried(golem) == 0 && count(input, Items.COBBLESTONE) == 20, "input " + count(input, Items.COBBLESTONE) + ", carried " + carried(golem));
+		});
+	}
+
+	/** M2: Keep layout (taking) leaves 1 per slot, so a stack of 1 cannot move: it is not counted and the golem does not go for it. */
+	@GameTest(maxTicks = 500)
+	public void untakeableStackIsNotReordered(GameTestHelper helper) {
+		floor(helper);
+		chest(helper, INPUT);
+		ChestBlockEntity a = chest(helper, A);
+		ChestBlockEntity b = chest(helper, B);
+		a.setItem(0, new ItemStack(Items.DIRT, 1));
+		CopperGolem golem = planned(helper, Map.of(A, STONE, B, DIRT));
+		GolemData data = GolemData.get(golem);
+		data.keepLayoutTake = true;
+		GolemData.save(golem, data);
+		helper.assertTrue(StoragePlan.misplacedStacks(helper.getLevel(), golem) == 0, "counted a stack that cannot be taken");
+		helper.onEachTick(() -> helper.assertTrue(carried(golem) == 0, "the golem picked something up"));
+		helper.runAfterDelay(300, () -> {
+			helper.assertTrue(count(a, Items.DIRT) == 1 && b.isEmpty(), "dirt moved");
+			helper.succeed();
+		});
+	}
+
+	/** M4: chests inside another Auto-sort golem's area are not reordered (two plans would fight); the counter ignores them too. */
+	@GameTest(maxTicks = 100)
+	public void otherAutoSortAreasAreLeftAlone(GameTestHelper helper) {
+		floor(helper);
+		chest(helper, INPUT);
+		ChestBlockEntity a = chest(helper, A);
+		chest(helper, B);
+		chest(helper, new BlockPos(5, 1, 6));
+		a.setItem(0, new ItemStack(Items.DIRT, 10));
+		CopperGolem golem = planned(helper, Map.of(A, STONE, B, DIRT));
+		helper.assertTrue(StoragePlan.misplacedStacks(helper.getLevel(), golem) == 1, "without the other golem: " + StoragePlan.misplacedStacks(helper.getLevel(), golem));
+		CopperGolem other = helper.spawnWithNoFreeWill(EntityTypes.COPPER_GOLEM, new BlockPos(5, 1, 7));
+		GolemService.changeProfession(helper.getLevel(), other, ChestSorterProfession.ID);
+		GolemData od = GolemData.get(other);
+		od.assignments.put(ChestSorterProfession.INPUT, helper.absolutePos(new BlockPos(5, 1, 6)));
+		od.assignments.put("area_a", helper.absolutePos(new BlockPos(2, 0, 0)));
+		od.assignments.put("area_b", helper.absolutePos(new BlockPos(6, 0, 2)));
+		od.autoSort = true;
+		GolemData.save(other, od);
+		StoragePlan.invalidate(golem);
+		helper.assertTrue(StoragePlan.misplacedStacks(helper.getLevel(), golem) == 0, "with the other golem: " + StoragePlan.misplacedStacks(helper.getLevel(), golem));
+		helper.succeed();
+	}
+
+	/** preview() gives the plan replan() would make and applies nothing; invalidate() drops the cached view. */
+	@GameTest(maxTicks = 100)
+	public void previewAppliesNothingAndInvalidateDropsTheCache(GameTestHelper helper) {
+		floor(helper);
+		chest(helper, INPUT);
+		chest(helper, A);
+		chest(helper, B);
+		chest(helper, C);
+		CopperGolem golem = planned(helper, Map.of(A, STONE, B, STONE, C, STONE));
+		StoragePlan.View v = StoragePlan.get(helper.getLevel(), golem);
+		Map<Long, Integer> before = new java.util.HashMap<>(GolemData.get(golem).storage.plan);
+		StoragePlan.Preview p = StoragePlan.preview(helper.getLevel(), golem);
+		helper.assertTrue(p != null && p.data().plan.size() == 3 && p.data().plan.containsKey(helper.absolutePos(A).asLong()) && p.data().plan.containsKey(helper.absolutePos(C).asLong()), "preview " + p);
+		int sum = 0;
+		for (int n : p.categoryChests()) sum += n;
+		helper.assertTrue(sum == 3 && p.data() != GolemData.get(golem).storage, "category counts " + sum);
+		helper.assertTrue(before.equals(GolemData.get(golem).storage.plan), "the stored plan changed");
+		helper.assertTrue(v == StoragePlan.get(helper.getLevel(), golem), "view still cached");
+		StoragePlan.invalidate(golem);
+		helper.assertTrue(v != StoragePlan.get(helper.getLevel(), golem), "view rebuilt after invalidate");
+		helper.succeed();
+	}
+
+	/** apply() installs a preview while the chests and anchor are unchanged, and refuses once a chest came or went. */
+	@GameTest(maxTicks = 100)
+	public void applyInstallsAPreviewOnlyWhileTheAreaIsUnchanged(GameTestHelper helper) {
+		floor(helper);
+		chest(helper, INPUT);
+		chest(helper, A);
+		chest(helper, B);
+		CopperGolem golem = planned(helper, Map.of(A, OVER, B, OVER));
+		StoragePlan.get(helper.getLevel(), golem);
+		StoragePlan.Preview p = StoragePlan.preview(helper.getLevel(), golem);
+		helper.assertTrue(p != null, "no preview");
+		helper.assertTrue(StoragePlan.apply(helper.getLevel(), golem, p), "apply refused an unchanged area");
+		helper.assertTrue(GolemData.get(golem).storage.plan.equals(p.data().plan), "plan not installed");
+		chest(helper, C);
+		helper.assertTrue(!StoragePlan.apply(helper.getLevel(), golem, p), "apply accepted a preview of another chest set");
+		helper.succeed();
+	}
+
+	/** StoragePlanData.copy() is deep and keeps the runtime missing map. */
+	@GameTest
+	public void planDataCopyIsDeep(GameTestHelper helper) {
+		StoragePlanData d = new StoragePlanData();
+		d.plan.put(5L, STONE);
+		d.painted.put(5L, 0);
+		d.missing.put(7L, 99L);
+		d.multipliers[2] = 4f;
+		d.anchor = new long[] {1, 2, 3};
+		StoragePlanData c = d.copy();
+		d.plan.put(6L, DIRT);
+		d.multipliers[2] = 1f;
+		d.anchor[0] = 9;
+		helper.assertTrue(c.plan.size() == 1 && c.painted.get(5L) == 0 && c.missing.get(7L) == 99L && c.multipliers[2] == 4f && c.anchor[0] == 1, "copy shares state");
+		helper.succeed();
+	}
+
+	/** Batch paint/unpaint: one call, a result reason, all or nothing; countPresent counts chests of the area; BlockView carries the planner's geometry. */
+	@GameTest(maxTicks = 100)
+	public void batchPaintResultsCountPresentAndGeometry(GameTestHelper helper) {
+		floor(helper);
+		chest(helper, INPUT);
+		chest(helper, A);
+		chest(helper, B);
+		chest(helper, C);
+		CopperGolem golem = planned(helper, Map.of(A, OVER, B, OVER, C, OVER));
+		var level = helper.getLevel();
+		BlockPos a = helper.absolutePos(A), b = helper.absolutePos(B), outside = helper.absolutePos(new BlockPos(0, 1, 0));
+		helper.assertTrue(StoragePlan.countPresent(level, golem, java.util.List.of(a, b, outside)) == 2, "countPresent");
+		helper.assertTrue(StoragePlan.paint(level, golem, java.util.List.of(a, outside), 3) == StoragePlan.EditResult.NOT_IN_AREA, "outside chest not refused");
+		helper.assertTrue(GolemData.get(golem).storage.painted.isEmpty(), "partial paint applied");
+		helper.assertTrue(StoragePlan.paint(level, golem, java.util.List.of(a, b), 99) == StoragePlan.EditResult.BAD_CATEGORY, "bad category");
+		helper.assertTrue(StoragePlan.paint(level, golem, java.util.List.of(a, b), 3) == StoragePlan.EditResult.OK, "batch paint");
+		helper.assertTrue(GolemData.get(golem).storage.painted.size() == 2 && StoragePlanData.catOf(GolemData.get(golem).storage.plan.get(a.asLong())) == 3, "painted");
+		StoragePlan.View v = StoragePlan.get(level, golem);
+		helper.assertTrue(v.blocks().size() >= 1 && v.blocks().get(0).chests().get(0).unit() >= 0 && (v.blocks().get(0).longSign() == 1 || v.blocks().get(0).longSign() == -1), "geometry on the view");
+		helper.assertTrue(StoragePlan.unpaint(level, golem, java.util.List.of(a, b)) == StoragePlan.EditResult.OK && GolemData.get(golem).storage.painted.isEmpty(), "batch unpaint");
+		helper.succeed();
+	}
 }

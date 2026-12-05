@@ -6,11 +6,19 @@ import com.coppergolemsrevamped.profession.chest_sorter.ChestSorterLogic.Dest;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 
 import org.jspecify.annotations.Nullable;
 
+import com.coppergolemsrevamped.profession.cleaner.CleanerLogic;
+import com.coppergolemsrevamped.profession.transporter.TransporterLogic;
+
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.animal.golem.CopperGolem;
 import net.minecraft.world.item.Item;
@@ -52,12 +60,8 @@ final class Reorder {
 		if (cc == s.cat() && StoragePlanData.subOf(code) == s.sub()) return List.of();
 		List<Dest> t = memo.full.computeIfAbsent(stack.getItem(), k -> StoragePlan.targets(dests, stack, data));
 		if (t.isEmpty()) return t;
-		if (t.stream().anyMatch(d -> d.pos().equals(source.pos()))) {
-			List<Dest> rest = new ArrayList<>(dests.size());
-			for (Dest d : dests) if (!d.pos().equals(source.pos())) rest.add(d);
-			t = StoragePlan.targets(rest, stack, data);
-			if (t.isEmpty()) return t;
-		}
+		// the plan's best chests include the source itself: the item is already where it would go (a spill or Overflow stack that stays)
+		if (t.stream().anyMatch(d -> d.pos().equals(source.pos()))) return List.of();
 		int tcode = code(data, t.get(0));
 		int r;
 		if (overflowSrc) {
@@ -73,6 +77,50 @@ final class Reorder {
 		return t;
 	}
 
+	/** A stack the golem can take out ({@code Keep layout (taking)} leaves 1 per slot: a stack of 1 then never moves). */
+	private static boolean movable(Container c, ItemStack st, GolemData data) {
+		return !st.isEmpty() && TransporterLogic.takeable(c, st, data.keepLayoutTake) > 0;
+	}
+
+	/**
+	 * Chests of other Auto-sort Chest Sorters' halls: their input chests and everything inside their areas. Two golems with
+	 * overlapping areas would otherwise move items back and forth by their different plans; such chests are left to sorting
+	 * only (one golem per hall, see storage-plan.md).
+	 */
+	record Foreign(Set<Long> inputs, List<AABB> areas) {
+		static final Foreign NONE = new Foreign(Set.of(), List.of());
+
+		List<Dest> filter(List<Dest> dests) {
+			if (inputs.isEmpty() && areas.isEmpty()) return dests;
+			List<Dest> out = new ArrayList<>(dests.size());
+			outer:
+			for (Dest d : dests) {
+				if (inputs.contains(d.pos().asLong())) continue;
+				for (AABB a : areas) if (a.contains(d.pos().getX() + 0.5, d.pos().getY() + 0.5, d.pos().getZ() + 0.5)) continue outer;
+				out.add(d);
+			}
+			return out;
+		}
+	}
+
+	static Foreign foreign(ServerLevel level, CopperGolem golem, GolemData data) {
+		AABB box = CleanerLogic.box(data);
+		if (box == null) return Foreign.NONE;
+		Set<Long> inputs = new HashSet<>();
+		List<AABB> areas = new ArrayList<>();
+		for (CopperGolem o : level.getEntitiesOfClass(CopperGolem.class, box.inflate(80))) {
+			if (o == golem) continue;
+			GolemData od = GolemData.get(o);
+			if (!ChestSorterProfession.ID.equals(od.profession) || !od.autoSort) continue;
+			AABB ob = CleanerLogic.box(od);
+			if (ob == null || !ob.intersects(box.inflate(1))) continue;
+			BlockPos in = od.assignments.get(ChestSorterProfession.INPUT);
+			if (in != null) inputs.add(in.asLong());
+			areas.add(ob);
+		}
+		return inputs.isEmpty() && areas.isEmpty() ? Foreign.NONE : new Foreign(inputs, areas);
+	}
+
 	/** Stacks in planned chests that could move now (a target with room). */
 	static int count(List<Dest> dests, GolemData data) {
 		Memo memo = new Memo();
@@ -81,7 +129,7 @@ final class Reorder {
 			Container c = d.container();
 			for (int i = 0; i < c.getContainerSize(); i++) {
 				ItemStack st = c.getItem(i);
-				if (!st.isEmpty() && !targets(dests, d, st, data, memo).isEmpty()) n++;
+				if (movable(c, st, data) && !targets(dests, d, st, data, memo).isEmpty()) n++;
 			}
 		}
 		return n;
@@ -99,7 +147,7 @@ final class Reorder {
 			Container c = d.container();
 			for (int i = 0; i < c.getContainerSize() && r > 0; i++) {
 				ItemStack st = c.getItem(i);
-				if (!st.isEmpty() && !rankedTargets(dests, d, st, data, memo, rank).isEmpty()) r = Math.min(r, rank[0]);
+				if (movable(c, st, data) && !rankedTargets(dests, d, st, data, memo, rank).isEmpty()) r = Math.min(r, rank[0]);
 			}
 			if (r == 2) continue;
 			double dd = golem.distanceToSqr(Vec3.atCenterOf(d.pos()));

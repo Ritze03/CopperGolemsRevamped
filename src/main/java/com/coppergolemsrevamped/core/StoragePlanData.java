@@ -90,6 +90,24 @@ public final class StoragePlanData {
 	public final Map<Long, Long> missing = new java.util.HashMap<>();
 	/** Three layout slots; null = empty. */
 	public Layout[] slots = new Layout[SLOTS];
+	/** Runtime only: counts changes the golem's own sync made to the plan (the cached views of {@code StoragePlan} compare it). */
+	public int revision;
+
+	/** A deep copy of everything, runtime {@code missing} included ({@link #revision} starts again at 0). */
+	public StoragePlanData copy() {
+		StoragePlanData c = new StoragePlanData();
+		c.plan = new LinkedHashMap<>(plan);
+		c.painted = new LinkedHashMap<>(painted);
+		c.fillOrder = fillOrder;
+		c.spare = spare;
+		c.even = even;
+		c.multipliers = multipliers.clone();
+		c.anchor = anchor == null ? null : anchor.clone();
+		c.fresh = new java.util.LinkedHashSet<>(fresh);
+		c.missing.putAll(missing);
+		for (int i = 0; i < slots.length; i++) c.slots[i] = slots[i] == null ? null : slots[i].copy();
+		return c;
+	}
 
 	private static float[] defaultMultipliers() {
 		float[] m = new float[CATEGORIES];

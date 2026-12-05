@@ -67,6 +67,7 @@ public final class Highlights {
 	private static final List<PlanHighlightSource> SOURCES = new CopyOnWriteArrayList<>();
 
 	public static void init() {
+		registerSource(new PlanHighlights());
 		ServerTickEvents.END_SERVER_TICK.register(Highlights::tick);
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> STATES.clear());
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> STATES.remove(handler.getPlayer().getUUID()));
