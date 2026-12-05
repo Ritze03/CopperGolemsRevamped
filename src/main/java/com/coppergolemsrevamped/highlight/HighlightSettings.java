@@ -1,0 +1,74 @@
+package com.coppergolemsrevamped.highlight;
+
+import com.coppergolemsrevamped.CopperGolemsRevamped;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+
+import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
+import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
+
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.StringRepresentable;
+
+/**
+ * A player's highlight settings: one set for every storage hall and golem (see superdoc/features/highlights.md).
+ * {@code category} is -1 for all categories (the dialog option list comes with the plan task).
+ */
+public record HighlightSettings(Show show, int range, boolean throughWalls, boolean debug, int category) {
+	public enum Show implements StringRepresentable {
+		OFF("off", "Off"), CATEGORIES("categories", "Categories"), STATUS("status", "Sorting status");
+
+		public static final Codec<Show> CODEC = StringRepresentable.fromEnum(Show::values);
+		private final String id;
+		public final String label;
+
+		Show(String id, String label) {
+			this.id = id;
+			this.label = label;
+		}
+
+		@Override
+		public String getSerializedName() {
+			return id;
+		}
+
+		/** The mode with this id, or null. */
+		public static Show byId(String id) {
+			for (Show s : values()) if (s.id.equals(id)) return s;
+			return null;
+		}
+	}
+
+	public static final int MIN_RANGE = 4, MAX_RANGE = 32, STEP = 2, DEFAULT_RANGE = 8;
+	public static final HighlightSettings DEFAULT = new HighlightSettings(Show.OFF, DEFAULT_RANGE, true, false, -1);
+
+	public static final Codec<HighlightSettings> CODEC = RecordCodecBuilder.create(i -> i.group(
+		Show.CODEC.lenientOptionalFieldOf("show", Show.OFF).forGetter(HighlightSettings::show),
+		Codec.INT.lenientOptionalFieldOf("range", DEFAULT_RANGE).forGetter(HighlightSettings::range),
+		Codec.BOOL.lenientOptionalFieldOf("through_walls", true).forGetter(HighlightSettings::throughWalls),
+		Codec.BOOL.lenientOptionalFieldOf("debug", false).forGetter(HighlightSettings::debug),
+		Codec.INT.lenientOptionalFieldOf("category", -1).forGetter(HighlightSettings::category)
+	).apply(i, (s, r, w, d, c) -> new HighlightSettings(s, snap(r), w, d, c)));
+
+	/** Persistent on the player, copied on respawn. */
+	public static final AttachmentType<HighlightSettings> ATTACHMENT = AttachmentRegistry.create(
+		CopperGolemsRevamped.id("highlight_settings"), b -> b.persistent(CODEC).copyOnDeath());
+
+	/** Clamps to 4..32 and rounds to the 2-block step. */
+	public static int snap(double range) {
+		long r = Math.round(range / STEP) * STEP;
+		return (int) Math.max(MIN_RANGE, Math.min(MAX_RANGE, r));
+	}
+
+	public static HighlightSettings get(ServerPlayer player) {
+		return player.getAttachedOrElse(ATTACHMENT, DEFAULT);
+	}
+
+	public static void set(ServerPlayer player, HighlightSettings s) {
+		player.setAttached(ATTACHMENT, s);
+	}
+
+	public HighlightSettings with(Show show, int range, boolean walls, boolean debug) {
+		return new HighlightSettings(show, snap(range), walls, debug, category);
+	}
+}

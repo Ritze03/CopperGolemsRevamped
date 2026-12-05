@@ -82,6 +82,13 @@ public final class WalkTo {
 		if (STATES.remove(golem) != null) golem.getNavigation().stop();
 	}
 
+	/** The stand position the active walk is going to now (a block walk: the block itself), or null. For the debug highlights. */
+	public static @Nullable BlockPos current(CopperGolem golem) {
+		State s = STATES.get(golem);
+		if (s == null) return null;
+		return s.block != null ? s.block : s.queue.peek();
+	}
+
 	public static boolean active(CopperGolem golem) {
 		return STATES.containsKey(golem);
 	}
