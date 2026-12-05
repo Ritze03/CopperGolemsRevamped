@@ -78,31 +78,39 @@ public class ReachTest {
 		helper.succeedWhen(() -> helper.assertTrue(Interact.approach(helper.getLevel(), golem, target, st, 1.0, 6), "not in reach yet"));
 	}
 
-	/** Golem on a 3-high ledge, chest 3 below in the next column: reached (the golem's own support is not in the way). */
+	/** Golem on a 6-high isolated ledge, chest 6 below in the next column and walled in at its sides: only the tall path reaches it. */
 	@GameTest(maxTicks = 300)
 	public void reachesAChestBelowFromALedge(GameTestHelper helper) {
 		floor(helper);
-		for (int x = 2; x <= 4; x++) for (int z = 2; z <= 4; z++) for (int y = 1; y <= 3; y++) helper.setBlock(new BlockPos(x, y, z), Blocks.STONE);
+		for (int x = 2; x <= 4; x++) for (int z = 2; z <= 4; z++) for (int y = 1; y <= 6; y++) helper.setBlock(new BlockPos(x, y, z), Blocks.STONE);
 		helper.setBlock(new BlockPos(5, 1, 3), Blocks.CHEST);
-		CopperGolem golem = helper.spawn(EntityTypes.COPPER_GOLEM, new BlockPos(4, 4, 3));
+		helper.setBlock(new BlockPos(6, 1, 3), Blocks.STONE);
+		helper.setBlock(new BlockPos(5, 1, 2), Blocks.STONE);
+		helper.setBlock(new BlockPos(5, 1, 4), Blocks.STONE);
+		CopperGolem golem = helper.spawn(EntityTypes.COPPER_GOLEM, new BlockPos(4, 7, 3));
 		BlockPos target = helper.absolutePos(new BlockPos(5, 1, 3));
 		Interact.Approach st = new Interact.Approach();
 		helper.succeedWhen(() -> helper.assertTrue(Interact.approach(helper.getLevel(), golem, target, st, 1.0, 6), "not in reach yet"));
 	}
 
-	/** A chest boxed in by barrels on its four sides: the golem arrives on a diagonal at the same height without a stuck timeout. */
+	/** A chest boxed in by 2-high barrels on its four sides (no 1-block spot): the golem arrives on a diagonal at the same height without a stuck timeout. */
 	@GameTest(maxTicks = 150)
 	public void diagonalSpotAtSameHeightArrivesPromptly(GameTestHelper helper) {
 		floor(helper);
 		helper.setBlock(new BlockPos(6, 1, 2), Blocks.CHEST);
-		helper.setBlock(new BlockPos(5, 1, 2), Blocks.BARREL);
-		helper.setBlock(new BlockPos(7, 1, 2), Blocks.BARREL);
-		helper.setBlock(new BlockPos(6, 1, 1), Blocks.BARREL);
-		helper.setBlock(new BlockPos(6, 1, 3), Blocks.BARREL);
+		for (int y = 1; y <= 2; y++) {
+			helper.setBlock(new BlockPos(5, y, 2), Blocks.BARREL);
+			helper.setBlock(new BlockPos(7, y, 2), Blocks.BARREL);
+			helper.setBlock(new BlockPos(6, y, 1), Blocks.BARREL);
+			helper.setBlock(new BlockPos(6, y, 3), Blocks.BARREL);
+		}
 		CopperGolem golem = helper.spawn(EntityTypes.COPPER_GOLEM, new BlockPos(3, 1, 5));
 		BlockPos target = helper.absolutePos(new BlockPos(6, 1, 2));
 		Interact.Approach st = new Interact.Approach();
-		helper.succeedWhen(() -> helper.assertTrue(Interact.approach(helper.getLevel(), golem, target, st, 1.0, 6), "not in reach yet"));
+		helper.succeedWhen(() -> {
+			helper.assertTrue(Interact.approach(helper.getLevel(), golem, target, st, 1.0, 6), "not in reach yet");
+			helper.assertTrue(usedTallPath(st), "arrived through the legacy fallback, not the tall spot");
+		});
 	}
 
 	/** vReach 0 never takes a tall spot: a chest above a slab is never "reached" from below. */
@@ -137,5 +145,16 @@ public class ReachTest {
 		helper.assertTrue(TransferBudget.perWindow(plain) == 16, "plain " + TransferBudget.perWindow(plain));
 		helper.assertTrue(TransferBudget.remaining(helper.getLevel(), sorter) == 32, "remaining");
 		helper.succeed();
+	}
+
+	/** Whether the approach arrived through the tall-reach spot (package-private state, read reflectively). */
+	private static boolean usedTallPath(Interact.Approach st) {
+		try {
+			java.lang.reflect.Field f = Interact.Approach.class.getDeclaredField("tall");
+			f.setAccessible(true);
+			return f.getBoolean(st);
+		} catch (ReflectiveOperationException e) {
+			throw new AssertionError(e);
+		}
 	}
 }

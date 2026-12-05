@@ -32,7 +32,7 @@ when it finds none, `Interact:tallPos` takes the best standable, path-reachable 
 (Chebyshev) of the target and at most `vReach` above or below it (nearest in height first) **and with an open L-shaped path**
 (`Interact:openLine`, from the spot's eyes: either up/down the golem's own column to the target's height and sideways into the
 target, or sideways at eye height into the target's column and along it to the target; passes if either leg path has no
-full collision block, the target excluded; a diagonal spot may use either corner column). `Interact:tallReach` (pure geometry) plus `openLine` from the golem's block-centre eye height (the same origin `tallPos` uses) counts the
+full collision block, the target excluded (leg (a) never touches the golem's support or what the target rests on; leg (b) crosses only the target's column between eye height and the target, so it may pass the block the target rests on); a diagonal spot may use either corner column). `Interact:tallReach` (pure geometry) plus `openLine` from the golem's block-centre eye height (the same origin `tallPos` uses) counts the
 golem as arrived (`Approach.tall`); at the target's own height (dy == 0) the line check is skipped, so a chest between barrels
 arrives from a diagonal at once. It replaces the 60-tick wait for the 2-block fallback.
 `openChest(..., closeDist)` lets such a golem keep the lid open at that distance (`TALL_CLOSE_DIST` 8, default 3). Only the Chest

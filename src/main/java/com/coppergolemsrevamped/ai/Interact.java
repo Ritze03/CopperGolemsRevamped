@@ -119,7 +119,7 @@ public final class Interact {
 	 * An L-shaped open path from {@code from} (the golem's eyes) to {@code target}: either (a) up/down the golem's own
 	 * column to the target's height, then sideways into the target, or (b) sideways at eye height into the target's
 	 * column, then along it to the target. Passes if either leg path has no full collision block (the target's own block
-	 * excluded; the blocks the golem stands on or the target rests on are never on a leg). A diagonal spot may use either
+	 * excluded; leg (a) never touches the golem's support or the block the target rests on, leg (b) crosses only the target's column between eye height and the target, which may include the block the target rests on). A diagonal spot may use either
 	 * corner column. Why: no reach through floors or ceilings, but a straight line would cut through the blocks directly
 	 * below or above the target and through the golem's own support.
 	 */
