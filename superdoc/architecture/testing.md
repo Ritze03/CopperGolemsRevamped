@@ -26,7 +26,7 @@ Per class, with the `@GameTest` method count. Detail of what each test checks is
   (`walkToStopsNextToBlock`, `areaAssignWalksOutline`, `unreachableWaypointIsSkipped`), area clamp
   (`areaCornerIsCappedNotRejected`), `everyProfessionHasHelp`. See [gui.md](../features/gui.md),
   [assign-mode.md](../features/assign-mode.md).
-- `MenuTest` (27, incl. `settingsDistributionToggleIsDistributorOnly`, incl. `settingsKeepLayoutToggles`, `settingsHasNoSaveTools`, `settingsStripLogsToggleIsLumberOnly`, incl. `professionTabIsCentredAndWraps`): the tabbed menu. `opensOnStatusWithTabBar`, `noBackButtonAndCrafterBarHasRecipe` (no Back cell on any tab of any profession, Crafter bar has 6 tabs with Recipe before Inventory), `tabSwitchKeepsTheMenuInstance` (sets
+- `MenuTest` (28, incl. `settingsClearRememberedItemsIsChestSorterOnly`, `settingsDistributionToggleIsDistributorOnly`, incl. `settingsKeepLayoutToggles`, `settingsHasNoSaveTools`, `settingsStripLogsToggleIsLumberOnly`, incl. `professionTabIsCentredAndWraps`): the tabbed menu. `opensOnStatusWithTabBar`, `noBackButtonAndCrafterBarHasRecipe` (no Back cell on any tab of any profession, Crafter bar has 6 tabs with Recipe before Inventory), `tabSwitchKeepsTheMenuInstance` (sets
   `player.containerMenu`, clicks tabs and checks it is still the same menu), `controlCellsSwallowEveryOtherClick`,
   `noneSwitchesWithoutConfirm`, `confirmFlowAndCancel`, `targetsShowAndClear`, `targetsAreaClearAndColumns`,
   `lumberAndFarmerLayouts` (cell positions of every profession's Inventory tab), `settingsFollowToggle`, `settingsFreezeToggle`,
@@ -37,8 +37,8 @@ Per class, with the `@GameTest` method count. Detail of what each test checks is
   conserved), `realOutputIsStillTakeOnly`, `handToolIsDisplayOnlyAndNeverDrops` (kills a golem, counts the drops), `vanillaThrowNeverSeesTheDisplayCopy`,
   `handDisplayRules`. The mock player (`makeMockServerPlayerInLevel`) can open and close menus, so reopen paths run too.
   See [gui.md](../features/gui.md).
-- `ChestSorterTest` (12): `sameInventoryAsTransporter`, `areaLimit16`, `unassignedSorterIdles`, `sortsIntoHoldingChestElseEmpty`,
-  `unplaceableItemsStayInTheInput`, `takesOnlyWhatFits`, `overflowGoesToAnEmptyChest`, `chestsOutsideTheAreaAreIgnored`,
+- `ChestSorterTest` (14): `sameInventoryAsTransporter`, `areaLimit16`, `unassignedSorterIdles`, `sortsOnlyIntoHoldingChests`,
+  `unplaceableItemsStayInTheInput`, `takesOnlyWhatFits`, `overflowStaysInTheInput`, `rememberedItemsKeepAnEmptiedChestATarget`, `clearedMemoryForgetsTheEmptiedChest`, `chestsOutsideTheAreaAreIgnored`,
   `keepsLayout`, `keepLayoutNeverFillsEmptyChest`, `unstackableGoesToChestHoldingIt`, `movesAtTheTransferLimit`
   ([chest-sorter.md](../features/chest-sorter.md)). Each sets its own input chest and an area on the test's floor; chests
   outside the area (neighbour tests) never interfere, which the old 32-block vanilla search did not guarantee.
@@ -85,7 +85,7 @@ Per class, with the `@GameTest` method count. Detail of what each test checks is
 
 - `HealthTest` (5): `suffocationDoesNothing`, `nonPlayerDamageIsIgnored`, `playerDamageHurts`, `voidAndKillStillKill`, `regeneratesOneHpPerThirtySeconds` ([health.md](../features/health.md)).
 
-Total: 290 `@GameTest` methods (`grep -c '@GameTest' src/gametest/java/com/coppergolemsrevamped/test/*.java` per file,
+Total: 298 `@GameTest` methods (`grep -c '@GameTest' src/gametest/java/com/coppergolemsrevamped/test/*.java` per file,
 `GolemGuiClientTest` and `ToolSwingClientTest` have none), so the log says `All 291 required tests passed` (see Gotchas). Update the numbers here when
 you add or remove a test.
 

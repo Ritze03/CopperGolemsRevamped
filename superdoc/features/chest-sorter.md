@@ -37,13 +37,12 @@ sorting with a higher visited-chest limit and no targets.
   Why: user decision: hoppers would drain items and a furnace's input slot would count as "holding" the item.
 - An area larger than 16x16 is clamped to 16x16 (`AssignMode:clampCorner`), not refused. Why: the user confirmed clamping is
   fine, in line with the other area professions.
-- An item goes to a chest that **already holds the same item type** (`ItemStack.isSameItem`, components ignored, as
-  vanilla's sorter does) and has room. Only when no such chest has room does it go to a **completely empty** chest.
-  A chest that is full, or holds only other types, is skipped (`ChestSorterLogic:targets`). With several candidates the
-  nearest to the golem wins.
-- Overflow: a chest that holds the type but is full does not block the empty-chest fallback. Judgement call: the literal
-  "only when no chest holds it" would strand overflow in the input chest forever; vanilla also moves on to the next chest
-  when one is full.
+- An item goes only to a chest that **already holds the same item type** (`ItemStack.isSameItem`, components ignored, as
+  vanilla's sorter does) or **was seen holding it** (see Remembered items) and has room (`ChestSorterLogic:targets`). There is
+  no empty-chest fallback: a chest that is full, empty and never seen with the item, or holds only other types is skipped.
+  With several candidates the nearest to the golem wins.
+  Why: user request, "only take and place items into chests that already contain that item".
+- Overflow (every holding chest full) and items no chest holds stay in the input chest; they are never picked up.
 - **Placeable check on pick-up** (`ChestSorterLogic:takePlaceable`): per input slot the golem takes
   `min(items in the slot, total room in the item's targets - what it already carries of it, budget)`. An item with no
   target stays in the input chest and is never picked up, so the golem never holds something it cannot place.
@@ -54,6 +53,18 @@ sorting with a higher visited-chest limit and no targets.
   input chest (Transporter's "return trip") instead of idling with it.
 - The area chests are rescanned for every decision (take, choosing a target, arrival), not cached: chests filling up or
   changing mid-trip are handled by re-choosing.
+
+## Remembered items
+
+Per golem (`GolemData:seenItems`, codec key `seen_items`, absent = empty): destination chest position (`BlockPos.asLong`, a
+double chest keyed by its smaller half) to the item ids ever seen in it. `ChestSorterLogic:destinations` adds every item
+currently in each scanned chest, so a chest that ran empty still counts as holding the type. Under Keep layout (storing) a
+remembered-but-empty chest still takes nothing stackable (no empty slots). Entries are not pruned when a chest is removed
+(harmless: only positions that are destinations matter; skipped to keep the code small).
+Settings tab (4,5) "Clear remembered items" (sponge, Chest Sorter only, `GolemMenu:clearSeenItems`) clears the map; chests
+then count only by their current contents. See [gui.md](gui.md).
+Why: user request, "they can keep track of which items they ever found in chests, so empty stacks don't stop them; this
+list should be clearable through their settings".
 
 ## Same speed and inventory as the Transporter
 
@@ -94,10 +105,10 @@ list is padded to 9 slots by `GolemData:fitItems`. A real item still held in the
 
 ## Tests (`ChestSorterTest`, `KeepLayout` cases included)
 
-`sameInventoryAsTransporter`, `areaLimit16`, `unassignedSorterIdles`, `sortsIntoHoldingChestElseEmpty` (input with
-cobblestone and dirt; chest A holds 1 cobblestone, B is empty: cobblestone goes to A, dirt to B; the golem comes from a
-Transporter stint), `unplaceableItemsStayInTheInput` (checked every tick that the golem never carries it), `takesOnlyWhatFits`,
-`overflowGoesToAnEmptyChest`, `chestsOutsideTheAreaAreIgnored`, `keepsLayout`, `keepLayoutNeverFillsEmptyChest`,
+`sameInventoryAsTransporter`, `areaLimit16`, `unassignedSorterIdles`, `sortsOnlyIntoHoldingChests` (input with
+cobblestone and dirt; chest A holds 1 cobblestone, B is empty: cobblestone goes to A, dirt stays in the input, B stays empty;
+the golem comes from a Transporter stint), `unplaceableItemsStayInTheInput` (checked every tick that the golem never carries it), `takesOnlyWhatFits`,
+`overflowStaysInTheInput`, `rememberedItemsKeepAnEmptiedChestATarget`, `clearedMemoryForgetsTheEmptiedChest`, `chestsOutsideTheAreaAreIgnored`, `keepsLayout`, `keepLayoutNeverFillsEmptyChest`,
 `unstackableGoesToChestHoldingIt`, `movesAtTheTransferLimit`,
 `onlyChestsAndBarrelsAreDestinations` (hopper and furnace holding the item are never filled; barrel, trapped and copper chest are). Elsewhere: `FreezeTest:frozenChestSorterDoesNotSort`,
-`MenuTest` (carry group like the Transporter's).
+`MenuTest` (carry group like the Transporter's; `settingsClearRememberedItemsIsChestSorterOnly`), `GolemDataTest` (`seen_items` round trip).

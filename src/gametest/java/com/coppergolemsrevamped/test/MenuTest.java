@@ -442,6 +442,26 @@ public class MenuTest {
 		helper.succeed();
 	}
 
+	/** "Clear remembered items" (Settings 4,5) is Chest Sorter only and clears the memory. */
+	@GameTest
+	public void settingsClearRememberedItemsIsChestSorterOnly(GameTestHelper helper) {
+		for (Identifier id : new Identifier[] {null, TRANSPORTER, LUMBER}) {
+			CopperGolem g = golem(helper, id);
+			GolemMenu menu = new GolemMenu(1, player(helper, g).getInventory(), g, Tab.SETTINGS);
+			helper.assertTrue(!name(at(menu, 4, 5)).startsWith("Clear remembered"), id + " must not offer it");
+		}
+		CopperGolem g = golem(helper, SORTER);
+		ServerPlayer player = player(helper, g);
+		GolemData d = GolemData.get(g);
+		d.seenItems.put(5L, new java.util.HashSet<>(java.util.List.of(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(Items.DIRT))));
+		GolemData.save(g, d);
+		GolemMenu menu = new GolemMenu(1, player.getInventory(), g, Tab.SETTINGS);
+		helper.assertTrue(name(at(menu, 4, 5)).equals("Clear remembered items"), "name " + name(at(menu, 4, 5)));
+		click(menu, player, 4, 5);
+		helper.assertTrue(GolemData.get(g).seenItems.isEmpty(), "not cleared");
+		helper.succeed();
+	}
+
 	/** The Distributor mode toggle (Settings 4,5): Split evenly by default, flips to Fill in order, other professions show none. */
 	@GameTest
 	public void settingsDistributionToggleIsDistributorOnly(GameTestHelper helper) {

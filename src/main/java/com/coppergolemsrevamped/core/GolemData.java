@@ -10,6 +10,7 @@ import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -87,8 +88,10 @@ public class GolemData {
 		Codec.BOOL.lenientOptionalFieldOf("keep_layout_store").forGetter(d -> Optional.of(d.keepLayoutStore)),
 		// Legacy key, read only as the fallback for old saves; never written (the forGetter returns empty).
 		Codec.BOOL.lenientOptionalFieldOf("keep_layout").forGetter(d -> Optional.empty()),
-		Codec.BOOL.lenientOptionalFieldOf("fill_in_order", false).forGetter(d -> d.fillInOrder)
-	).apply(i, (p, a, it, f, u, sc, an, fr, xp, fm, sl, klt, kls, kl, fio) -> {
+		Codec.BOOL.lenientOptionalFieldOf("fill_in_order", false).forGetter(d -> d.fillInOrder),
+		Codec.unboundedMap(Codec.STRING.xmap(Long::parseLong, l -> Long.toString(l)), Identifier.CODEC.listOf().xmap(l -> (Set<Identifier>) new HashSet<>(l), s -> List.copyOf(s)))
+			.lenientOptionalFieldOf("seen_items", Map.of()).forGetter(d -> d.seenItems)
+	).apply(i, (p, a, it, f, u, sc, an, fr, xp, fm, sl, klt, kls, kl, fio, seen) -> {
 		GolemData d = new GolemData();
 		d.profession = p.orElse(null);
 		d.assignments.putAll(a);
@@ -104,6 +107,7 @@ public class GolemData {
 		d.keepLayoutTake = klt.orElse(kl.orElse(false));
 		d.keepLayoutStore = kls.orElse(kl.orElse(false));
 		d.fillInOrder = fio;
+		seen.forEach((k, v) -> d.seenItems.put(k, new HashSet<>(v)));
 		d.fitItems();
 		return d;
 	}));
@@ -129,6 +133,8 @@ public class GolemData {
 	public boolean keepLayoutStore;
 	/** Distributor setting: fill the inventories one after another from the area's first corner instead of splitting evenly (see superdoc/features/distributor.md "Modes"). Default off. */
 	public boolean fillInOrder;
+	/** Chest Sorter memory: destination chest position (BlockPos.asLong) to the item ids ever seen in it; cleared in Settings (see superdoc/features/chest-sorter.md, Remembered items). */
+	public Map<Long, Set<Identifier>> seenItems = new HashMap<>();
 	public @Nullable UUID followPlayer;
 
 	/** The chest the build pattern left where the copper block was; null for golems spawned any other way. */

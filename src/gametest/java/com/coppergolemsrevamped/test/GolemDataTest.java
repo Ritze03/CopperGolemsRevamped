@@ -57,6 +57,7 @@ public class GolemDataTest {
 		data.filterMode = FilterMode.BLACKLIST;
 		data.stripLogs = true;
 		data.fillInOrder = true;
+		data.seenItems.put(5L, new java.util.HashSet<>(java.util.List.of(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(Items.DIRT))));
 		data.keepLayoutTake = true;
 		data.keepLayoutStore = false;
 		GolemData.save(golem, data);
@@ -86,6 +87,7 @@ public class GolemDataTest {
 		helper.assertTrue(d.filterMode == FilterMode.BLACKLIST, "filter_mode: " + d.filterMode);
 		helper.assertTrue(d.stripLogs, "strip_logs lost");
 		helper.assertTrue(d.fillInOrder, "fill_in_order lost");
+		helper.assertTrue(d.seenItems.containsKey(5L) && d.seenItems.get(5L).contains(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(Items.DIRT)), "seen_items lost: " + d.seenItems);
 		helper.assertTrue(d.keepLayoutTake && !d.keepLayoutStore, "keep_layout_take lost or keep_layout_store set");
 		helper.succeed();
 	}

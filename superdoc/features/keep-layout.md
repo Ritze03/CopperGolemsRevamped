@@ -74,7 +74,7 @@ For every container a golem takes from or puts into:
 - Chest Sorter: `profession/chest_sorter/ChestSorterLogic`, see [chest-sorter.md](chest-sorter.md). Taking: `takePlaceable`
   leaves 1 per slot (`TransporterLogic:takeable`). Storing: `TransporterLogic:roomFor` counts no empty slots for a stackable
   item, so an empty chest is not a target for it and such an item is not picked up. Unstackable items keep the "chest holds
-  the same item (`isSameItem`), or is empty" rule. Why: Keep layout must not loosen it: the exemption is about not blocking
+  the same item (`isSameItem`) or was seen holding it" rule. Why: Keep layout must not loosen it: the exemption is about not blocking
   tool slots, not about letting an axe into any chest with a free slot. The old vanilla-brain version did this with
   `mixin/TransportItemsBetweenContainersMixin` (pick-up, put-down and destination injections); it was deleted with the
   rework because the sorter no longer runs the vanilla brain.

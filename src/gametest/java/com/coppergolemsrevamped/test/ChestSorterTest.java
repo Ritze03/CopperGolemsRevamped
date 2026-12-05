@@ -157,11 +157,12 @@ public class ChestSorterTest {
 	}
 
 	/**
-	 * Cobblestone goes to the chest that holds cobblestone, dirt (held nowhere) to the empty chest. The golem may be a
+	 * Cobblestone goes to the chest that holds cobblestone; dirt (held nowhere) stays in the input and the empty chest
+	 * stays empty. The golem may be a
 	 * former Transporter (profession switch with navigation active).
 	 */
 	@GameTest(maxTicks = 1200)
-	public void sortsIntoHoldingChestElseEmpty(GameTestHelper helper) {
+	public void sortsOnlyIntoHoldingChests(GameTestHelper helper) {
 		floor(helper);
 		ChestBlockEntity input = chest(helper, INPUT);
 		ChestBlockEntity a = chest(helper, A);
@@ -179,9 +180,9 @@ public class ChestSorterTest {
 		data.assignments.put("area_b", helper.absolutePos(new BlockPos(7, 0, 3)));
 		GolemData.save(golem, data);
 		helper.succeedWhen(() -> {
-			helper.assertTrue(input.isEmpty(), "input still holds " + input.getItem(0) + " / " + input.getItem(1));
+			helper.assertTrue(count(input, Items.COBBLESTONE) == 0 && count(input, Items.DIRT) == 20, "input: " + count(input, Items.COBBLESTONE) + " cobblestone, " + count(input, Items.DIRT) + " dirt");
 			helper.assertTrue(count(a, Items.COBBLESTONE) == 31 && count(a, Items.DIRT) == 0, "A: " + count(a, Items.COBBLESTONE) + " cobblestone, " + count(a, Items.DIRT) + " dirt");
-			helper.assertTrue(count(b, Items.DIRT) == 20 && count(b, Items.COBBLESTONE) == 0, "B: " + count(b, Items.DIRT) + " dirt, " + count(b, Items.COBBLESTONE) + " cobblestone");
+			helper.assertTrue(b.isEmpty(), "B must stay empty: " + total(b));
 			helper.assertTrue(golem.getMainHandItem().isEmpty() && carried(golem, Items.COBBLESTONE) == 0 && carried(golem, Items.DIRT) == 0, "golem still carries something");
 		});
 	}
@@ -231,9 +232,9 @@ public class ChestSorterTest {
 		});
 	}
 
-	/** A full chest is skipped: the overflow goes to an empty chest, not into a chest of other items. */
+	/** A full chest is skipped: the overflow stays in the input, an empty chest and one of other items are never used. */
 	@GameTest(maxTicks = 700)
-	public void overflowGoesToAnEmptyChest(GameTestHelper helper) {
+	public void overflowStaysInTheInput(GameTestHelper helper) {
 		floor(helper);
 		ChestBlockEntity input = chest(helper, INPUT);
 		ChestBlockEntity a = chest(helper, A);
@@ -246,9 +247,45 @@ public class ChestSorterTest {
 		c.setItem(0, new ItemStack(Items.APPLE, 1));
 		sorter(helper);
 		helper.succeedWhen(() -> {
-			helper.assertTrue(input.isEmpty() && a.getItem(0).getCount() == 64 && count(b, Items.COBBLESTONE) == 16 && count(c, Items.COBBLESTONE) == 0,
-				"input " + total(input) + ", A " + a.getItem(0).getCount() + ", B " + count(b, Items.COBBLESTONE) + ", C " + count(c, Items.COBBLESTONE));
+			helper.assertTrue(count(input, Items.COBBLESTONE) == 16 && a.getItem(0).getCount() == 64 && b.isEmpty() && count(c, Items.COBBLESTONE) == 0,
+				"input " + total(input) + ", A " + a.getItem(0).getCount() + ", B " + total(b) + ", C " + count(c, Items.COBBLESTONE));
 		});
+	}
+
+	/** A chest that once held the item and was emptied still takes it; after the memory is cleared it no longer does. */
+	@GameTest(maxTicks = 600)
+	public void rememberedItemsKeepAnEmptiedChestATarget(GameTestHelper helper) {
+		rememberedRun(helper, false);
+	}
+
+	@GameTest(maxTicks = 600)
+	public void clearedMemoryForgetsTheEmptiedChest(GameTestHelper helper) {
+		rememberedRun(helper, true);
+	}
+
+	private static void rememberedRun(GameTestHelper helper, boolean clear) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		ChestBlockEntity a = chest(helper, A);
+		a.setItem(0, new ItemStack(Items.COBBLESTONE, 1));
+		CopperGolem golem = sorter(helper);
+		helper.runAfterDelay(60, () -> {
+			a.clearContent();
+			if (clear) {
+				GolemData data = GolemData.get(golem);
+				data.seenItems.clear();
+				GolemData.save(golem, data);
+			}
+			input.setItem(0, new ItemStack(Items.COBBLESTONE, 10));
+		});
+		if (clear) {
+			helper.runAfterDelay(300, () -> {
+				helper.assertTrue(count(input, Items.COBBLESTONE) == 10 && a.isEmpty(), "input " + count(input, Items.COBBLESTONE) + ", A " + total(a));
+				helper.succeed();
+			});
+		} else {
+			helper.succeedWhen(() -> helper.assertTrue(input.isEmpty() && count(a, Items.COBBLESTONE) == 10, "input " + total(input) + ", A " + count(a, Items.COBBLESTONE)));
+		}
 	}
 
 	/** Chests outside the area are never used, even when they already hold the item. */

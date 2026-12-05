@@ -11,6 +11,7 @@ import com.coppergolemsrevamped.profession.Profession.SlotGroup;
 import com.coppergolemsrevamped.profession.ProfessionStatus;
 import com.coppergolemsrevamped.profession.butcher.ButcherProfession;
 import com.coppergolemsrevamped.profession.farmer.FarmerProfession;
+import com.coppergolemsrevamped.profession.chest_sorter.ChestSorterProfession;
 import com.coppergolemsrevamped.profession.distributor.DistributorProfession;
 import com.coppergolemsrevamped.profession.lumber.LumberProfession;
 import com.coppergolemsrevamped.profession.Professions;
@@ -361,6 +362,11 @@ final class GolemViews {
 			set(cells, 4, 5, icon(GolemIcon.plain(strip ? Items.STRIPPED_OAK_LOG : Items.OAK_LOG,Component.literal("Strip logs: " + (strip ? "on" : "off")),
 				lore("Strips each log with the axe before breaking it", "The carry then holds stripped logs"), strip),
 				(p, b) -> m.toggleStripLogs()));
+		}
+		if (ChestSorterProfession.ID.equals(m.currentId())) {
+			set(cells, 4, 5, icon(GolemIcon.plain(Items.SPONGE, Component.literal("Clear remembered items"),
+				lore("Forgets which items it saw in each chest", "Only items in the chests now count again"), false),
+				(p, b) -> m.clearSeenItems()));
 		}
 		if (DistributorProfession.ID.equals(m.currentId())) {
 			boolean order = data.fillInOrder;

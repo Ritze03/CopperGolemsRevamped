@@ -7,13 +7,17 @@ import com.coppergolemsrevamped.profession.cleaner.CleanerLogic;
 import com.coppergolemsrevamped.profession.transporter.TransporterLogic;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.WeakHashMap;
 
 import org.jspecify.annotations.Nullable;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.Container;
@@ -31,7 +35,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Chest Sorter work loop: input chest -> carry -> the area chest that already holds the item (else an empty one).
+ * Chest Sorter work loop: input chest -> carry -> an area chest that holds, or was seen holding, the item.
  * It only takes what it can place, so the carry never holds something without a home. The Transporter's helpers do the
  * moving (carry slots, budgeted take/insert, Keep layout, lid, walking).
  */
@@ -61,7 +65,7 @@ public final class ChestSorterLogic {
 	}
 
 	/** A container in the area (both halves of a double chest are one). */
-	record Dest(BlockPos pos, Container container) {}
+	record Dest(BlockPos pos, Container container, Set<Identifier> seen) {}
 
 	public static void tick(ServerLevel level, CopperGolem golem, GolemData data) {
 		State s = STATES.computeIfAbsent(golem, g -> new State());
@@ -84,7 +88,7 @@ public final class ChestSorterLogic {
 				s.mode = Mode.TAKE;
 				s.target = in;
 			} else {
-				Dest d = pick(golem, carry, destinations(level, box, in), data.keepLayoutStore);
+				Dest d = pick(golem, carry, destinations(level, box, in, data), data.keepLayoutStore);
 				s.mode = d == null ? Mode.BACK : Mode.DELIVER; // nothing in the area takes the carry any more: back to the input
 				s.target = d == null ? in : d.pos();
 			}
@@ -102,7 +106,7 @@ public final class ChestSorterLogic {
 
 	private static void take(ServerLevel level, CopperGolem golem, GolemData data, State s, Container src, BlockPos in, AABB box, List<ItemStack> carry) {
 		boolean loading = s.loading;
-		boolean moved = takePlaceable(level, golem, src, carry, destinations(level, box, in), data) > 0;
+		boolean moved = takePlaceable(level, golem, src, carry, destinations(level, box, in, data), data) > 0;
 		if (moved) Interact.openChest(level, golem, in, Interact.Action.TAKE);
 		if (TransferBudget.exhausted(level, golem)) {
 			// budget used up, not "chest empty": stay, keep the lid open and go on next window
@@ -119,7 +123,7 @@ public final class ChestSorterLogic {
 
 	private static void deliver(ServerLevel level, CopperGolem golem, GolemData data, State s, AABB box, BlockPos in, List<ItemStack> carry) {
 		BlockPos pos = s.target;
-		List<Dest> dests = destinations(level, box, in);
+		List<Dest> dests = destinations(level, box, in, data);
 		Dest here = null;
 		for (Dest d : dests) if (d.pos().equals(pos)) here = d;
 		// the carry stacks that belong in this container (others wait for their own trip)
@@ -215,19 +219,15 @@ public final class ChestSorterLogic {
 		return false;
 	}
 
-	/**
-	 * The containers {@code stack} may go to: those that already hold the item type and have room; only when there is none,
-	 * the empty containers with room. Full containers and ones with only other types are skipped.
-	 */
+	private static Identifier id(ItemStack stack) {
+		return BuiltInRegistries.ITEM.getKey(stack.getItem());
+	}
+
+	/** The containers {@code stack} may go to: those that hold the item type now or were seen holding it, and have room. */
 	static List<Dest> targets(List<Dest> dests, ItemStack stack, boolean keepLayoutStore) {
 		List<Dest> same = new ArrayList<>();
-		List<Dest> empty = new ArrayList<>();
-		for (Dest d : dests) {
-			if (TransporterLogic.roomFor(d.container(), stack, keepLayoutStore) <= 0) continue;
-			if (holds(d.container(), stack)) same.add(d);
-			else if (d.container().isEmpty()) empty.add(d);
-		}
-		return same.isEmpty() ? empty : same;
+		for (Dest d : dests) if ((holds(d.container(), stack) || d.seen().contains(id(stack))) && TransporterLogic.roomFor(d.container(), stack, keepLayoutStore) > 0) same.add(d);
+		return same;
 	}
 
 	/** Total room for {@code stack} in its {@link #targets}. */
@@ -259,7 +259,7 @@ public final class ChestSorterLogic {
 	 * Every chest and barrel block entity inside the area box in loaded chunks ({@link ChestBlockEntity} covers regular,
 	 * trapped and copper chests; hoppers, furnaces, shulker boxes etc. are ignored), except the input chest. A double chest is listed once.
 	 */
-	static List<Dest> destinations(ServerLevel level, AABB box, BlockPos input) {
+	static List<Dest> destinations(ServerLevel level, AABB box, BlockPos input, GolemData data) {
 		List<Dest> out = new ArrayList<>();
 		for (int cx = Mth.floor(box.minX) >> 4; cx <= Mth.floor(box.maxX - 1e-6) >> 4; cx++) {
 			for (int cz = Mth.floor(box.minZ) >> 4; cz <= Mth.floor(box.maxZ - 1e-6) >> 4; cz++) {
@@ -273,7 +273,10 @@ public final class ChestSorterLogic {
 					// a double chest counts once: keep the half with the smaller position
 					if (other != null && other.asLong() < p.asLong() && box.contains(other.getX() + 0.5, other.getY() + 0.5, other.getZ() + 0.5)) continue;
 					Container c = TransporterLogic.containerAt(level, p);
-					if (c != null) out.add(new Dest(p.immutable(), c));
+					if (c == null) continue;
+					Set<Identifier> seen = data.seenItems.computeIfAbsent(p.asLong(), k -> new HashSet<>());
+					for (int i = 0; i < c.getContainerSize(); i++) if (!c.getItem(i).isEmpty()) seen.add(id(c.getItem(i)));
+					out.add(new Dest(p.immutable(), c, seen));
 				}
 			}
 		}

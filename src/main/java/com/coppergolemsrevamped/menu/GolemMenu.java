@@ -220,6 +220,14 @@ public class GolemMenu extends AbstractContainerMenu {
 		rebuild();
 	}
 
+	/** Settings tab "Clear remembered items" (Chest Sorter only, see chest-sorter.md, Remembered items). */
+	void clearSeenItems() {
+		GolemData data = GolemData.get(golem);
+		data.seenItems.clear();
+		GolemData.save(golem, data);
+		rebuild();
+	}
+
 	/** Filter tab mode button: Off -> Whitelist -> Blacklist -> Off. */
 	void cycleFilterMode() {
 		GolemData data = GolemData.get(golem);
