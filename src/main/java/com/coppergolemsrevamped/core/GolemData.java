@@ -57,7 +57,7 @@ public class GolemData {
 	 * Why a MapCodec and not a nested object: the keys stay flat ({@code seen_items}, {@code group_similar}), so old saves
 	 * keep loading and the format does not change.
 	 */
-	private record SorterFields(Map<Long, Set<Identifier>> seen, boolean group, boolean stack, Optional<Boolean> remember, boolean auto, Optional<StoragePlanData> plan) {}
+	private record SorterFields(Map<Long, Set<Identifier>> seen, boolean group, boolean stack, Optional<Boolean> remember, boolean auto, Optional<StoragePlanData> plan, String role, Optional<UUID> leader) {}
 
 	private static final MapCodec<SorterFields> SORTER_FIELDS = RecordCodecBuilder.mapCodec(i -> i.group(
 		Codec.unboundedMap(Codec.STRING.comapFlatMap(k -> {
@@ -72,7 +72,9 @@ public class GolemData {
 		Codec.BOOL.lenientOptionalFieldOf("stack_vertical", false).forGetter(SorterFields::stack),
 		Codec.BOOL.lenientOptionalFieldOf("remember_items").forGetter(SorterFields::remember),
 		Codec.BOOL.lenientOptionalFieldOf("auto_sort", false).forGetter(SorterFields::auto),
-		StoragePlanData.CODEC.lenientOptionalFieldOf("storage_plan").forGetter(SorterFields::plan)
+		StoragePlanData.CODEC.lenientOptionalFieldOf("storage_plan").forGetter(SorterFields::plan),
+		Codec.STRING.lenientOptionalFieldOf("sorter_role", SorterRole.LEADER.id).forGetter(SorterFields::role),
+		UUIDUtil.CODEC.lenientOptionalFieldOf("sorter_leader").forGetter(SorterFields::leader)
 	).apply(i, SorterFields::new));
 
 	/**
@@ -100,7 +102,7 @@ public class GolemData {
 		// Legacy key, read only as the fallback for old saves; never written (the forGetter returns empty).
 		Codec.BOOL.lenientOptionalFieldOf("keep_layout").forGetter(d -> Optional.empty()),
 		Codec.BOOL.lenientOptionalFieldOf("fill_in_order", false).forGetter(d -> d.fillInOrder),
-		RecordCodecBuilder.of((GolemData d) -> new SorterFields(d.seenItems, d.groupSimilar, d.stackVertically, Optional.of(d.rememberItems), d.autoSort, Optional.of(d.storage)), SORTER_FIELDS)
+		RecordCodecBuilder.of((GolemData d) -> new SorterFields(d.seenItems, d.groupSimilar, d.stackVertically, Optional.of(d.rememberItems), d.autoSort, Optional.of(d.storage), d.role.id, Optional.ofNullable(d.leader)), SORTER_FIELDS)
 	).apply(i, (p, a, it, f, u, sc, an, fr, xp, fm, sl, klt, kls, kl, fio, sf) -> {
 		GolemData d = new GolemData();
 		d.profession = p.orElse(null);
@@ -124,6 +126,8 @@ public class GolemData {
 		d.rememberItems = sf.remember().orElse(!d.seenItems.isEmpty());
 		d.autoSort = sf.auto();
 		d.storage = sf.plan().orElseGet(StoragePlanData::new);
+		d.role = SorterRole.parse(sf.role());
+		d.leader = sf.leader().orElse(null);
 		d.fitItems();
 		return d;
 	}));
@@ -162,6 +166,10 @@ public class GolemData {
 	public boolean autoSort;
 	/** Chest Sorter: the storage hall plan, painted chests, plan settings and layout slots (see superdoc/features/storage-plan.md). */
 	public StoragePlanData storage = new StoragePlanData();
+	/** Chest Sorter role, default leader; a supporter mirrors the settings, area and plan of the leader using its input chest (see superdoc/features/sorter-teams.md). */
+	public SorterRole role = SorterRole.LEADER;
+	/** The leader a supporter is bound to (kept while that leader is not loaded); null when unbound or a leader. */
+	public @Nullable UUID leader;
 	public @Nullable UUID followPlayer;
 
 	/** The chest the build pattern left where the copper block was; null for golems spawned any other way. */

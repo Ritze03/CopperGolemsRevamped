@@ -348,8 +348,10 @@ final class StorageMenu {
 		return n;
 	}
 
-	private static void notLoaded(ServerPlayer p) {
-		p.sendSystemMessage(Component.literal("Part of the area is not loaded, the plan was not changed."));
+	private void notLoaded(ServerPlayer p) {
+		com.coppergolemsrevamped.core.GolemData gd = GolemData.get(m.golem());
+		p.sendSystemMessage(Component.literal(gd.role == com.coppergolemsrevamped.core.SorterRole.SUPPORTER && !com.coppergolemsrevamped.profession.chest_sorter.SorterTeam.canEdit(m.golem(), gd)
+			? "Leader not loaded, the plan was not changed." : "Part of the area is not loaded, the plan was not changed."));
 	}
 
 	// ---- overview ----
@@ -714,6 +716,10 @@ final class StorageMenu {
 			set(cells, 3, col, icon(item(Items.WRITABLE_BOOK, name("Save into slot " + (i + 1), ChatFormatting.WHITE),
 				(l == null ? lore("Stores the current plan and paint") : lore("Stores the current plan and paint", "Replaces what is saved")), false, 1), (p, b) -> {
 					GolemData d = GolemData.get(m.golem());
+					if (!com.coppergolemsrevamped.profession.chest_sorter.SorterTeam.canEdit(m.golem(), d)) {
+						notLoaded(p);
+						return;
+					}
 					d.storage.saveSlot(slot);
 					GolemData.save(m.golem(), d);
 					p.sendSystemMessage(Component.literal("Saved the layout into slot " + (slot + 1) + "."));
@@ -725,6 +731,10 @@ final class StorageMenu {
 					(p, b) -> load(p, slot)));
 				set(cells, 5, col, icon(item(Items.LAVA_BUCKET, name("Clear slot " + (i + 1), ChatFormatting.RED), lore("Forgets the saved layout"), false, 1), (p, b) -> {
 					GolemData d = GolemData.get(m.golem());
+					if (!com.coppergolemsrevamped.profession.chest_sorter.SorterTeam.canEdit(m.golem(), d)) {
+						notLoaded(p);
+						return;
+					}
 					d.storage.clearSlot(slot);
 					GolemData.save(m.golem(), d);
 					refresh();

@@ -135,7 +135,7 @@ public final class StoragePlan {
 	 * new plan in it ({@code data.plan}: chest position to code, in fill order; {@code data.anchor}),
 	 * {@code categoryChests[cat]} the chests each category gets, {@code chests} the chests it was made for.
 	 */
-	public record Preview(StoragePlanData data, int[] categoryChests, Set<Long> chests, int revision) {}
+	public record Preview(StoragePlanData data, int[] categoryChests, Set<Long> chests, int revision, StoragePlanData source) {}
 
 	/**
 	 * The plan {@link #replan} would make now, as a {@link Preview}; nothing of the golem's is changed (the plan is made on a
@@ -156,7 +156,7 @@ public final class StoragePlan {
 		for (int code : cand.plan.values()) perCat[StoragePlanData.catOf(code)]++;
 		Set<Long> chests = new HashSet<>();
 		for (Dest d : dests) chests.add(d.pos().asLong());
-		return new Preview(cand, perCat, chests, data.storage.revision);
+		return new Preview(cand, perCat, chests, data.storage.revision, data.storage);
 	}
 
 	/**
@@ -166,13 +166,14 @@ public final class StoragePlan {
 	 */
 	public static boolean apply(ServerLevel level, CopperGolem golem, Preview pv) {
 		GolemData data = GolemData.get(golem);
+		if (!SorterTeam.canEdit(golem, data)) return false;
 		BlockPos in = data.assignments.get(ChestSorterProfession.INPUT);
 		AABB box = CleanerLogic.box(data);
 		if (in == null || box == null || !areaLoaded(level, box)) return false;
 		List<Dest> dests = ChestSorterLogic.destinations(level, box, in, data);
 		Set<Long> now = new HashSet<>();
 		for (Dest d : dests) now.add(d.pos().asLong());
-		if (data.storage.revision != pv.revision() || !now.equals(pv.chests()) || !Arrays.equals(anchorOf(data, in), pv.data().anchor)) return false;
+		if (data.storage != pv.source() || data.storage.revision != pv.revision() || !now.equals(pv.chests()) || !Arrays.equals(anchorOf(data, in), pv.data().anchor)) return false;
 		StoragePlanData sd = data.storage;
 		StoragePlanData c = pv.data().copy();
 		sd.plan = c.plan;
@@ -201,6 +202,7 @@ public final class StoragePlan {
 	/** Loads layout slot {@code slot} over the plan and paint (bumps the revision, so earlier previews are stale); false when the slot is empty. */
 	public static boolean loadSlot(CopperGolem golem, int slot) {
 		GolemData data = GolemData.get(golem);
+		if (!SorterTeam.canEdit(golem, data)) return false;
 		if (!data.storage.loadSlot(slot)) return false;
 		GolemData.save(golem, data);
 		touch(golem);
@@ -280,6 +282,7 @@ public final class StoragePlan {
 	/** Plans the whole area anew (the player's "auto layout"). False when part of the area is not loaded or there is no chest. */
 	public static boolean replan(ServerLevel level, CopperGolem golem) {
 		GolemData data = GolemData.get(golem);
+		if (!SorterTeam.canEdit(golem, data)) return false;
 		BlockPos in = data.assignments.get(ChestSorterProfession.INPUT);
 		AABB box = CleanerLogic.box(data);
 		if (in == null || box == null || !areaLoaded(level, box)) return false;
@@ -304,6 +307,7 @@ public final class StoragePlan {
 	public static EditResult paint(ServerLevel level, CopperGolem golem, Collection<BlockPos> positions, int cat) {
 		if (cat < 0 || cat > StorageCategories.OVERFLOW) return EditResult.BAD_CATEGORY;
 		GolemData data = GolemData.get(golem);
+		if (!SorterTeam.canEdit(golem, data)) return EditResult.NOT_LOADED;
 		BlockPos in = data.assignments.get(ChestSorterProfession.INPUT);
 		AABB box = CleanerLogic.box(data);
 		if (in == null || box == null) return EditResult.NO_AREA;
@@ -340,6 +344,7 @@ public final class StoragePlan {
 	/** Removes the paint of chests (either half); they keep their category until the next re-plan. One area scan; all or nothing like {@link #paint(ServerLevel, CopperGolem, Collection, int)}. */
 	public static EditResult unpaint(ServerLevel level, CopperGolem golem, Collection<BlockPos> positions) {
 		GolemData data = GolemData.get(golem);
+		if (!SorterTeam.canEdit(golem, data)) return EditResult.NOT_LOADED;
 		BlockPos in = data.assignments.get(ChestSorterProfession.INPUT);
 		AABB box = CleanerLogic.box(data);
 		if (in == null || box == null) return EditResult.NO_AREA;
@@ -360,6 +365,7 @@ public final class StoragePlan {
 	/** Sets the fill order and re-plans (false: the re-plan was refused, see {@link #replan}; the setting is stored anyway). */
 	public static boolean setFillOrder(ServerLevel level, CopperGolem golem, FillOrder order) {
 		GolemData data = GolemData.get(golem);
+		if (!SorterTeam.canEdit(golem, data)) return false;
 		data.storage.fillOrder = order;
 		data.storage.revision++;
 		GolemData.save(golem, data);
@@ -369,6 +375,7 @@ public final class StoragePlan {
 	/** Sets the spare fraction (0, 0.1, 0.2) and re-plans. */
 	public static boolean setSpare(ServerLevel level, CopperGolem golem, float spare) {
 		GolemData data = GolemData.get(golem);
+		if (!SorterTeam.canEdit(golem, data)) return false;
 		data.storage.spare = spare;
 		data.storage.revision++;
 		GolemData.save(golem, data);
@@ -378,6 +385,7 @@ public final class StoragePlan {
 	/** Sets even sorting and re-plans. */
 	public static boolean setEven(ServerLevel level, CopperGolem golem, boolean even) {
 		GolemData data = GolemData.get(golem);
+		if (!SorterTeam.canEdit(golem, data)) return false;
 		data.storage.even = even;
 		data.storage.revision++;
 		GolemData.save(golem, data);
@@ -387,6 +395,7 @@ public final class StoragePlan {
 	/** Sets a category's size multiplier (0.5, 1, 2, 4) and re-plans. */
 	public static boolean setMultiplier(ServerLevel level, CopperGolem golem, int cat, float multiplier) {
 		GolemData data = GolemData.get(golem);
+		if (!SorterTeam.canEdit(golem, data)) return false;
 		data.storage.setMultiplier(cat, multiplier);
 		data.storage.revision++;
 		GolemData.save(golem, data);
@@ -440,6 +449,10 @@ public final class StoragePlan {
 		StoragePlanData sd = data.storage;
 		long[] anchor = anchorOf(data, input);
 		if (sd.anchor != null && !Arrays.equals(sd.anchor, anchor)) { // input or area re-assigned: the old plan is for another hall (paint stays where chests match)
+			StoragePlanData own = sd.copy(); // copy on write: the old object may be a hall team's shared plan, never clear it in place
+			own.revision = sd.revision + 1;
+			data.storage = own;
+			sd = own;
 			sd.plan.clear();
 			sd.fresh.clear();
 			sd.missing.clear();

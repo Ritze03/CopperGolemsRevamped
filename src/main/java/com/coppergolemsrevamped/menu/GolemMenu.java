@@ -208,6 +208,7 @@ public class GolemMenu extends CellMenu {
 
 	/** Settings tab Keep layout (taking): never empty a stack it takes from (see keep-layout.md). Not refused while frozen. */
 	void toggleKeepLayoutTake() {
+		if (supporter()) return;
 		GolemData data = GolemData.get(golem);
 		data.keepLayoutTake = !data.keepLayoutTake;
 		GolemData.save(golem, data);
@@ -216,6 +217,7 @@ public class GolemMenu extends CellMenu {
 
 	/** Settings tab Keep layout (storing): never fill an empty slot (see keep-layout.md). Not refused while frozen. */
 	void toggleKeepLayoutStore() {
+		if (supporter()) return;
 		GolemData data = GolemData.get(golem);
 		data.keepLayoutStore = !data.keepLayoutStore;
 		GolemData.save(golem, data);
@@ -240,6 +242,7 @@ public class GolemMenu extends CellMenu {
 
 	/** Settings tab "Group similar items" (Chest Sorter only, see chest-sorter.md, Item groups). */
 	void toggleGroupSimilar() {
+		if (supporter()) return;
 		GolemData data = GolemData.get(golem);
 		data.groupSimilar = !data.groupSimilar;
 		GolemData.save(golem, data);
@@ -248,6 +251,7 @@ public class GolemMenu extends CellMenu {
 
 	/** Settings tab "Stack vertically" (Chest Sorter only, see chest-sorter.md, Vertical stacks). */
 	void toggleStackVertically() {
+		if (supporter()) return;
 		GolemData data = GolemData.get(golem);
 		data.stackVertically = !data.stackVertically;
 		GolemData.save(golem, data);
@@ -256,6 +260,7 @@ public class GolemMenu extends CellMenu {
 
 	/** Settings tab "Remember items" (Chest Sorter only, see chest-sorter.md, Remembered items). */
 	void toggleRememberItems() {
+		if (supporter()) return;
 		GolemData data = GolemData.get(golem);
 		data.rememberItems = !data.rememberItems;
 		GolemData.save(golem, data);
@@ -264,20 +269,29 @@ public class GolemMenu extends CellMenu {
 
 	/** Settings tab "Auto sort" (Chest Sorter only, see chest-sorter.md, Auto sort). */
 	void toggleAutoSort() {
+		if (supporter()) return;
 		GolemData data = GolemData.get(golem);
 		data.autoSort = !data.autoSort;
 		GolemData.save(golem, data);
 		rebuild();
 	}
 
-	/** Settings tab "Join nearby hall" (Chest Sorter only, see sorter-teams.md). */
-	void joinNearbyHall(net.minecraft.server.level.ServerPlayer player) {
-		GolemData data = GolemData.get(golem);
-		String msg = golem.level() instanceof net.minecraft.server.level.ServerLevel level
-			? com.coppergolemsrevamped.profession.chest_sorter.SorterTeam.joinNearby(level, golem, data) : null;
-		player.sendSystemMessage(Component.literal(msg != null ? msg : "No other Auto-sort storage hall with its input chest within "
-			+ (int) com.coppergolemsrevamped.profession.chest_sorter.SorterTeam.JOIN_RANGE + " blocks."));
+	/** Settings tab "Role": leader or supporter (Chest Sorter only, see sorter-teams.md). */
+	void toggleRole(net.minecraft.server.level.ServerPlayer player) {
+		if (golem.level() instanceof net.minecraft.server.level.ServerLevel level) {
+			player.sendSystemMessage(Component.literal(com.coppergolemsrevamped.profession.chest_sorter.SorterTeam.toggleRole(level, golem, GolemData.get(golem))));
+		}
 		rebuild();
+	}
+
+	/** True for a Chest Sorter in the supporter role: its settings and area come from the leader and cannot be changed here. */
+	boolean supporter() {
+		return com.coppergolemsrevamped.profession.chest_sorter.ChestSorterProfession.ID.equals(currentId()) && GolemData.get(golem).role == com.coppergolemsrevamped.core.SorterRole.SUPPORTER;
+	}
+
+	/** Chat hint for a click on a setting a supporter takes from its leader. */
+	void lockedHint(net.minecraft.server.level.ServerPlayer player) {
+		player.sendSystemMessage(Component.literal("Set by the leader (" + com.coppergolemsrevamped.profession.chest_sorter.SorterTeam.leaderName(golem) + "). Switch this golem to Leader to change it."));
 	}
 
 	/** Settings tab "Clear remembered items" (Chest Sorter only, see chest-sorter.md, Remembered items). */
@@ -336,12 +350,17 @@ public class GolemMenu extends CellMenu {
 
 	/** Targets tab "Clear": removes the assignment (both corners of an area) and saves. */
 	void clear(ServerPlayer player, AssignSpec spec) {
+		if (supporter() && spec.kind() == Profession.Kind.AREA) {
+			lockedHint(player);
+			return;
+		}
 		GolemData data = GolemData.get(golem);
 		boolean was;
 		if (spec.kind() == Profession.Kind.AREA) {
 			was = data.assignments.remove(spec.key() + "_a") != null | data.assignments.remove(spec.key() + "_b") != null;
 		} else {
 			was = data.assignments.remove(spec.key()) != null;
+			if (spec.key().equals(com.coppergolemsrevamped.profession.chest_sorter.ChestSorterProfession.INPUT)) data.leader = null;
 		}
 		GolemData.save(golem, data);
 		String name = GolemViews.targetName(spec);

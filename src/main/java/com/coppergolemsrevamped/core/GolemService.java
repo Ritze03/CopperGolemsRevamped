@@ -49,6 +49,7 @@ public final class GolemService {
 		data.assignments.clear();
 		if (old != null && old.id().equals(com.coppergolemsrevamped.profession.chest_sorter.ChestSorterProfession.ID) && !java.util.Objects.equals(id, old.id())) {
 			data.seenItems.clear(); // the sorter's memory and plan belong to its area; saved layout slots are kept
+			com.coppergolemsrevamped.profession.chest_sorter.SorterTeam.leave(golem, data); // a supporter shares the plan object: leave it first, then clear the private copy
 			data.storage.clearPlan();
 		}
 		data.frozen = false; // a new profession starts working (freeze.md)

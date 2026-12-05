@@ -16,7 +16,7 @@ Agent-facing documentation for the project. Start at the overview.
 - [features/assign-mode.md](features/assign-mode.md): armed next-click target assignment.
 - [features/transporter.md](features/transporter.md): Transporter profession and follow mode.
 - [features/storage-plan.md](features/storage-plan.md): Auto sort's storage plan: 13 categories with sub-categories and colours, block detection, plan algorithm (weights, spare, even sorting, painted chests), growth/shrink, placement, API.
-- [features/sorter-teams.md](features/sorter-teams.md): several Auto-sort Chest Sorters on one hall (same input and area): leader and shared plan, joining, team-wide room booking, reorder claims.
+- [features/sorter-teams.md](features/sorter-teams.md): Chest Sorter roles: a Supporter (bound by the same input chest) mirrors its Leader's area, settings and plan; team-wide room booking, reorder claims, leader loss.
 - [features/storage-menu.md](features/storage-menu.md): the Chest Sorter's Storage plan pages: block overview, block page with paint legend, plan settings, re-plan comparison, layout slots.
 - [features/chest-sorter.md](features/chest-sorter.md): Chest Sorter profession: input chest to the chests of an area, only what can be placed (optional Auto sort: plans the hall, see storage-plan.md), area up to 64x64, 27 carry slots, 2x Transporter speed, 6-block vertical reach.
 - [features/cleaner.md](features/cleaner.md): Cleaner profession, picks up item entities in an area (max 16x16) into an output chest.

@@ -13,8 +13,9 @@ for the golem API.
 3. Main-hand block right-clicks of that player are consumed (`InteractionResult.SUCCESS`, so the
    target block's own GUI never opens) and validated; off-hand events are ignored.
 4. On success the position goes into `GolemData.assignments` and `GolemData.save` is called.
-   A Chest Sorter's **input chest** that another Auto-sort sorter already uses joins that hall's team: the area and Auto sort
-   settings are copied and the chat says "Joined the storage hall of <name> (N golems)" ([sorter-teams.md](sorter-teams.md), `AssignMode:click`).
+   A Chest Sorter's **input chest** also binds a Supporter to the leader using that chest (chat "Supporting <name> (N golems)");
+   a Leader assigned another leader's input only gets a hint ([sorter-teams.md](sorter-teams.md), `AssignMode:click`). A Supporter
+   cannot arm the area (`AssignMode:arm` refuses): its area comes from the leader.
 5. After a chest/table/block assign the golem walks next to the block as visual confirmation (see Walk-to below).
    An area assign only stores the area and confirms in chat.
 

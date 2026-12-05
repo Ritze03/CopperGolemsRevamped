@@ -97,8 +97,9 @@ skipped (not remembered, not an error) and count again once the chunk loads; no 
 
 ## Several sorters, one hall
 
-Auto-sort sorters with the same input chest and area form a team that shares one plan and books the free room together;
-assigning the input chest of an existing hall joins it, Settings has "Join nearby hall". See [sorter-teams.md](sorter-teams.md).
+A Chest Sorter can be a Leader (default, owns its targets, settings and plan) or a Supporter (Settings "Role"): a supporter
+helps the leader using the same input chest, takes its area, settings and plan from it (those cells are disabled) and books the
+free room together with it. See [sorter-teams.md](sorter-teams.md).
 
 ## Remembered items
 

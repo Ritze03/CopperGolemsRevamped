@@ -132,8 +132,8 @@ vertically and Remember items matter only without Auto sort (remembered items ar
 `takePlaceable` promises room per chest (what the carry holds and what it takes this call), so two item types never count
 the same free slots twice. Keep layout (storing) still protects non-empty chests; Auto sort may fill an empty one.
 Busiest items are not pulled forward (the creative/table order starts at the block nearest the input chest). One plan per
-hall: sorters with the same input and area form a **team** that shares the leader's plan and room booking, see
-[sorter-teams.md](sorter-teams.md); a different overlapping hall has its own plan.
+hall: a Supporter Chest Sorter (bound by the same input chest) shares its leader's plan and room booking, see
+[sorter-teams.md](sorter-teams.md); any other overlapping hall has its own plan.
 
 A chest the golem cannot reach (walking to it 900 ticks without arriving, `WalkWatch`) is skipped for 1200 ticks and another target chosen; the counter restarts for the next target.
 Room is promised in slots (units of 1/64 stack), so a free slot promised to one item type is not promised again to another with a different stack size. Tier choice in `targets` is by classification first, room is asked only for the chests of the tier.
@@ -167,7 +167,7 @@ changed."
   design: the input always has priority.
 - **One team per hall**: chests that are another team's (another Auto-sort Chest Sorter's, with a different input or area) input, or inside its area, are never reordered
   (neither source nor target, `Reorder.Foreign`, found through the `AutoSorters` registry at each scan (a golem can be anywhere, assignments have no range limit)), because two plans would move
-  items back and forth. Normal sorting is not affected. Teammates (same input and area, [sorter-teams.md](sorter-teams.md)) are not foreign; a source chest one member works on is claimed for 200 ticks so the others skip it.
+  items back and forth. Normal sorting is not affected. Teammates (a leader and its supporters, [sorter-teams.md](sorter-teams.md)) are not foreign; a source chest one member works on is claimed for 200 ticks so the others skip it.
 - **Counter**: `StoragePlan.misplacedStacks(level, golem)` = stacks that could move now (stacks with nowhere to go are not
   counted, they would never finish), cached `VIEW_TICKS` (also dropped when the golem's own sync changes the plan, `StoragePlanData.revision`), skips unreachable-blocked chests. The Status tab shows "Reordering: N stacks left" during a trip (not while returning items).
 

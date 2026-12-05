@@ -1,8 +1,10 @@
 package com.coppergolemsrevamped.test;
 
+import com.coppergolemsrevamped.assign.AssignMode;
 import com.coppergolemsrevamped.chunk.GolemChunkLoader;
 import com.coppergolemsrevamped.core.GolemData;
 import com.coppergolemsrevamped.core.GolemService;
+import com.coppergolemsrevamped.core.SorterRole;
 import com.coppergolemsrevamped.core.StoragePlanData;
 import com.coppergolemsrevamped.highlight.Highlight;
 import com.coppergolemsrevamped.highlight.HighlightSettings;
@@ -11,7 +13,9 @@ import com.coppergolemsrevamped.highlight.PlanHighlights;
 import com.coppergolemsrevamped.menu.GolemMenu;
 import com.coppergolemsrevamped.menu.HallBrowser;
 import com.coppergolemsrevamped.menu.Tab;
+import com.coppergolemsrevamped.CopperGolemsRevamped;
 import com.coppergolemsrevamped.profession.chest_sorter.AutoSorters;
+import com.coppergolemsrevamped.profession.chest_sorter.ChestSorterLogic;
 import com.coppergolemsrevamped.profession.chest_sorter.ChestSorterProfession;
 import com.coppergolemsrevamped.profession.chest_sorter.SorterTeam;
 import com.coppergolemsrevamped.profession.chest_sorter.StorageCategories;
@@ -19,12 +23,18 @@ import com.coppergolemsrevamped.profession.chest_sorter.StoragePlan;
 
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.EntityTypes;
@@ -33,13 +43,18 @@ import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.ItemLore;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.phys.AABB;
 
-/** Hall teams (superdoc/features/sorter-teams.md): Auto-sort Chest Sorters with the same input and area work one hall together. */
+/**
+ * Hall teams (superdoc/features/sorter-teams.md): a Chest Sorter in the supporter role helps the leader that uses the same
+ * input chest, mirrors its area and settings and shares its plan. Leaders never merge.
+ */
 public class SorterTeamTest {
 	private static final BlockPos INPUT = new BlockPos(1, 1, 5);
+	private static final BlockPos INPUT2 = new BlockPos(1, 1, 7);
 	private static final BlockPos A = new BlockPos(3, 1, 1);
 	private static final BlockPos B = new BlockPos(6, 1, 1);
 	private static final BlockPos C = new BlockPos(4, 1, 3);
@@ -70,30 +85,45 @@ public class SorterTeamTest {
 		return n;
 	}
 
-	/** A Chest Sorter with the test hall's input and area, Auto sort on, registered like its tick does. */
-	private static CopperGolem sorter(GameTestHelper helper, BlockPos at, boolean withArea) {
+	private static UUID uuid(int order) {
+		return new UUID(order, ThreadLocalRandom.current().nextLong());
+	}
+
+	private static void refresh(GameTestHelper helper, CopperGolem g) {
+		AutoSorters.refresh(helper.getLevel(), g, GolemData.get(g));
+	}
+
+	/** A leader Chest Sorter with the test hall's input and area, Auto sort on, registered like its tick does. */
+	private static CopperGolem leader(GameTestHelper helper, BlockPos at, int order) {
 		CopperGolem g = helper.spawnWithNoFreeWill(EntityTypes.COPPER_GOLEM, at);
 		GolemService.changeProfession(helper.getLevel(), g, ChestSorterProfession.ID);
 		GolemData d = GolemData.get(g);
-		if (withArea) {
-			d.assignments.put(ChestSorterProfession.INPUT, helper.absolutePos(INPUT));
-			d.assignments.put("area_a", helper.absolutePos(new BlockPos(2, 0, 1)));
-			d.assignments.put("area_b", helper.absolutePos(new BlockPos(7, 0, 3)));
-			d.autoSort = true;
-		}
+		d.assignments.put(ChestSorterProfession.INPUT, helper.absolutePos(INPUT));
+		d.assignments.put("area_a", helper.absolutePos(new BlockPos(2, 0, 1)));
+		d.assignments.put("area_b", helper.absolutePos(new BlockPos(7, 0, 3)));
+		d.autoSort = true;
 		GolemData.save(g, d);
-		AutoSorters.refresh(helper.getLevel(), g, d);
+		refresh(helper, g);
 		return g;
 	}
 
-	/** Two team members: [0] is the leader (smaller UUID), [1] the helper. Both are registered. */
+	/** A supporter whose only target is the input chest {@code input}. */
+	private static CopperGolem supporter(GameTestHelper helper, BlockPos at, int order, BlockPos input) {
+		CopperGolem g = helper.spawnWithNoFreeWill(EntityTypes.COPPER_GOLEM, at);
+		GolemService.changeProfession(helper.getLevel(), g, ChestSorterProfession.ID);
+		GolemData d = GolemData.get(g);
+		d.role = SorterRole.SUPPORTER;
+		d.assignments.put(ChestSorterProfession.INPUT, helper.absolutePos(input));
+		GolemData.save(g, d);
+		refresh(helper, g);
+		return g;
+	}
+
+	/** [0] leader (larger UUID on purpose), [1] bound supporter (smaller UUID). */
 	private static CopperGolem[] team(GameTestHelper helper) {
-		CopperGolem x = sorter(helper, new BlockPos(3, 1, 5), true);
-		CopperGolem y = sorter(helper, new BlockPos(5, 1, 5), true);
-		boolean xLeads = x.getUUID().compareTo(y.getUUID()) < 0;
-		CopperGolem[] t = xLeads ? new CopperGolem[] {x, y} : new CopperGolem[] {y, x};
-		AutoSorters.refresh(helper.getLevel(), t[1], GolemData.get(t[1])); // the helper takes the leader's plan
-		return t;
+		CopperGolem l = leader(helper, new BlockPos(3, 1, 5), 5);
+		CopperGolem s = supporter(helper, new BlockPos(5, 1, 5), 1, INPUT);
+		return new CopperGolem[] {l, s};
 	}
 
 	private static void plan(GameTestHelper helper, CopperGolem g, BlockPos p, int code) {
@@ -113,66 +143,246 @@ public class SorterTeamTest {
 		return p;
 	}
 
-	/** Assigning an input chest another Auto-sort sorter uses joins its team: area and settings are copied. */
+	private static String lore(ItemStack s) {
+		StringBuilder b = new StringBuilder();
+		for (var line : s.getOrDefault(DataComponents.LORE, ItemLore.EMPTY).lines()) b.append(line.getString()).append('|');
+		return b.toString();
+	}
+
+	private static String status(GameTestHelper helper, CopperGolem g) {
+		return ChestSorterLogic.status(g);
+	}
+
+	/** A supporter binds through its input chest and mirrors the leader; its smaller UUID never replaces the leader's plan. */
 	@GameTest
-	public void assigningTheSameInputJoinsAndCopiesAreaAndSettings(GameTestHelper helper) {
+	public void supporterBindsViaInputMirrorsAndKeepsTheLeadersPlan(GameTestHelper helper) {
 		floor(helper);
 		chest(helper, INPUT);
-		CopperGolem lead = sorter(helper, new BlockPos(3, 1, 5), true);
-		GolemData ld = GolemData.get(lead);
+		chest(helper, A);
+		chest(helper, B);
+		CopperGolem l = leader(helper, new BlockPos(3, 1, 5), 5);
+		GolemData ld = GolemData.get(l);
 		ld.stackVertically = true;
 		ld.groupSimilar = true;
 		ld.rememberItems = true;
-		GolemData.save(lead, ld);
-		CopperGolem g = sorter(helper, new BlockPos(5, 1, 5), false);
-		GolemData d = GolemData.get(g);
-		d.assignments.put(ChestSorterProfession.INPUT, helper.absolutePos(INPUT));
-		String msg = SorterTeam.autoJoin(helper.getLevel(), g, d, helper.absolutePos(INPUT));
-		helper.assertTrue(msg != null && msg.startsWith("Joined the storage hall of ") && msg.endsWith("(2 golems)"), "message: " + msg);
-		d = GolemData.get(g);
-		helper.assertTrue(d.autoSort && d.stackVertically && d.groupSimilar && d.rememberItems, "settings copied");
-		helper.assertTrue(helper.absolutePos(new BlockPos(2, 0, 1)).equals(d.assignments.get("area_a")) && helper.absolutePos(new BlockPos(7, 0, 3)).equals(d.assignments.get("area_b")), "area copied");
-		helper.assertTrue(SorterTeam.size(helper.getLevel(), g) == 2 && SorterTeam.size(helper.getLevel(), lead) == 2, "team of two");
-		// an unused chest does not join anything
-		CopperGolem other = sorter(helper, new BlockPos(6, 1, 5), false);
-		helper.assertTrue(SorterTeam.autoJoin(helper.getLevel(), other, GolemData.get(other), helper.absolutePos(new BlockPos(6, 1, 6))) == null, "no hall uses that chest");
-		// a different area later leaves the team
-		d.assignments.put("area_b", helper.absolutePos(new BlockPos(7, 0, 2)));
-		GolemData.save(g, d);
-		AutoSorters.refresh(helper.getLevel(), g, d);
-		helper.assertTrue(SorterTeam.size(helper.getLevel(), g) == 1 && SorterTeam.size(helper.getLevel(), lead) == 1, "left the team");
-		helper.assertTrue(GolemData.get(g).storage != GolemData.get(lead).storage, "the leaver has its own plan object");
+		ld.keepLayoutTake = true;
+		ld.keepLayoutStore = true;
+		plan(helper, l, A, STONE);
+		plan(helper, l, B, DIRT);
+		ld.storage.painted.put(helper.absolutePos(B).asLong(), 3);
+		ld.storage.saveSlot(0);
+		StoragePlanData lp = ld.storage;
+		CopperGolem s = supporter(helper, new BlockPos(5, 1, 5), 1, INPUT);
+		GolemData sd = GolemData.get(s);
+		helper.assertTrue(SorterTeam.state(s, sd) == SorterTeam.Bind.BOUND, "bound: " + SorterTeam.state(s, sd));
+		helper.assertTrue(sd.autoSort && sd.stackVertically && sd.groupSimilar && sd.rememberItems && sd.keepLayoutTake && sd.keepLayoutStore, "settings mirrored");
+		helper.assertTrue(helper.absolutePos(new BlockPos(2, 0, 1)).equals(sd.assignments.get("area_a")) && helper.absolutePos(new BlockPos(7, 0, 3)).equals(sd.assignments.get("area_b")), "area mirrored");
+		helper.assertTrue(sd.storage == lp && GolemData.get(l).storage == lp, "one shared plan object, the leader's");
+		helper.assertTrue(lp.plan.size() == 2 && lp.painted.size() == 1 && lp.slots[0] != null, "the leader's plan, paint and slot survive a supporter with the smaller UUID");
+		helper.assertTrue(SorterTeam.size(helper.getLevel(), s) == 2 && SorterTeam.size(helper.getLevel(), l) == 2, "team of two");
+		// a change on the leader propagates
+		ld.stackVertically = false;
+		ld.groupSimilar = false;
+		refresh(helper, s);
+		helper.assertTrue(!GolemData.get(s).stackVertically && !GolemData.get(s).groupSimilar, "leader's change mirrored");
 		helper.succeed();
 	}
 
-	/** The leader is the smaller UUID; when it is gone the helper leads and keeps the layout (its plan was the leader's). */
+	/** An unbound supporter does nothing and says so; the Role toggle makes a leader a supporter (bound when its input is a leader's). */
+	@GameTest
+	public void unboundSupporterIdlesAndRoleToggleSwitches(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT2);
+		input.setItem(0, new ItemStack(Items.STONE, 10));
+		CopperGolem s = supporter(helper, new BlockPos(5, 1, 5), 1, INPUT2);
+		helper.assertTrue(SorterTeam.state(s, GolemData.get(s)) == SorterTeam.Bind.UNBOUND, "no leader uses that input");
+		helper.assertTrue(status(helper, s).equals("Supporter: set the input chest of a leader"), "status: " + status(helper, s));
+		helper.assertTrue(AutoSorters.near(helper.getLevel(), helper.getBounds().inflate(2), null).stream().noneMatch(e -> e.golem().equals(s.getUUID())), "an unbound supporter is no hall");
+		// toggling a leader without a matching hall: supporter anyway, with that status
+		CopperGolem g = helper.spawnWithNoFreeWill(EntityTypes.COPPER_GOLEM, new BlockPos(6, 1, 5));
+		GolemService.changeProfession(helper.getLevel(), g, ChestSorterProfession.ID);
+		String msg = SorterTeam.toggleRole(helper.getLevel(), g, GolemData.get(g));
+		helper.assertTrue(GolemData.get(g).role == SorterRole.SUPPORTER && msg.contains("set the input chest of a leader"), "toggle: " + msg);
+		// and bound at once when its input belongs to a leader
+		chest(helper, INPUT);
+		CopperGolem l = leader(helper, new BlockPos(3, 1, 5), 5);
+		CopperGolem h = helper.spawnWithNoFreeWill(EntityTypes.COPPER_GOLEM, new BlockPos(6, 1, 6));
+		GolemService.changeProfession(helper.getLevel(), h, ChestSorterProfession.ID);
+		GolemData hd = GolemData.get(h);
+		hd.assignments.put(ChestSorterProfession.INPUT, helper.absolutePos(INPUT));
+		String msg2 = SorterTeam.toggleRole(helper.getLevel(), h, hd);
+		helper.assertTrue(msg2.contains("(2 golems)") && SorterTeam.state(h, GolemData.get(h)) == SorterTeam.Bind.BOUND, "bound: " + msg2);
+		helper.assertTrue(GolemData.get(h).storage == GolemData.get(l).storage, "plan shared");
+		helper.succeed();
+	}
+
+	/** Changing a supporter's input re-binds it to the other leader, or unbinds it (private copy of the plan). */
+	@GameTest
+	public void changingTheInputRebindsOrUnbinds(GameTestHelper helper) {
+		floor(helper);
+		chest(helper, INPUT);
+		chest(helper, INPUT2);
+		CopperGolem l1 = leader(helper, new BlockPos(3, 1, 5), 5);
+		plan(helper, l1, A, STONE);
+		CopperGolem l2 = leader(helper, new BlockPos(4, 1, 5), 6);
+		GolemData d2 = GolemData.get(l2);
+		d2.assignments.put(ChestSorterProfession.INPUT, helper.absolutePos(INPUT2));
+		d2.assignments.put("area_a", helper.absolutePos(new BlockPos(2, 0, 4)));
+		d2.assignments.put("area_b", helper.absolutePos(new BlockPos(7, 0, 6)));
+		plan(helper, l2, B, DIRT);
+		refresh(helper, l2);
+		CopperGolem s = supporter(helper, new BlockPos(5, 1, 5), 1, INPUT);
+		helper.assertTrue(GolemData.get(s).storage == GolemData.get(l1).storage, "bound to the first leader");
+		GolemData sd = GolemData.get(s);
+		sd.assignments.put(ChestSorterProfession.INPUT, helper.absolutePos(INPUT2));
+		String msg = SorterTeam.afterInputAssigned(helper.getLevel(), s, sd, helper.absolutePos(INPUT2));
+		helper.assertTrue(msg != null && msg.startsWith("Supporting ") && GolemData.get(s).storage == GolemData.get(l2).storage, "re-bound: " + msg);
+		helper.assertTrue(helper.absolutePos(new BlockPos(7, 0, 6)).equals(GolemData.get(s).assignments.get("area_b")), "the new leader's area");
+		StoragePlanData shared = GolemData.get(l2).storage;
+		sd = GolemData.get(s);
+		sd.assignments.put(ChestSorterProfession.INPUT, helper.absolutePos(new BlockPos(5, 1, 6)));
+		msg = SorterTeam.afterInputAssigned(helper.getLevel(), s, sd, helper.absolutePos(new BlockPos(5, 1, 6)));
+		helper.assertTrue(msg.contains("set the input chest of a leader") && SorterTeam.state(s, GolemData.get(s)) == SorterTeam.Bind.UNBOUND, "unbound: " + msg);
+		helper.assertTrue(GolemData.get(s).storage != shared && GolemData.get(s).storage.plan.equals(shared.plan) && shared.plan.size() == 1, "private copy, leader's plan intact");
+		helper.succeed();
+	}
+
+	/** A leader assigned another leader's input stays independent (the message names the hall); a supporter's input assignment goes through AssignMode. */
+	@GameTest
+	public void leaderStaysIndependentAndAssignModeBindsSupporters(GameTestHelper helper) {
+		floor(helper);
+		chest(helper, INPUT);
+		CopperGolem l = leader(helper, new BlockPos(3, 1, 5), 5);
+		CopperGolem other = helper.spawnWithNoFreeWill(EntityTypes.COPPER_GOLEM, new BlockPos(6, 1, 5));
+		GolemService.changeProfession(helper.getLevel(), other, ChestSorterProfession.ID);
+		GolemData od = GolemData.get(other);
+		od.assignments.put(ChestSorterProfession.INPUT, helper.absolutePos(INPUT));
+		String msg = SorterTeam.afterInputAssigned(helper.getLevel(), other, od, helper.absolutePos(INPUT));
+		helper.assertTrue(msg != null && msg.startsWith("This input feeds ") && msg.contains("Switch this golem to Supporter"), "hint: " + msg);
+		helper.assertTrue(GolemData.get(other).role == SorterRole.LEADER && GolemData.get(other).storage != GolemData.get(l).storage && SorterTeam.size(helper.getLevel(), l) == 1, "independent");
+		// the real click path for a supporter
+		CopperGolem s = supporter(helper, new BlockPos(5, 1, 5), 1, INPUT2);
+		ServerPlayer p = player(helper, s);
+		AssignMode.arm(p, s, ChestSorterProfession.AREA);
+		helper.assertTrue(!AssignMode.onClick(p, helper.absolutePos(A)), "a supporter cannot arm the area");
+		AssignMode.arm(p, s, ChestSorterProfession.INPUT);
+		helper.assertTrue(AssignMode.onClick(p, helper.absolutePos(INPUT)), "the input can be assigned");
+		GolemData sd = GolemData.get(s);
+		helper.assertTrue(helper.absolutePos(INPUT).equals(sd.assignments.get(ChestSorterProfession.INPUT)) && SorterTeam.state(s, sd) == SorterTeam.Bind.BOUND && sd.storage == GolemData.get(l).storage, "bound by the click");
+		helper.succeed();
+	}
+
+	/** The supporter's setting cells are disabled with a hint; its input is settable, its area is not. */
+	@GameTest
+	public void supporterCellsAreDisabledButInputIsSettable(GameTestHelper helper) {
+		floor(helper);
+		chest(helper, INPUT);
+		CopperGolem[] t = team(helper);
+		GolemData ld = GolemData.get(t[0]);
+		ld.stackVertically = true;
+		refresh(helper, t[1]);
+		ServerPlayer p = player(helper, t[1]);
+		GolemMenu menu = new GolemMenu(1, p.getInventory(), t[1], Tab.SETTINGS);
+		for (int[] rc : new int[][] {{2, 3}, {2, 5}, {4, 2}, {4, 3}, {4, 4}, {4, 6}}) {
+			ItemStack st = menu.slots.get(rc[0] * 9 + rc[1]).getItem();
+			helper.assertTrue(lore(st).contains("Set by the leader"), "cell " + rc[0] + "," + rc[1] + " disabled: " + lore(st));
+			menu.clicked(rc[0] * 9 + rc[1], 0, ContainerInput.PICKUP, p);
+		}
+		GolemData sd = GolemData.get(t[1]);
+		helper.assertTrue(sd.stackVertically && !sd.groupSimilar && !sd.rememberItems && sd.autoSort && !sd.keepLayoutTake, "clicks changed nothing");
+		helper.assertTrue(menu.slots.get(3 * 9 + 6).getItem().getHoverName().getString().equals("Role: Supporter"), "role cell: " + menu.slots.get(3 * 9 + 6).getItem().getHoverName().getString());
+		// Targets tab: input (col 3) Clear works, area (col 5) Clear does not
+		GolemMenu targets = new GolemMenu(1, p.getInventory(), t[1], Tab.TARGETS);
+		targets.clicked(4 * 9 + 5, 0, ContainerInput.PICKUP, p);
+		helper.assertTrue(GolemData.get(t[1]).assignments.get("area_a") != null, "the area cannot be cleared");
+		targets.clicked(4 * 9 + 3, 0, ContainerInput.PICKUP, p);
+		helper.assertTrue(GolemData.get(t[1]).assignments.get(ChestSorterProfession.INPUT) == null, "the input can be cleared");
+		helper.succeed();
+	}
+
+	/** Leader not loaded: the supporter keeps its last mirrored plan as a private copy, cannot edit and does not alter it. */
 	@GameTest(maxTicks = 400)
-	public void leaderIsTheSmallestUuidAndHandsOver(GameTestHelper helper) {
+	public void leaderNotLoadedSupporterKeepsItsCopy(GameTestHelper helper) {
 		floor(helper);
 		chest(helper, INPUT);
 		chest(helper, A);
 		chest(helper, B);
 		CopperGolem[] t = team(helper);
-		freeze(t[0], true);
-		freeze(t[1], true);
 		plan(helper, t[0], A, STONE);
 		plan(helper, t[0], B, DIRT);
-		AutoSorters.refresh(helper.getLevel(), t[1], GolemData.get(t[1]));
-		helper.assertTrue(SorterTeam.leader(helper.getLevel(), t[1]) == t[0] && SorterTeam.leader(helper.getLevel(), t[0]) == t[0], "smallest UUID leads");
-		helper.assertTrue(GolemData.get(t[1]).storage == GolemData.get(t[0]).storage, "the helper uses the leader's plan");
-		helper.assertTrue(GolemData.get(t[1]).storage.plan.size() == 2, "the helper has the layout");
+		refresh(helper, t[1]);
+		StoragePlanData shared = GolemData.get(t[0]).storage;
+		helper.assertTrue(GolemData.get(t[1]).storage == shared, "shared first");
 		t[0].discard();
-		helper.runAfterDelay(AutoSorters.EXPIRY + 20, () -> {
-			AutoSorters.refresh(helper.getLevel(), t[1], GolemData.get(t[1]));
-			helper.assertTrue(SorterTeam.leader(helper.getLevel(), t[1]) == t[1] && SorterTeam.size(helper.getLevel(), t[1]) == 1, "the helper leads alone");
-			helper.assertTrue(GolemData.get(t[1]).storage.plan.size() == 2, "the layout survives the handover");
+		helper.runAfterDelay(AutoSorters.EXPIRY + 40, () -> {
+			refresh(helper, t[1]);
+			GolemData sd = GolemData.get(t[1]);
+			helper.assertTrue(SorterTeam.state(t[1], sd) == SorterTeam.Bind.LEADER_ABSENT, "state " + SorterTeam.state(t[1], sd));
+			helper.assertTrue(sd.storage != shared && sd.storage.plan.equals(shared.plan) && sd.storage.plan.size() == 2, "a private copy of the plan");
+			helper.assertTrue(status(helper, t[1]).contains("(leader not loaded)"), "status: " + status(helper, t[1]));
+			helper.assertTrue(StoragePlan.paint(helper.getLevel(), t[1], helper.absolutePos(B), 3) == false && sd.storage.painted.isEmpty(), "no edits");
+			helper.assertTrue(!StoragePlan.replan(helper.getLevel(), t[1]) && sd.storage.plan.size() == 2, "no re-plan");
 			helper.succeed();
 		});
 	}
 
-	/** A helper delivers by the leader's plan (the leader is frozen: only the helper works). */
+	/** A leader's profession change idles its supporters (private copy kept); a supporter's profession change leaves the leader's plan intact. */
+	@GameTest(maxTicks = 100)
+	public void professionChangesNeverWipeTheSharedPlan(GameTestHelper helper) {
+		floor(helper);
+		chest(helper, INPUT);
+		chest(helper, A);
+		chest(helper, B);
+		CopperGolem[] t = team(helper);
+		CopperGolem s2 = supporter(helper, new BlockPos(6, 1, 5), 2, INPUT);
+		plan(helper, t[0], A, STONE);
+		plan(helper, t[0], B, DIRT);
+		GolemData.get(t[0]).storage.painted.put(helper.absolutePos(B).asLong(), 3);
+		refresh(helper, t[1]);
+		refresh(helper, s2);
+		StoragePlanData shared = GolemData.get(t[0]).storage;
+		GolemService.changeProfession(helper.getLevel(), t[1], CopperGolemsRevamped.id("transporter"));
+		helper.assertTrue(shared.plan.size() == 2 && shared.painted.size() == 1 && GolemData.get(t[0]).storage == shared && GolemData.get(s2).storage == shared, "supporter left: the team keeps plan and paint");
+		GolemService.changeProfession(helper.getLevel(), t[0], CopperGolemsRevamped.id("transporter"));
+		refresh(helper, s2);
+		GolemData sd = GolemData.get(s2);
+		helper.assertTrue(SorterTeam.state(s2, sd) == SorterTeam.Bind.UNBOUND, "idle after the leader left: " + SorterTeam.state(s2, sd));
+		helper.assertTrue(sd.storage.plan.size() == 2 && sd.storage.painted.size() == 1, "the supporter keeps its own copy: " + sd.storage.plan.size());
+		helper.assertTrue(status(helper, s2).equals("Supporter: set the input chest of a leader"), "status: " + status(helper, s2));
+		helper.succeed();
+	}
+
+	/** Back to Leader: a private copy of plan, settings and area; the old hall's overlapping area stays foreign to the former leader. */
+	@GameTest(maxTicks = 100)
+	public void supporterBackToLeaderDetachesAndStaysForeign(GameTestHelper helper) {
+		floor(helper);
+		chest(helper, INPUT);
+		ChestBlockEntity a = chest(helper, A);
+		chest(helper, B);
+		a.setItem(0, new ItemStack(Items.DIRT, 10));
+		CopperGolem[] t = team(helper);
+		plan(helper, t[0], A, STONE);
+		plan(helper, t[0], B, DIRT);
+		freeze(t[0], true);
+		freeze(t[1], true);
+		refresh(helper, t[1]);
+		StoragePlan.invalidate(t[0]);
+		helper.assertTrue(StoragePlan.misplacedStacks(helper.getLevel(), t[0]) == 1, "teammates are not foreign: " + StoragePlan.misplacedStacks(helper.getLevel(), t[0]));
+		StoragePlanData shared = GolemData.get(t[0]).storage;
+		String msg = SorterTeam.toggleRole(helper.getLevel(), t[1], GolemData.get(t[1]));
+		GolemData sd = GolemData.get(t[1]);
+		helper.assertTrue(sd.role == SorterRole.LEADER && msg.startsWith("Now a leader"), msg);
+		helper.assertTrue(sd.storage != shared && sd.storage.plan.equals(shared.plan) && sd.autoSort && sd.assignments.get("area_a") != null, "private copy of plan, settings and area");
+		shared.plan.put(helper.absolutePos(C).asLong(), OVER);
+		helper.assertTrue(!sd.storage.plan.containsKey(helper.absolutePos(C).asLong()), "independent plans");
+		StoragePlan.invalidate(t[0]);
+		helper.assertTrue(StoragePlan.misplacedStacks(helper.getLevel(), t[0]) == 0, "two leaders on overlapping areas are foreign to each other: " + StoragePlan.misplacedStacks(helper.getLevel(), t[0]));
+		helper.succeed();
+	}
+
+	/** A supporter delivers by the leader's plan (the leader is frozen: only the supporter works). */
 	@GameTest(maxTicks = 1500)
-	public void helpersDeliverByTheLeadersPlan(GameTestHelper helper) {
+	public void supportersDeliverByTheLeadersPlan(GameTestHelper helper) {
 		floor(helper);
 		ChestBlockEntity input = chest(helper, INPUT);
 		ChestBlockEntity a = chest(helper, A);
@@ -183,8 +393,7 @@ public class SorterTeamTest {
 		plan(helper, t[0], B, DIRT);
 		plan(helper, t[0], C, OVER);
 		freeze(t[0], true);
-		AutoSorters.refresh(helper.getLevel(), t[1], GolemData.get(t[1]));
-		helper.assertTrue(!GolemData.get(t[1]).storage.plan.isEmpty(), "the helper has no plan of its own but the leader's");
+		refresh(helper, t[1]);
 		input.setItem(0, new ItemStack(Items.STONE, 30));
 		input.setItem(1, new ItemStack(Items.DIRT, 20));
 		helper.succeedWhen(() -> {
@@ -216,6 +425,23 @@ public class SorterTeamTest {
 		});
 	}
 
+	/** A frozen teammate's carry is not booked (it would block the room forever). */
+	@GameTest(maxTicks = 600)
+	public void frozenMatesBookNothing(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		ChestBlockEntity a = chest(helper, A);
+		for (int i = 0; i < 26; i++) a.setItem(i, new ItemStack(Items.STONE, 64));
+		input.setItem(0, new ItemStack(Items.STONE, 64));
+		CopperGolem[] t = team(helper);
+		plan(helper, t[0], A, STONE);
+		GolemData sd = GolemData.get(t[1]);
+		sd.items.set(0, new ItemStack(Items.STONE, 64)); // a stuck carry
+		sd.frozen = true;
+		GolemData.save(t[1], sd);
+		helper.succeedWhen(() -> helper.assertTrue(count(a, Items.STONE) == 27 * 64 && input.isEmpty(), "the leader used the free slot: " + count(a, Items.STONE)));
+	}
+
 	/** A source chest claimed by one member is skipped by the others until the claim expires. */
 	@GameTest(maxTicks = 600)
 	public void reorderClaimsKeepMembersOffTheSameSource(GameTestHelper helper) {
@@ -231,45 +457,16 @@ public class SorterTeamTest {
 		BlockPos src = helper.absolutePos(A);
 		SorterTeam.claim(helper.getLevel(), t[0], src);
 		helper.assertTrue(SorterTeam.claimedByOther(helper.getLevel(), t[1], src) && !SorterTeam.claimedByOther(helper.getLevel(), t[0], src), "claim is seen by the other member only");
-		helper.runAfterDelay(120, () -> helper.assertTrue(count(a, Items.DIRT) == 10 && b.isEmpty(), "the helper left the claimed chest alone"));
+		helper.runAfterDelay(120, () -> helper.assertTrue(count(a, Items.DIRT) == 10 && b.isEmpty(), "the supporter left the claimed chest alone"));
 		helper.runAfterDelay((int) SorterTeam.CLAIM_TICKS + 250, () -> {
-			helper.assertTrue(count(b, Items.DIRT) == 10 && count(a, Items.DIRT) == 0, "after the claim expired the helper reordered: B " + count(b, Items.DIRT));
+			helper.assertTrue(count(b, Items.DIRT) == 10 && count(a, Items.DIRT) == 0, "after the claim expired the supporter reordered: B " + count(b, Items.DIRT));
 			helper.succeed();
 		});
 	}
 
-	/** Teammates are not "foreign" to each other (their chests are reordered), a different overlapping hall still is. */
+	/** Painting through a supporter's storage plan changes the leader's plan; the menu names the team; a supporter cannot edit when the leader is unloaded. */
 	@GameTest(maxTicks = 100)
-	public void foreignExcludesDifferentHallsButNotTeammates(GameTestHelper helper) {
-		floor(helper);
-		chest(helper, INPUT);
-		ChestBlockEntity a = chest(helper, A);
-		chest(helper, B);
-		chest(helper, new BlockPos(5, 1, 6));
-		a.setItem(0, new ItemStack(Items.DIRT, 10));
-		CopperGolem[] t = team(helper);
-		plan(helper, t[0], A, STONE);
-		plan(helper, t[0], B, DIRT);
-		freeze(t[0], true);
-		freeze(t[1], true);
-		StoragePlan.invalidate(t[1]);
-		helper.assertTrue(StoragePlan.misplacedStacks(helper.getLevel(), t[1]) == 1, "the teammate's hall counts: " + StoragePlan.misplacedStacks(helper.getLevel(), t[1]));
-		CopperGolem other = sorter(helper, new BlockPos(5, 1, 7), false);
-		GolemData od = GolemData.get(other);
-		od.assignments.put(ChestSorterProfession.INPUT, helper.absolutePos(new BlockPos(5, 1, 6)));
-		od.assignments.put("area_a", helper.absolutePos(new BlockPos(2, 0, 0)));
-		od.assignments.put("area_b", helper.absolutePos(new BlockPos(6, 0, 2)));
-		od.autoSort = true;
-		GolemData.save(other, od);
-		AutoSorters.refresh(helper.getLevel(), other, od);
-		StoragePlan.invalidate(t[1]);
-		helper.assertTrue(StoragePlan.misplacedStacks(helper.getLevel(), t[1]) == 0, "a different overlapping hall is foreign: " + StoragePlan.misplacedStacks(helper.getLevel(), t[1]));
-		helper.succeed();
-	}
-
-	/** Painting through a helper's storage plan changes the leader's plan. */
-	@GameTest(maxTicks = 100)
-	public void paintingFromAHelperChangesTheLeadersPlan(GameTestHelper helper) {
+	public void paintingFromASupporterChangesTheLeadersPlan(GameTestHelper helper) {
 		floor(helper);
 		chest(helper, INPUT);
 		chest(helper, A);
@@ -277,24 +474,23 @@ public class SorterTeamTest {
 		chest(helper, C);
 		CopperGolem[] t = team(helper);
 		helper.assertTrue(StoragePlan.replan(helper.getLevel(), t[0]), "the leader plans");
-		AutoSorters.refresh(helper.getLevel(), t[1], GolemData.get(t[1]));
-		helper.assertTrue(StoragePlan.get(helper.getLevel(), t[1]).planned(), "the helper sees the plan");
-		helper.assertTrue(StoragePlan.paint(helper.getLevel(), t[1], helper.absolutePos(B), 3), "painted through the helper");
+		refresh(helper, t[1]);
+		helper.assertTrue(StoragePlan.get(helper.getLevel(), t[1]).planned(), "the supporter sees the plan");
+		helper.assertTrue(StoragePlan.paint(helper.getLevel(), t[1], helper.absolutePos(B), 3), "painted through the supporter");
 		GolemData ld = GolemData.get(t[0]);
 		helper.assertTrue(ld.storage.painted.containsKey(helper.absolutePos(B).asLong()), "the leader's plan is painted");
 		helper.assertTrue(StoragePlanData.catOf(ld.storage.plan.get(helper.absolutePos(B).asLong())) == 3, "the leader's plan changed");
-		// the storage menu of the helper names the team
 		ServerPlayer p = player(helper, t[1]);
 		GolemMenu menu = new GolemMenu(1, p.getInventory(), t[1], Tab.SETTINGS);
 		menu.clicked(3 * 9 + 4, 0, ContainerInput.PICKUP, p);
 		helper.assertTrue(menu.inStorage(), "storage plan opens");
 		StringBuilder lore = new StringBuilder();
-		for (var s : menu.slots) for (var line : s.getItem().getOrDefault(net.minecraft.core.component.DataComponents.LORE, net.minecraft.world.item.component.ItemLore.EMPTY).lines()) lore.append(line.getString()).append('|');
+		for (var s : menu.slots) lore.append(lore(s.getItem()));
 		helper.assertTrue(lore.toString().contains("Team: 2 golems (leader: "), "team line in the plan bar: " + lore);
 		helper.succeed();
 	}
 
-	/** A team is one hall: one registry hall, one label per run, one browser entry. */
+	/** A team is one hall: one registry hall, one browser entry, no doubled outlines or labels. */
 	@GameTest
 	public void aTeamIsOneHallForHighlightsAndTheBrowser(GameTestHelper helper) {
 		floor(helper);
@@ -304,10 +500,11 @@ public class SorterTeamTest {
 		chest(helper, C);
 		CopperGolem[] t = team(helper);
 		helper.assertTrue(StoragePlan.replan(helper.getLevel(), t[0]), "plan");
+		refresh(helper, t[1]);
 		for (CopperGolem g : t) freeze(g, true);
 		AABB region = helper.getBounds().inflate(1);
-		long near = AutoSorters.near(helper.getLevel(), region, null).stream().filter(e -> e.team() != null && e.team().input() == helper.absolutePos(INPUT).asLong()).count();
-		long halls = AutoSorters.halls(helper.getLevel(), region, null).stream().filter(e -> e.team() != null && e.team().input() == helper.absolutePos(INPUT).asLong()).count();
+		long near = AutoSorters.near(helper.getLevel(), region, null).stream().filter(e -> e.input() != null && e.input().equals(helper.absolutePos(INPUT))).count();
+		long halls = AutoSorters.halls(helper.getLevel(), region, null).stream().filter(e -> e.input() != null && e.input().equals(helper.absolutePos(INPUT))).count();
 		helper.assertTrue(near == 2 && halls == 1, "registry " + near + ", halls " + halls);
 		ServerPlayer p = player(helper, t[1]);
 		var found = HallBrowser.nearest(p, 128);
@@ -324,7 +521,38 @@ public class SorterTeamTest {
 		helper.succeed();
 	}
 
-	/** Chunk tickets are kept per golem: releasing one member's keeps the other's. */
+	/** An independent overlapping hall (a leader with another input and area) stays foreign to a team. */
+	@GameTest(maxTicks = 100)
+	public void aDifferentOverlappingHallStaysForeign(GameTestHelper helper) {
+		floor(helper);
+		chest(helper, INPUT);
+		ChestBlockEntity a = chest(helper, A);
+		chest(helper, B);
+		chest(helper, new BlockPos(5, 1, 6));
+		a.setItem(0, new ItemStack(Items.DIRT, 10));
+		CopperGolem[] t = team(helper);
+		plan(helper, t[0], A, STONE);
+		plan(helper, t[0], B, DIRT);
+		freeze(t[0], true);
+		freeze(t[1], true);
+		refresh(helper, t[1]);
+		StoragePlan.invalidate(t[1]);
+		helper.assertTrue(StoragePlan.misplacedStacks(helper.getLevel(), t[1]) == 1, "the team's hall counts: " + StoragePlan.misplacedStacks(helper.getLevel(), t[1]));
+		CopperGolem other = helper.spawnWithNoFreeWill(EntityTypes.COPPER_GOLEM, new BlockPos(5, 1, 7));
+		GolemService.changeProfession(helper.getLevel(), other, ChestSorterProfession.ID);
+		GolemData od = GolemData.get(other);
+		od.assignments.put(ChestSorterProfession.INPUT, helper.absolutePos(new BlockPos(5, 1, 6)));
+		od.assignments.put("area_a", helper.absolutePos(new BlockPos(2, 0, 0)));
+		od.assignments.put("area_b", helper.absolutePos(new BlockPos(6, 0, 2)));
+		od.autoSort = true;
+		GolemData.save(other, od);
+		AutoSorters.refresh(helper.getLevel(), other, od);
+		StoragePlan.invalidate(t[1]);
+		helper.assertTrue(StoragePlan.misplacedStacks(helper.getLevel(), t[1]) == 0, "a different overlapping hall is foreign: " + StoragePlan.misplacedStacks(helper.getLevel(), t[1]));
+		helper.succeed();
+	}
+
+	/** Chunk tickets are kept per golem and refcounted: releasing one member's keeps the other's. */
 	@GameTest
 	public void releasingOneMembersTicketsKeepsTheOthers(GameTestHelper helper) {
 		floor(helper);
@@ -336,12 +564,12 @@ public class SorterTeamTest {
 		var chunk = chunks.iterator().next();
 		helper.assertTrue(GolemChunkLoader.areaUsers(helper.getLevel(), chunk) == 2, "both keep the area: " + GolemChunkLoader.areaUsers(helper.getLevel(), chunk));
 		GolemChunkLoader.keepArea(helper.getLevel(), t[0], Set.of());
-		helper.assertTrue(GolemChunkLoader.areaChunks(t[0]) == 0 && GolemChunkLoader.areaChunks(t[1]) == 1, "the helper still keeps the area");
+		helper.assertTrue(GolemChunkLoader.areaChunks(t[0]) == 0 && GolemChunkLoader.areaChunks(t[1]) == 1, "the supporter still keeps the area");
 		helper.assertTrue(GolemChunkLoader.areaUsers(helper.getLevel(), chunk) == 1, "the ticket stays");
 		helper.succeed();
 	}
 
-	/** Two golems empty a full input in fewer ticks than one (the other member frozen). */
+	/** Two golems empty a full input in fewer ticks than one (the supporter frozen first, then not). */
 	@GameTest(maxTicks = 3000)
 	public void twoGolemsSortFasterThanOne(GameTestHelper helper) {
 		floor(helper);
@@ -377,28 +605,61 @@ public class SorterTeamTest {
 		});
 	}
 
-	/** "Join nearby hall" (Settings 3,6): joins the nearest other hall within 16 blocks of the golem, else says so. */
+	/** The role and the bound leader are saved; a save without them loads as a leader. */
 	@GameTest
-	public void joinNearbyHallButton(GameTestHelper helper) {
+	public void roleIsSavedLeniently(GameTestHelper helper) {
+		GolemData d = new GolemData();
+		d.role = SorterRole.SUPPORTER;
+		d.leader = uuid(3);
+		var ops = helper.getLevel().registryAccess().createSerializationContext(NbtOps.INSTANCE);
+		Tag tag = GolemData.CODEC.encodeStart(ops, d).getOrThrow();
+		GolemData r = GolemData.CODEC.parse(ops, tag).getOrThrow();
+		helper.assertTrue(r.role == SorterRole.SUPPORTER && d.leader.equals(r.leader), "round trip");
+		CompoundTag ct = ((CompoundTag) tag).copy();
+		ct.remove("sorter_role");
+		ct.remove("sorter_leader");
+		r = GolemData.CODEC.parse(ops, ct).getOrThrow();
+		helper.assertTrue(r.role == SorterRole.LEADER && r.leader == null, "an old save is a leader");
+		ct.putString("sorter_role", "nonsense");
+		r = GolemData.CODEC.parse(ops, ct).getOrThrow();
+		helper.assertTrue(r.role == SorterRole.LEADER, "garbage is a leader");
+		helper.succeed();
+	}
+
+	/** The anchor reset never clears a shared plan object in place (copy on write). */
+	@GameTest
+	public void anchorResetCopiesOnWrite(GameTestHelper helper) {
+		floor(helper);
+		GolemData d1 = new GolemData();
+		d1.assignments.put("area_a", helper.absolutePos(new BlockPos(2, 0, 1)));
+		d1.assignments.put("area_b", helper.absolutePos(new BlockPos(7, 0, 3)));
+		d1.storage.plan.put(helper.absolutePos(A).asLong(), STONE);
+		StoragePlan.syncCore(helper.getLevel(), d1, helper.absolutePos(INPUT), List.of(), false, 0);
+		GolemData d2 = new GolemData();
+		d2.storage = d1.storage;
+		StoragePlanData shared = d1.storage;
+		StoragePlan.syncCore(helper.getLevel(), d1, helper.absolutePos(INPUT2), List.of(), false, 1);
+		helper.assertTrue(d1.storage != shared && d1.storage.plan.isEmpty(), "the re-anchored golem has a fresh private plan");
+		helper.assertTrue(d2.storage == shared && shared.plan.size() == 1, "the shared object is untouched");
+		helper.succeed();
+	}
+
+	/** A preview only applies to the plan object it was made for. */
+	@GameTest
+	public void applyNeedsTheSamePlanObject(GameTestHelper helper) {
 		floor(helper);
 		chest(helper, INPUT);
-		CopperGolem lead = sorter(helper, new BlockPos(3, 1, 5), true);
-		CopperGolem g = sorter(helper, new BlockPos(5, 1, 5), false);
-		GolemData gd = GolemData.get(g);
-		gd.assignments.put(ChestSorterProfession.INPUT, helper.absolutePos(new BlockPos(6, 1, 6))); // some other target
-		GolemData.save(g, gd);
-		ServerPlayer p = player(helper, g);
-		GolemMenu menu = new GolemMenu(1, p.getInventory(), g, Tab.SETTINGS);
-		helper.assertTrue(menu.slots.get(3 * 9 + 6).getItem().getHoverName().getString().equals("Join nearby hall"), "the cell: " + menu.slots.get(3 * 9 + 6).getItem().getHoverName().getString());
-		menu.clicked(3 * 9 + 6, 0, ContainerInput.PICKUP, p);
-		GolemData d = GolemData.get(g);
-		helper.assertTrue(d.autoSort && helper.absolutePos(INPUT).equals(d.assignments.get(ChestSorterProfession.INPUT)) && helper.absolutePos(new BlockPos(7, 0, 3)).equals(d.assignments.get("area_b")), "joined the hall");
-		helper.assertTrue(SorterTeam.size(helper.getLevel(), g) == 2 && SorterTeam.size(helper.getLevel(), lead) == 2, "team of two");
-		// no hall input within 16 blocks of a golem far away
-		CopperGolem far = helper.spawnWithNoFreeWill(EntityTypes.COPPER_GOLEM, new BlockPos(7, 1, 7));
-		GolemService.changeProfession(helper.getLevel(), far, ChestSorterProfession.ID);
-		far.setPos(far.getX() + 40, far.getY(), far.getZ());
-		helper.assertTrue(SorterTeam.joinNearby(helper.getLevel(), far, GolemData.get(far)) == null, "nothing within 16 blocks");
+		chest(helper, A);
+		chest(helper, B);
+		CopperGolem l = leader(helper, new BlockPos(3, 1, 5), 5);
+		freeze(l, true);
+		StoragePlan.get(helper.getLevel(), l);
+		StoragePlan.Preview pv = StoragePlan.preview(helper.getLevel(), l);
+		helper.assertTrue(pv != null, "preview");
+		GolemData d = GolemData.get(l);
+		d.storage = d.storage.copy();
+		GolemData.save(l, d);
+		helper.assertTrue(!StoragePlan.apply(helper.getLevel(), l, pv), "refused for another plan object");
 		helper.succeed();
 	}
 }

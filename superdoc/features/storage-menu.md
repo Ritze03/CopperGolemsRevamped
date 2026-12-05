@@ -13,7 +13,8 @@ switch (`GolemMenu:showTab`) or **Back** returns. Why not a tab: the pages need 
 (overview, paging, toggles), which the tab bar would occupy.
 
 In a [sorter team](sorter-teams.md) the pages edit the leader's plan whichever member's menu is open (the members share one
-plan object) and the info cell of the bar adds "Team: N golems (leader: ...)".
+plan object; a supporter whose leader is not loaded is refused with "Leader not loaded") and the info cell of the bar adds
+"Team: N golems (leader: ...)".
 
 Without **Auto sort** the page shows "Auto sort is off" (click turns it on); without an input chest or area with chests it
 shows "No chests to plan".

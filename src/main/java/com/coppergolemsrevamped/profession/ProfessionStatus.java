@@ -57,6 +57,7 @@ public final class ProfessionStatus {
 		if (p == null) return "Idle";
 		if (data.following) return "Following you";
 		if (WalkTo.active(golem)) return "Walking to a target";
+		if ("chest_sorter".equals(p.id().getPath()) && ChestSorterLogic.status(golem).startsWith("Support")) return ChestSorterLogic.status(golem);
 		if (missing(p, data) != null) return "Waiting for targets";
 		// only the Transporter walks to an unloaded target; the others wait until it is loaded (chunk-loading.md). Shown only
 		// where the profession has no specific status of its own (the generic texts below).

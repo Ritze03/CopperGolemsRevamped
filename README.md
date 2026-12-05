@@ -28,7 +28,7 @@ The menu has a tab bar in the top row.
 - **Recipe** (Crafter only): put one item in each cell of the 3x3 grid to set the recipe. The golem never consumes these items.
 - **Inventory**: the golem's working slots (tool, supplies, carry, and so on).
 - **Settings**: **Follow** makes the golem follow you and pauses its work; **Freeze** makes it stop all work and stand still so you can safely change its inventory; **Keep layout (taking)** (off by default) makes it leave 1 item in every slot it takes from, and **Keep layout (storing)** (off by default) makes it only top up stacks that already hold the same item and never put items into empty slots, so chests you laid out by hand stay as they are.
-- **Several Chest Sorters, one hall:** give a second Chest Sorter the input chest of an existing Auto-sort hall (or use "Join nearby hall" in its Settings) and it copies the area and settings and joins the team: they share the plan and split the work, so the hall sorts faster.
+- **Several Chest Sorters, one hall:** set a second Chest Sorter to the Supporter role (Settings) and give it the input chest of an existing Auto-sort leader. It then takes that leader's area, settings and plan (all shown disabled) and the two split the work, so the hall sorts faster.
 - **Storage plan** (Chest Sorter, button in Settings, needs Auto sort): see the planned storage hall block by block, paint chests with a category (left click, shift for a whole row, right click hands a chest back to the golem), re-plan after comparing the old and new layout, and keep three saved layouts. Works without the resource pack.
 - **Profession**: switch profession. Switching asks for confirmation because it clears the targets and hands out all stored items.
 

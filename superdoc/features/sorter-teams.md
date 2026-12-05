@@ -1,60 +1,85 @@
-# Sorter teams (several Chest Sorters, one hall)
+# Sorter teams (leader and supporters, one hall)
 
-Auto-sort Chest Sorters that share the same input chest and the same area work **one storage hall together**, to speed
-sorting up. Nothing is saved for it: membership is derived at runtime from the `AutoSorters` registry.
+A Chest Sorter in the **Supporter** role helps the **Leader** that uses the same input chest: it works the leader's hall with
+the leader's plan and settings, so the hall sorts faster. A leader is an ordinary Chest Sorter with its own targets,
+settings and plan; leaders never merge.
 
 Why: user request, "Could we implement an easy way to use multiple chest sorter golems for the same area, just to speed it
-up a bit?" Before this the plan was per golem and a second sorter on the same area was treated as a foreign hall (its chests
-were not reordered, two plans would fight).
+up a bit?" Then, after the first design (same input and area form a team, smallest UUID leads): "The settings should be kept
+in sync. In the settings, add a toggle to switch between leader/supporter (leader by default). This setting should
+essentially disable all of the other settings for it and take it from the leader." And: "But connecting them using the same
+input chest is good, so that should be the only target set-able". The UUID election is gone because it let a newcomer with a
+smaller UUID replace the hall's plan.
 
-Code: `profession/chest_sorter/SorterTeam` (all team logic), `AutoSorters` (`Key`, `members`, `halls`, `keyOf`),
-`ChestSorterLogic` (booking, claims), `Reorder` (`Foreign`, `findSource` skip). Tests: `SorterTeamTest`.
+Code: `profession/chest_sorter/SorterTeam` (all team logic), `AutoSorters` (registry with `team`, `leaderUsing`, `members`,
+`halls`), `core/SorterRole`, `GolemData:role` / `GolemData:leader`, `ChestSorterLogic` (idle, booking, claims), `Reorder`
+(`Foreign`, `findSource` skip). Tests: `SorterTeamTest`.
 
-## Team and leader
+## Role and binding
 
-- **Team** = registered Auto-sort sorters with the same `AutoSorters.Key`: dimension + input chest + both area corners (the
-  plan anchor). A different input or area (even one block) is another hall, not a teammate.
-- **Leader** = the member with the smallest UUID that is loaded (`SorterTeam:leaderOf`). Registry entries expire after
-  `AutoSorters.EXPIRY` (100) ticks; an unloaded member is skipped at once, so the next member leads.
-- **One plan object**: `AutoSorters:refresh` (every tick, before the golem's early returns) calls `SorterTeam:onRefresh`, which
-  makes a helper's `GolemData.storage` *the leader's `StoragePlanData` instance* (shared reference). So `StoragePlan`
-  sync / get / paint / unpaint / replan / preview / apply / set* / loadSlot, and `targets` and `Reorder`, opened or run on
-  any member act on the leader's plan without any redirect code, and the revision/cache logic keeps working.
-  Why a shared reference and not a copy-on-change: edits from a helper's menu land in the one plan at once, no sync step
-  can lag or fight.
-- **Fallback / handover**: each member saves the shared object with its own data, so its save always holds the current
-  layout. When the leader is gone, the next member leads and keeps working on that object (or its own saved copy after a
-  restart). If the old leader returns with an older save it leads again (smallest UUID) and its plan wins; accepted edge case.
-- **Leaving**: a member whose key changes or vanishes (new area or input, Auto sort off, profession change, `forget`) gets a
-  private copy of the plan (`SorterTeam:detach`, revision bumped) before anything else touches it, so the others keep the
-  shared plan and it keeps the layout it had.
+- `GolemData.role` (`leader` default) and `GolemData.leader` (the bound leader's UUID) are saved in the sorter sub-codec
+  (`sorter_role`, `sorter_leader`, lenient: missing or garbage = leader, no leader). The team itself is derived at runtime.
+- Settings tab, Chest Sorter only, cell (3,6) **Role** (`lead`, glint for Supporter; `GolemMenu:toggleRole`,
+  `SorterTeam:toggleRole`).
+- **Binding is only by the input chest.** A supporter's leader is the registered Auto-sort leader (same dimension) whose input
+  chest is the supporter's input chest; with several, the one with the most supporters, ties the smallest UUID
+  (`AutoSorters:leaderUsing`). Re-evaluated every tick (`AutoSorters:refresh` -> `SorterTeam:bind`), so assigning another
+  input re-binds, and an input no leader uses unbinds.
+- **Unbound supporter**: not registered (it is no hall), does nothing, status "Supporter: set the input chest of a leader".
+  Switching a leader to Supporter whose input is not a leader's gives exactly that. A supporter also idles
+  ("waiting for its plan") while the leader has no plan yet, so it never sorts by chest contents.
+- A **leader** assigned an input another leader uses stays independent; the chat says "This input feeds <name>'s hall. Switch
+  this golem to Supporter to help it." (`SorterTeam:afterInputAssigned`, called from `AssignMode:click`). A supporter assigned
+  such an input is bound at once (chat "Supporting <name> (N golems)").
 
-## Joining (easy setup)
+## Mirroring (live, every tick)
 
-- Assigning a Chest Sorter an **input chest another Auto-sort sorter already uses** (`AssignMode:click`, after the save) calls
-  `SorterTeam:autoJoin`: it copies that hall's area and Auto sort settings (Stack vertically, Group similar, Remember
-  items, Auto sort on), registers the golem at once and tells the player "Joined the storage hall of <golem name> (N golems)".
-  Assigning a different area later leaves the team (anchor differs).
-- Golem menu, Settings tab, Chest Sorter only, cell (3,6) **Join nearby hall** (`lead`): `SorterTeam:joinNearby` joins the nearest
-  other Auto-sort hall whose input chest is within 16 blocks (`JOIN_RANGE`) of the golem, copying its input, area and
-  settings (for a golem that already has other targets). Says so in chat when there is none.
+While bound and the leader is loaded, the supporter copies the leader's **area** (`area_a`, `area_b`), Auto sort, Stack
+vertically, Group similar, Remember items and Keep layout (take and store), and its `GolemData.storage` *is the leader's
+`StoragePlanData` object* (shared reference). So paint, re-plan, preview/apply, slots, `targets` and `Reorder` through either
+golem act on the one plan. Each member's save serializes the shared object, so its own save always holds a current copy.
+Not mirrored: the input chest (the supporter's own, it is the binding), `seenItems` (remembered items), Follow, Freeze.
+Switching to Supporter throws away the golem's own plan and layout slots (the leader's are used).
+
+- **Disabled in the UI**: the supporter's cells for Keep layout x2, Remember items, Group similar, Stack vertically and Auto
+  sort show "Set by the leader <name>" and a click only answers with a chat hint; the toggles ignore calls too. Targets tab:
+  the input's Set and Clear work, the area's Set (`AssignMode:arm`) and Clear refuse with a hint.
+- **Plan edits** (paint, unpaint, re-plan, settings, apply, slots) opened on a supporter act on the leader's plan, but only
+  while the supporter is bound and the leader loaded (`SorterTeam:canEdit`); otherwise "Leader not loaded". A supporter never
+  runs `StoragePlan:sync` (`ChestSorterLogic:destinations`), so it never resets or re-plans a shared object.
+- `StoragePlan:syncInner` copies on write when the anchor differs, so no golem ever clears a shared plan object in place.
+  `StoragePlan:Preview` remembers its source object and `apply` refuses another one.
+
+## When the leader goes away
+
+- **Leader not loaded** (registered but its entity absent, or expired while `GolemData.leader` is still set): the supporter
+  keeps working with the last mirrored settings and area and a private copy of the plan (read-only, edits refused), status
+  "Supporting <name> (leader not loaded)".
+- **Leader gone for good** (changed profession, switched to Supporter, assigned another input): the leader's entity is loaded
+  but no longer a leader using the input, so the supporter is unbound and idles with its private copy, status "Supporter: set
+  the input chest of a leader". It does not turn into a leader by itself.
+- A leader's profession change (`GolemService:changeProfession`) calls `SorterTeam:leave` first: the leader gets a private copy
+  before its plan is cleared, so its supporters keep the plan. The same for a supporter's change (the leader's is untouched).
+- **Supporter back to Leader**: `SorterTeam:leave` gives it a private copy of the plan, settings and area and it is an
+  independent hall. Its area overlaps the old leader's; `Reorder.Foreign` keeps the two halls apart (neither reorders the
+  other's chests).
 
 ## Splitting the work
 
-- **Room booking is team-wide**: `ChestSorterLogic:takeWith` books the room of the target chests for what the golem
-  carries *and for what every loaded teammate carries* (`SorterTeam:mates`), so two golems never take for the same last free
-  slots. A carry stays booked until it is delivered or returned (it is simply read from the mates' carry slots each take:
-  stateless, nothing to release or leak). Taking itself is atomic per tick, so the input needs no lock.
-- **Reorder claims**: a source chest a member starts a reorder trip from is claimed for `CLAIM_TICKS` (200); other members
-  skip claimed chests in `Reorder:findSource`. A member drops its claims when its next cycle starts.
-- **Reorder.Foreign** ignores teammates (same `Key`): their input and area are the same hall. A different, overlapping hall is
-  still foreign.
-- **Unreachable-chest blocks** (`WalkWatch`) stay per golem; the area chunk tickets (`GolemChunkLoader:keepArea`) are
-  per golem and refcounted per chunk, so releasing one member keeps the others' (test `releasingOneMembersTicketsKeepsTheOthers`).
+- **Room booking is team-wide**: `ChestSorterLogic:takeWith` books the room for the golem's own carry *and* the carry of every
+  loaded teammate (`SorterTeam:mates`: the leader and the other supporters), so two golems never take for the same free slots.
+  A carry stays booked until delivered or returned; it is read from the carry slots each take (stateless). A mate that is
+  frozen, paused after an error (`GolemTicker:coolingDown`) or returning items (`Mode.BACK`) books nothing, so a stuck golem
+  cannot hold room forever. Taking from the input is atomic per tick, so it needs no lock.
+- **Reorder claims**: a source chest a member starts a reorder trip from is claimed for `CLAIM_TICKS` (200); the others skip
+  claimed chests in `Reorder:findSource`. A member drops its claims when its next cycle starts.
+- **Reorder.Foreign** ignores teammates (same team id); any other hall's input and area stays foreign.
+- Unreachable-chest blocks (`WalkWatch`) stay per golem; area chunk tickets (`GolemChunkLoader:keepArea`) are per golem and
+  refcounted per chunk, so releasing one member keeps the others'.
 
-## UI
+## UI and registry
 
-- Storage plan bar info lore and the Status tab show "Team: N golems (leader: <name>)" (`SorterTeam:info`), only with 2+ members.
-- A team is one hall for highlights and the hall browser: `AutoSorters:halls` keeps the leader's entry per team
-  (`PlanHighlights`, `HallBrowser`), so outlines and labels are not doubled and the browser lists the hall once. Reorder and
-  the registry itself still see every member (`AutoSorters:near`).
+- "Team: N golems (leader: <name>)" (loaded members only) in the storage plan bar info and as an icon on the Status tab.
+- A team is one hall for highlights and the browser: `AutoSorters:halls` keeps the leader's entry per team (else the smallest
+  UUID), so outlines and labels are not doubled. `AutoSorters:near` still lists every member (Reorder, tests).
+- Registry entries carry `team` = the leader's UUID (a leader's own UUID for itself).

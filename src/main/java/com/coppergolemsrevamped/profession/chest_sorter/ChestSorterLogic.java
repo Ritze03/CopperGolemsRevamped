@@ -100,6 +100,13 @@ public final class ChestSorterLogic {
 			s.cooldown--;
 			return;
 		}
+		if (data.role == com.coppergolemsrevamped.core.SorterRole.SUPPORTER
+			&& (SorterTeam.state(golem, data) == SorterTeam.Bind.UNBOUND || !data.storage.hasPlan())) { // no leader yet, or the leader has not planned: nothing to do
+			golem.getNavigation().stop();
+			s.target = null;
+			s.cooldown = 5;
+			return;
+		}
 		BlockPos in = data.assignments.get(ChestSorterProfession.INPUT);
 		AABB box = CleanerLogic.box(data);
 		Container src = in == null ? null : TransporterLogic.containerAt(level, in);
@@ -369,6 +376,7 @@ public final class ChestSorterLogic {
 		// the teammates' carry is booked too (hall teams share the rooms, see sorter-teams.md): until they deliver or return it
 		Map<Item, List<Dest>> mateMemo = new HashMap<>();
 		for (CopperGolem mate : SorterTeam.mates(level, golem)) {
+			if (!books(mate)) continue;
 			for (ItemStack c : carry(GolemData.get(mate))) if (!c.isEmpty()) promise(promised, mateMemo.computeIfAbsent(c.getItem(), k -> targets(dests, c, data)), c, c.getCount(), data);
 		}
 		for (int i = 0; i < src.getContainerSize() && !TransferBudget.exhausted(level, golem); i++) {
@@ -391,6 +399,13 @@ public final class ChestSorterLogic {
 		}
 		if (total > 0) src.setChanged();
 		return total;
+	}
+
+	/** A teammate's carry is only booked while it is on its way to deliver: not frozen, not paused after an error, not heading back to the input. */
+	private static boolean books(CopperGolem mate) {
+		if (GolemData.get(mate).frozen || com.coppergolemsrevamped.core.GolemTicker.coolingDown(mate)) return false;
+		State ms = STATES.get(mate);
+		return ms == null || ms.mode != Mode.BACK;
 	}
 
 	private static List<Dest> memo(Map<Item, List<Dest>> memo, List<Dest> dests, ItemStack stack, GolemData data) {
@@ -563,7 +578,7 @@ public final class ChestSorterLogic {
 		keyed.sort((x, y) -> Arrays.compare(x.getValue(), y.getValue()));
 		raw.clear();
 		for (Map.Entry<Dest, long[]> e : keyed) raw.add(e.getKey());
-		if (data.autoSort) StoragePlan.sync(level, data, input, box, raw);
+		if (data.autoSort && data.role != com.coppergolemsrevamped.core.SorterRole.SUPPORTER) StoragePlan.sync(level, data, input, box, raw); // a supporter never syncs the plan it shares
 		if (!data.stackVertically) return raw;
 		Map<BlockPos, Dest> at = new HashMap<>();
 		for (Dest d : raw) at.put(d.pos(), d);
@@ -589,6 +604,8 @@ public final class ChestSorterLogic {
 
 	/** Status line for the Status tab. */
 	public static String status(CopperGolem golem) {
+		String support = SorterTeam.supporterStatus(golem, GolemData.get(golem));
+		if (support != null) return support;
 		State s = STATES.get(golem);
 		if (s == null) return "Sorting items into the area's chests";
 		if (s.reorderFrom != null && s.mode != Mode.BACK && golem.level() instanceof ServerLevel level) {

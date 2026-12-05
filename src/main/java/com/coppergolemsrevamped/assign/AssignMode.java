@@ -98,6 +98,11 @@ public final class AssignMode {
 			msg(player, "This golem cannot assign '" + assignKey + "'.");
 			return;
 		}
+		if (spec.kind() == Kind.AREA && golem.level() instanceof ServerLevel && GolemData.get(golem).role == com.coppergolemsrevamped.core.SorterRole.SUPPORTER
+			&& com.coppergolemsrevamped.profession.chest_sorter.ChestSorterProfession.ID.equals(GolemData.get(golem).profession)) {
+			msg(player, "A supporter takes its area from its leader. Switch it to Leader in Settings to set one.");
+			return;
+		}
 		PENDING.put(player.getUUID(), new Pending(golem, prof.id(), spec, player.level().getServer().getTickCount()));
 		msg(player, spec.label().getString() + ": " + capitalize(ProfessionHelp.prompt(spec))
 			+ ". Sneak-right-click to cancel.");
@@ -154,11 +159,11 @@ public final class AssignMode {
 			msg(player, label + " set to " + fmt(pos));
 		}
 		GolemData.save(p.golem, data);
-		// an input chest another Auto-sort sorter already uses: join its hall team (copies its area and settings, see sorter-teams.md)
+		// Chest Sorter input: a supporter (re)binds to the leader using that chest, a leader is only told about it (sorter-teams.md)
 		if (spec.kind() == Kind.CHEST && com.coppergolemsrevamped.profession.chest_sorter.ChestSorterProfession.ID.equals(p.profession)
 			&& com.coppergolemsrevamped.profession.chest_sorter.ChestSorterProfession.INPUT.equals(spec.key()) && p.golem.level() instanceof ServerLevel sl) {
-			String joined = com.coppergolemsrevamped.profession.chest_sorter.SorterTeam.autoJoin(sl, p.golem, data, pos.immutable());
-			if (joined != null) msg(player, joined);
+			String note = com.coppergolemsrevamped.profession.chest_sorter.SorterTeam.afterInputAssigned(sl, p.golem, data, pos.immutable());
+			if (note != null) msg(player, note);
 		}
 		// visual confirmation: walk next to the block (areas get none, user request). Not for a far block: there is no assignment
 		// range, and a golem sent across the world just to confirm a click would leave its work for nothing.

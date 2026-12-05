@@ -202,7 +202,12 @@ final class GolemViews {
 		for (int k = 0; k < Math.min(specs.size(), 4); k++) {
 			AssignSpec spec = specs.get(k);
 			int c = cols[k];
+			boolean lockedArea = m.supporter() && spec.kind() == Profession.Kind.AREA;
 			set(cells, 2, c, icon(assignIcon(spec, data), (p, b) -> {
+				if (lockedArea) {
+					m.lockedHint(p);
+					return;
+				}
 				p.closeContainer();
 				AssignMode.arm(p, m.golem(), spec.key());
 			}));
@@ -389,13 +394,25 @@ final class GolemViews {
 			set(cells, 3, 4, icon(GolemIcon.plain(Items.FILLED_MAP, Component.literal("Storage plan"),
 				lore("See and change which chests hold which category", "Needs Auto sort"), false),
 				(p, b) -> m.openStorage(p)));
-			set(cells, 3, 6, icon(GolemIcon.plain(Items.LEAD, Component.literal("Join nearby hall"),
-				lore("Works the same storage hall as another Chest Sorter", "Nearest Auto-sort hall with its input chest within 16 blocks", "Copies its input, area and sorting settings"), false),
-				(p, b) -> m.joinNearbyHall(p)));
+			boolean sup = data.role == com.coppergolemsrevamped.core.SorterRole.SUPPORTER;
+			set(cells, 3, 6, icon(GolemIcon.plain(Items.LEAD, Component.literal("Role: " + (sup ? "Supporter" : "Leader")),
+				sup ? lore("Helps the leader that uses the same input chest", "Takes its area, settings and plan from it", "Click: Leader (keeps a copy)")
+					: lore("Owns its own targets, settings and plan", "Click: Supporter, helps the leader using the same input chest"), sup),
+				(p, b) -> m.toggleRole(p)));
 			boolean stack = data.stackVertically;
 			set(cells, 4, 3, icon(GolemIcon.plain(Items.LADDER, Component.literal("Stack vertically: " + (stack ? "on" : "off")),
 				lore("Chests directly above or below each other count as one", "A full chest's neighbour above/below takes the overflow"), stack),
 				(p, b) -> m.toggleStackVertically()));
+		}
+		if (m.supporter()) { // a supporter takes these from its leader: shown disabled
+			for (int[] rc : new int[][] {{2, 3}, {2, 5}, {4, 3}, {4, 4}, {4, 2}, {4, 6}}) {
+				if (cells[rc[0] * GolemMenu.COLS + rc[1]] instanceof Cell.Icon ic) {
+					ItemStack st = ic.stack();
+					set(cells, rc[0], rc[1], icon(GolemIcon.plain(st.getItem(), st.getHoverName(),
+						lore("Set by the leader " + com.coppergolemsrevamped.profession.chest_sorter.SorterTeam.leaderName(m.golem()), "Disabled while this golem is a supporter"), false),
+						(p, b) -> m.lockedHint(p)));
+				}
+			}
 		}
 		if (DistributorProfession.ID.equals(m.currentId())) {
 			boolean order = data.fillInOrder;

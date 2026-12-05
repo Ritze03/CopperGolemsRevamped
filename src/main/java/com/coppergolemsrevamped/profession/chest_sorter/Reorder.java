@@ -108,9 +108,9 @@ final class Reorder {
 		if (box == null) return Foreign.NONE;
 		Set<Long> inputs = new HashSet<>();
 		List<AABB> areas = new ArrayList<>();
-		AutoSorters.Key mine = AutoSorters.keyOf(level, data);
+		java.util.UUID mine = SorterTeam.teamId(golem, data);
 		for (AutoSorters.Entry o : AutoSorters.near(level, box.inflate(1), golem.getUUID())) {
-			if (mine != null && mine.equals(o.team())) continue; // teammates work the same hall by the same plan
+			if (mine.equals(o.team())) continue; // teammates work the same hall by the same plan
 			if (o.input() != null) inputs.add(o.input().asLong());
 			areas.add(o.box());
 		}
