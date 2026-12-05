@@ -36,6 +36,9 @@ import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.ChestType;
 
 /**
  * The Chest Sorter's "Storage plan" pages (superdoc/features/storage-plan.md, storage-menu.md). While a
@@ -73,8 +76,23 @@ final class StorageMenu {
 		this.m = m;
 	}
 
-	void opened(ServerPlayer player) {
-		// nothing to prepare: the first build reads the plan
+	/** Ticks within which a second identical click on the same cell is ignored (double-click PICKUP would toggle twice). */
+	static final int DEBOUNCE_TICKS = 4;
+	private int lastSlot = -1, lastButton = -1;
+	private ContainerInput lastInput;
+	private long lastTick = Long.MIN_VALUE;
+
+	/** True when this click repeats the previous one on the same cell within {@link #DEBOUNCE_TICKS}; otherwise records it. */
+	boolean debounced(int slot, int button, ContainerInput input) {
+		long now = level().getGameTime();
+		boolean same = slot == lastSlot && button == lastButton && input == lastInput && now - lastTick >= 0 && now - lastTick < DEBOUNCE_TICKS;
+		if (!same) {
+			lastSlot = slot;
+			lastButton = button;
+			lastInput = input;
+			lastTick = now;
+		}
+		return same;
 	}
 
 	private ServerLevel level() {
@@ -248,9 +266,11 @@ final class StorageMenu {
 		if (v.newChestCount() > 0) {
 			String banner = v.newChestCount() + (v.newChestCount() == 1 ? " new chest is" : " new chests are") + " Overflow. Re-plan to use them.";
 			info.add(0, GolemIcon.line(banner, ChatFormatting.GOLD));
-			set(cells, 0, 2, icon(item(Items.BANNER.red(), name(title + ": " + banner, ChatFormatting.GOLD), info, false, 1)));
+			info.add(GolemIcon.line("Click: plan settings", ChatFormatting.DARK_GRAY));
+			set(cells, 0, 2, icon(item(Items.BANNER.red(), name(title + ": " + banner, ChatFormatting.GOLD), info, false, 1), (p, b) -> go(Page.SETTINGS)));
 		} else {
-			set(cells, 0, 2, icon(item(Items.OAK_SIGN, name(title, ChatFormatting.WHITE), info, false, 1)));
+			info.add(GolemIcon.line("Click: plan settings", ChatFormatting.DARK_GRAY));
+			set(cells, 0, 2, icon(item(Items.OAK_SIGN, name(title, ChatFormatting.WHITE), info, false, 1), (p, b) -> go(Page.SETTINGS)));
 		}
 		// next part, or the plan settings
 		if (page == Page.BLOCK && parts(v.blocks().get(block)) > 1) {
@@ -335,6 +355,7 @@ final class StorageMenu {
 			int idx = overviewPage * OVERVIEW_PAGE + k;
 			if (idx >= v.blocks().size()) break;
 			BlockView bv = v.blocks().get(idx);
+			BlockPos first = bv.chests().get(0).pos();
 			int[] n = catCounts(bv.chests());
 			int dominant = 0;
 			for (int c = 1; c < n.length; c++) if (n[c] > n[dominant]) dominant = c;
@@ -346,23 +367,46 @@ final class StorageMenu {
 			lore.add(GolemIcon.line("Right: show it in the world", ChatFormatting.DARK_GRAY));
 			ItemStack s = item(Items.WOOL.pick(StorageCategories.color(dominant)), name("Block " + (idx + 1), ChatFormatting.WHITE), lore, false, bv.chests().size());
 			set(cells, 1 + k / COLS, k % COLS, icon(s, (Cell.InputControl) (p, b, in) -> {
-				if (b == 1) {
-					flash(p, bv);
-				} else if (in == ContainerInput.QUICK_MOVE) {
-					paintAll(p, bv.chests());
-				} else {
-					block = idx;
-					part = 0;
-					page = Page.BLOCK;
+				// the block is found again by its first chest: a re-detected hall may have another block order by now
+				BlockView now = findBlock(first);
+				if (now != null) {
+					if (b == 1) {
+						flash(p, now);
+					} else if (in == ContainerInput.QUICK_MOVE) {
+						paintAll(p, now.chests());
+					} else {
+						block = now.index();
+						part = 0;
+						page = Page.BLOCK;
+					}
 				}
 				refresh();
 			}));
 		}
 	}
 
+	private @Nullable BlockView findBlock(BlockPos firstChest) {
+		for (BlockView b : view().blocks()) if (!b.chests().isEmpty() && b.chests().get(0).pos().equals(firstChest)) return b;
+		return null;
+	}
+
+	/** The other half of a double chest at {@code pos}, or null for a single chest. */
+	private static @Nullable BlockPos otherHalf(ServerLevel level, BlockPos pos) {
+		BlockState st = level.getBlockState(pos);
+		if (st.getBlock() instanceof ChestBlock && st.hasProperty(ChestBlock.TYPE) && st.getValue(ChestBlock.TYPE) != ChestType.SINGLE) {
+			return pos.relative(ChestBlock.getConnectedDirection(st));
+		}
+		return null;
+	}
+
 	private void flash(ServerPlayer p, BlockView bv) {
 		List<Highlight> list = new ArrayList<>();
-		for (ChestView c : bv.chests()) list.add(Highlight.block(c.pos(), 0xFF000000 | c.color().getTextureDiffuseColor(), true));
+		for (ChestView c : bv.chests()) {
+			int argb = 0xFF000000 | c.color().getTextureDiffuseColor();
+			list.add(Highlight.block(c.pos(), argb, true));
+			BlockPos other = otherHalf(level(), c.pos());
+			if (other != null) list.add(Highlight.block(other, argb, true));
+		}
 		Highlights.flash(p, list, FLASH_TICKS);
 		p.sendSystemMessage(Component.literal("Block " + (bv.index() + 1) + " is shown for " + FLASH_TICKS / 20 + " seconds."));
 	}
@@ -656,7 +700,7 @@ final class StorageMenu {
 					lore(l.painted.size() + " painted", "Saved plan and paint"), false, l.plan.size())));
 			}
 			set(cells, 3, col, icon(item(Items.WRITABLE_BOOK, name("Save into slot " + (i + 1), ChatFormatting.WHITE),
-				lore("Stores the current plan and paint", l == null ? "" : "Replaces what is saved"), false, 1), (p, b) -> {
+				(l == null ? lore("Stores the current plan and paint") : lore("Stores the current plan and paint", "Replaces what is saved")), false, 1), (p, b) -> {
 					GolemData d = GolemData.get(m.golem());
 					d.storage.saveSlot(slot);
 					GolemData.save(m.golem(), d);

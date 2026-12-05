@@ -21,8 +21,8 @@ shows "No chests to plan".
 |---|---|
 | 0 | Overview (on the Overview page itself: **Back** to Settings) |
 | 1 / 3 | previous / next block (Overview: previous / next page of 45 blocks); a black pane when there is none |
-| 2 | info sign; a **red banner** "N new chests are Overflow. Re-plan to use them." while `View.newChestCount > 0` |
-| 4 | **Next part** when the block has more than 9x3 chests (cycles), otherwise **Plan settings** |
+| 2 | info sign (click: Plan settings, so they stay reachable on block pages with parts); a **red banner** "N new chests are Overflow. Re-plan to use them." while `View.newChestCount > 0` |
+| 4 | **Next part** when the block has more than 9x3 chests (cycles), otherwise **Plan settings** (also on the info sign) |
 | 5 | Even sorting on/off (`StoragePlan:setEven`, re-plans) |
 | 6 | **Re-plan** (glint and gold text while new chests wait) |
 | 7 | Layout slots |
@@ -38,7 +38,7 @@ shows "No chests to plan".
   (neighbouring subs differ) in the category's dye colour, name "Category › Sub-category", lore: chest number, category
   painted by you / chosen by the golem, sub-category chosen by the golem, status (Sorted / Wrong items / Empty), the top three
   items it holds (`TransporterLogic:containerAt`). Layout: a row is one layer at one depth, columns run along the block's
-  longer axis starting at the end nearest the input (the same rule as `StorageBlocks:detect`); chests are packed
+  longer axis starting at the end nearest the input (an approximation of `StorageBlocks:detect`'s axis rule, computed from the listed chest positions only, so a double chest's other half is not considered and the grid can differ from the real fill order; to be redone on the block axis API); chests are packed
   column-wise (gaps from aisles or double chests are skipped). A **part** is 3 rows x 9 columns; a taller, wider or deeper block
   pages through parts with Next part (`StorageMenuTest:tallBlockPagesThroughParts`).
 - **Legend** (rows 4..5): the 13 categories as dye items (count = chests of the whole hall, at least 1 shown) and the eraser
@@ -48,7 +48,7 @@ shows "No chests to plan".
   `StoragePlan:set*`, which re-plans at once (no confirmation: these are deliberate setting changes).
 - **Re-plan** (bar cell 6): a confirm page. `StoragePlan` has no preview, so `StorageMenu:startReplan` copies the stored
   `StoragePlanData` (codec round-trip), runs `replan`, reads the new chest counts per category, and puts the copy back, all in
-  one tick; nothing is changed until **Apply** (a real `replan`). The page lists each category's chests old → new
+  one tick; nothing is changed until **Apply**, which runs a fresh `replan` (so it can differ from the shown preview if the hall changed meanwhile; to be replaced by installing the shown plan). The page lists each category's chests old → new
   (changed ones glow gold). **Keep the old layout** closes it. Painted chests keep their category either way.
 - **Layout slots**: 3 slots (columns 2, 4, 6): the slot cell shows the saved chest count and painted count, below it Save
   (row 3), Load (row 4, only when used) and Clear (row 5). Load copies the slot over the plan and paint and reports in chat how
@@ -71,6 +71,15 @@ position. Shift is `ContainerInput.QUICK_MOVE`: `Cell.InputControl` gives a cont
 
 Why: the user wanted paint to stay simple ("Users should only be able to paint the main category. The rest is done by the
 golem") and the row operations because the plan itself fills by rows.
+
+## Behaviour notes
+
+- **Refresh:** while the pages are open the menu rebuilds every 20 ticks (`GolemMenu:broadcastChanges`), so status, banner, legend counts and edits made elsewhere show up.
+- **Block identity:** an overview click captures the block's first chest position, not its index, and finds the block again at click time, so a re-detected hall cannot open a different block.
+- **Debounce:** a second identical click (same cell, button, input) within 4 ticks is ignored (`StorageMenu:debounced`), so a double-click does not toggle twice.
+- **Flash:** both halves of a double chest are outlined.
+- **No permission check:** any player within range can change the plan, like every other golem setting.
+- Other click types (SWAP, THROW, PICKUP_ALL, CLONE) are dropped by the icon-cell rule in [gui.md](gui.md).
 
 ## Known limits
 

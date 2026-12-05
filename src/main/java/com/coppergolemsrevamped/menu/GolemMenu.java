@@ -49,6 +49,8 @@ public class GolemMenu extends AbstractContainerMenu {
 	static final int TOP = COLS * ROWS;
 	/** Ticks between live refreshes of the Status tab. */
 	private static final int STATUS_REFRESH = 10;
+	/** Ticks between live refreshes of the Storage plan pages. */
+	private static final int STORAGE_REFRESH = 20;
 
 	private final CopperGolem golem;
 	private final @Nullable Profession profession;
@@ -137,7 +139,6 @@ public class GolemMenu extends AbstractContainerMenu {
 	/** Chest Sorter Settings "Storage plan": switches the menu to the storage pages (in place, like a tab switch). */
 	void openStorage(ServerPlayer player) {
 		storage = new StorageMenu(this);
-		storage.opened(player);
 		rebuild();
 	}
 
@@ -375,7 +376,8 @@ public class GolemMenu extends AbstractContainerMenu {
 			Cell c = cells[slotId];
 			if (c instanceof Cell.Icon icon) {
 				if (icon.control() != null && (input == ContainerInput.PICKUP || input == ContainerInput.QUICK_MOVE)
-					&& player instanceof ServerPlayer sp && stillValid(sp)) {
+					&& player instanceof ServerPlayer sp && stillValid(sp)
+					&& !(storage != null && storage.debounced(slotId, button, input))) {
 					icon.control().click(sp, button, input);
 				}
 				return;
@@ -464,7 +466,9 @@ public class GolemMenu extends AbstractContainerMenu {
 
 	@Override
 	public void broadcastChanges() {
-		if (tab == Tab.STATUS && !confirming && storage == null && ++age % STATUS_REFRESH == 0) rebuild();
+		if (storage != null) {
+			if (++age % STORAGE_REFRESH == 0) rebuild(); // status, banner, legend counts and edits made elsewhere
+		} else if (tab == Tab.STATUS && !confirming && ++age % STATUS_REFRESH == 0) rebuild();
 		super.broadcastChanges();
 	}
 

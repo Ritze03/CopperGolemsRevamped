@@ -322,4 +322,106 @@ public class StorageMenuTest {
 		helper.assertTrue(!menu.inStorage(), "not in storage");
 		helper.succeed();
 	}
+
+	@GameTest
+	public void otherClickTypesChangeNothing(GameTestHelper helper) {
+		CopperGolem g = hall(helper);
+		ServerPlayer p = player(helper, g);
+		GolemMenu menu = blockPage(helper, g, p, 3);
+		String[] names = new String[54];
+		for (int i = 0; i < 54; i++) names[i] = name(menu.slots.get(i).getItem());
+		ContainerInput[] others = {ContainerInput.SWAP, ContainerInput.THROW, ContainerInput.PICKUP_ALL, ContainerInput.CLONE, ContainerInput.QUICK_CRAFT};
+		for (ContainerInput in : others) {
+			for (int slot : new int[] {1, 9, 36, 40, 45, 53}) {
+				menu.clicked(slot, 0, in, p);
+				menu.clicked(slot, 1, in, p);
+			}
+		}
+		helper.assertTrue(menu.getCarried().isEmpty(), "nothing on the cursor");
+		for (int i = 0; i < p.getInventory().getContainerSize(); i++) helper.assertTrue(p.getInventory().getItem(i).isEmpty(), "inventory slot " + i + " stays empty");
+		for (int i = 0; i < 54; i++) helper.assertTrue(name(menu.slots.get(i).getItem()).equals(names[i]), "cell " + i + " changed to " + name(menu.slots.get(i).getItem()));
+		helper.assertTrue(painted(helper, g, 1) == 0, "nothing painted");
+		helper.succeed();
+	}
+
+	@GameTest
+	public void doubleClickIsDebounced(GameTestHelper helper) {
+		CopperGolem g = hall(helper);
+		ServerPlayer p = player(helper, g);
+		GolemMenu menu = open(helper, g, p);
+		click(menu, p, 0, 5, 0, PICKUP);
+		click(menu, p, 0, 5, 0, PICKUP);
+		helper.assertTrue(!GolemData.get(g).storage.even, "two clicks in one tick toggle once");
+		helper.succeed();
+	}
+
+	@GameTest
+	public void overviewPagesBeyond45Blocks(GameTestHelper helper) {
+		floor(helper);
+		var level = helper.getLevel();
+		BlockPos in = helper.absolutePos(new BlockPos(0, 1, 7));
+		level.setBlockAndUpdate(in, Blocks.CHEST.defaultBlockState());
+		for (int r = 0; r < 3; r++) for (int c = 0; c < 16; c++) level.setBlockAndUpdate(helper.absolutePos(new BlockPos(c * 2, 1, 1 + r * 2)), Blocks.CHEST.defaultBlockState());
+		CopperGolem g = helper.spawnWithNoFreeWill(EntityTypes.COPPER_GOLEM, new BlockPos(3, 1, 6));
+		GolemService.changeProfession(level, g, ChestSorterProfession.ID);
+		GolemData d = GolemData.get(g);
+		d.assignments.put(ChestSorterProfession.INPUT, in);
+		d.assignments.put("area_a", helper.absolutePos(new BlockPos(0, 0, 1)));
+		d.assignments.put("area_b", helper.absolutePos(new BlockPos(31, 0, 5)));
+		d.autoSort = true;
+		GolemData.save(g, d);
+		helper.assertTrue(StoragePlan.replan(level, g), "plan made");
+		helper.assertTrue(view(helper, g).blocks().size() == 48, "48 single-chest blocks, got " + view(helper, g).blocks().size());
+		ServerPlayer p = player(helper, g);
+		GolemMenu menu = open(helper, g, p);
+		helper.assertTrue(name(at(menu, 5, 8)).equals("Block 45") && name(at(menu, 0, 3)).equals("Next page"), "page 1 holds 45 blocks, got " + name(at(menu, 5, 8)));
+		click(menu, p, 0, 3, 0, PICKUP);
+		helper.assertTrue(name(at(menu, 1, 0)).equals("Block 46") && name(at(menu, 1, 2)).equals("Block 48") && !name(at(menu, 1, 3)).startsWith("Block"), "page 2 holds blocks 46..48");
+		click(menu, p, 1, 0, 0, PICKUP);
+		helper.assertTrue(name(at(menu, 0, 2)).contains("Block 46 of 48"), "opened block 46, got " + name(at(menu, 0, 2)));
+		helper.succeed();
+	}
+
+	@GameTest
+	public void columnsShiftClickPaintsTheColumn(GameTestHelper helper) {
+		floor(helper);
+		helper.setBlock(INPUT, Blocks.CHEST);
+		for (int x = 4; x <= 5; x++) for (int y = 1; y <= 2; y++) helper.setBlock(new BlockPos(x, y, 2), Blocks.CHEST);
+		CopperGolem g = helper.spawnWithNoFreeWill(EntityTypes.COPPER_GOLEM, new BlockPos(3, 1, 5));
+		GolemService.changeProfession(helper.getLevel(), g, ChestSorterProfession.ID);
+		GolemData d = GolemData.get(g);
+		d.assignments.put(ChestSorterProfession.INPUT, helper.absolutePos(INPUT));
+		d.assignments.put("area_a", helper.absolutePos(new BlockPos(2, 0, 1)));
+		d.assignments.put("area_b", helper.absolutePos(new BlockPos(7, 4, 3)));
+		d.autoSort = true;
+		GolemData.save(g, d);
+		helper.assertTrue(StoragePlan.setFillOrder(helper.getLevel(), g, StoragePlanData.FillOrder.COLUMNS), "columns plan");
+		ServerPlayer p = player(helper, g);
+		GolemMenu menu = open(helper, g, p);
+		click(menu, p, 1, 0, 0, PICKUP);
+		click(menu, p, 4, 3, 0, PICKUP);
+		click(menu, p, 1, 0, 0, SHIFT);
+		int n = 0, xs = 0;
+		for (ChestView c : view(helper, g).blocks().get(0).chests()) if (c.painted()) {
+			n++;
+			xs += c.pos().getX();
+		}
+		helper.assertTrue(n == 2 && xs == 2 * helper.absolutePos(new BlockPos(4, 1, 2)).getX(), "shift+left paints the two chests of one column, painted " + n);
+		helper.succeed();
+	}
+
+	@GameTest
+	public void pagesRefreshAfterExternalChange(GameTestHelper helper) {
+		CopperGolem g = hall(helper);
+		ServerPlayer p = player(helper, g);
+		GolemMenu menu = blockPage(helper, g, p, -1);
+		BlockPos pos = chest(helper, g, 1, 0).pos();
+		helper.assertTrue(StoragePlan.paint(helper.getLevel(), g, pos, 3), "painted from outside");
+		for (int i = 0; i < 20; i++) menu.broadcastChanges();
+		var lore = at(menu, 1, 0).get(DataComponents.LORE);
+		boolean found = false;
+		for (var line : lore.lines()) found |= line.getString().contains("painted by you");
+		helper.assertTrue(found, "the page shows the outside paint after 20 ticks of refresh");
+		helper.succeed();
+	}
 }
