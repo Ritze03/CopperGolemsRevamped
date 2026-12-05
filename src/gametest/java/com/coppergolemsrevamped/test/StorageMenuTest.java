@@ -1,0 +1,325 @@
+package com.coppergolemsrevamped.test;
+
+import com.coppergolemsrevamped.CopperGolemsRevamped;
+import com.coppergolemsrevamped.core.GolemData;
+import com.coppergolemsrevamped.core.GolemService;
+import com.coppergolemsrevamped.core.StoragePlanData;
+import com.coppergolemsrevamped.highlight.Highlights;
+import com.coppergolemsrevamped.menu.GolemMenu;
+import com.coppergolemsrevamped.menu.Tab;
+import com.coppergolemsrevamped.profession.chest_sorter.ChestSorterProfession;
+import com.coppergolemsrevamped.profession.chest_sorter.StorageCategories;
+import com.coppergolemsrevamped.profession.chest_sorter.StoragePlan;
+import com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.ChestView;
+import com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.View;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import net.fabricmc.fabric.api.gametest.v1.GameTest;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.animal.golem.CopperGolem;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Blocks;
+
+/** The Chest Sorter's Storage plan menu pages (superdoc/features/storage-menu.md). Hall: block 1 = 2 chests (z=3), block 2 = 4 chests (z=1). */
+public class StorageMenuTest {
+	private static final BlockPos INPUT = new BlockPos(1, 1, 5);
+	private static final int PICKUP = 0, SHIFT = 1;
+
+	private static void floor(GameTestHelper helper) {
+		for (int x = 0; x < 8; x++) for (int z = 0; z < 8; z++) helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
+		for (int x = 0; x <= 7; x++) for (int y = 1; y <= 5; y++) for (int z = 0; z <= 7; z++) helper.setBlock(new BlockPos(x, y, z), Blocks.AIR);
+	}
+
+	/** Auto-sort Chest Sorter with block 1 = chests (2,3)..(3,3) and block 2 = chests (2,1)..(5,1); the plan exists (replanned once). */
+	private static CopperGolem hall(GameTestHelper helper) {
+		floor(helper);
+		helper.setBlock(INPUT, Blocks.CHEST);
+		for (int x = 2; x <= 3; x++) helper.setBlock(new BlockPos(x, 1, 3), Blocks.CHEST);
+		for (int x = 2; x <= 5; x++) helper.setBlock(new BlockPos(x, 1, 1), Blocks.CHEST);
+		CopperGolem g = helper.spawnWithNoFreeWill(EntityTypes.COPPER_GOLEM, new BlockPos(3, 1, 5));
+		GolemService.changeProfession(helper.getLevel(), g, ChestSorterProfession.ID);
+		GolemData d = GolemData.get(g);
+		d.assignments.put(ChestSorterProfession.INPUT, helper.absolutePos(INPUT));
+		d.assignments.put("area_a", helper.absolutePos(new BlockPos(2, 0, 1)));
+		d.assignments.put("area_b", helper.absolutePos(new BlockPos(7, 0, 3)));
+		d.autoSort = true;
+		GolemData.save(g, d);
+		helper.assertTrue(StoragePlan.replan(helper.getLevel(), g), "the plan is made");
+		return g;
+	}
+
+	@SuppressWarnings("removal")
+	private static ServerPlayer player(GameTestHelper helper, CopperGolem golem) {
+		ServerPlayer p = helper.makeMockServerPlayerInLevel();
+		p.setPos(golem.position());
+		return p;
+	}
+
+	private static void click(GolemMenu menu, ServerPlayer p, int row, int col, int button, int mode) {
+		menu.clicked(row * 9 + col, button, mode == SHIFT ? ContainerInput.QUICK_MOVE : ContainerInput.PICKUP, p);
+	}
+
+	private static ItemStack at(GolemMenu menu, int row, int col) {
+		return menu.slots.get(row * 9 + col).getItem();
+	}
+
+	private static String name(ItemStack s) {
+		return s.getHoverName().getString();
+	}
+
+	private static boolean glows(ItemStack s) {
+		return Boolean.TRUE.equals(s.get(DataComponents.ENCHANTMENT_GLINT_OVERRIDE));
+	}
+
+	/** Opens the menu on Settings and clicks the Storage plan button. */
+	private static GolemMenu open(GameTestHelper helper, CopperGolem g, ServerPlayer p) {
+		GolemMenu menu = new GolemMenu(1, p.getInventory(), g, Tab.SETTINGS);
+		click(menu, p, 3, 4, 0, PICKUP);
+		helper.assertTrue(menu.inStorage(), "Storage plan opens");
+		return menu;
+	}
+
+	private static View view(GameTestHelper helper, CopperGolem g) {
+		return StoragePlan.get(helper.getLevel(), g);
+	}
+
+	private static ChestView chest(GameTestHelper helper, CopperGolem g, int block, int i) {
+		return view(helper, g).blocks().get(block).chests().get(i);
+	}
+
+	private static int painted(GameTestHelper helper, CopperGolem g, int block) {
+		int n = 0;
+		for (ChestView c : view(helper, g).blocks().get(block).chests()) if (c.painted()) n++;
+		return n;
+	}
+
+	/** Opens block 2 (the 4-chest row) and selects brush {@code cat}: the legend cell of category i is (4 + i / 9, i % 9). */
+	private static GolemMenu blockPage(GameTestHelper helper, CopperGolem g, ServerPlayer p, int cat) {
+		GolemMenu menu = open(helper, g, p);
+		click(menu, p, 1, 1, 0, PICKUP);
+		helper.assertTrue(name(at(menu, 1, 0)).contains("›"), "block page shows chest cells, got " + name(at(menu, 1, 0)));
+		if (cat >= 0) click(menu, p, 4 + cat / 9, cat % 9, 0, PICKUP);
+		return menu;
+	}
+
+	@GameTest
+	public void overviewShowsOneCellPerBlock(GameTestHelper helper) {
+		CopperGolem g = hall(helper);
+		ServerPlayer p = player(helper, g);
+		GolemMenu menu = open(helper, g, p);
+		helper.assertTrue(name(at(menu, 1, 0)).equals("Block 1") && at(menu, 1, 0).getCount() == 2, "block 1 has 2 chests: " + name(at(menu, 1, 0)) + " x" + at(menu, 1, 0).getCount());
+		helper.assertTrue(name(at(menu, 1, 1)).equals("Block 2") && at(menu, 1, 1).getCount() == 4, "block 2 has 4 chests");
+		helper.assertTrue(!name(at(menu, 1, 2)).startsWith("Block"), "no third block cell");
+		helper.assertTrue(at(menu, 1, 0).getItem().toString().contains("wool"), "a block is wool: " + at(menu, 1, 0).getItem());
+		helper.succeed();
+	}
+
+	@GameTest
+	public void menuNeedsNoResourcePack(GameTestHelper helper) {
+		CopperGolem g = hall(helper);
+		ServerPlayer p = player(helper, g);
+		GolemMenu menu = open(helper, g, p);
+		for (int pass = 0; pass < 2; pass++) {
+			for (int i = 0; i < 54; i++) {
+				helper.assertTrue(menu.slots.get(i).getItem().get(DataComponents.CUSTOM_MODEL_DATA) == null,
+					"cell " + i + " (" + name(menu.slots.get(i).getItem()) + ") needs the resource pack");
+			}
+			click(menu, p, 1, 1, 0, PICKUP);
+		}
+		helper.succeed();
+	}
+
+	@GameTest
+	public void leftClickPaintsOneChest(GameTestHelper helper) {
+		CopperGolem g = hall(helper);
+		ServerPlayer p = player(helper, g);
+		GolemMenu menu = blockPage(helper, g, p, 3);
+		click(menu, p, 1, 1, 0, PICKUP);
+		ChestView c = chest(helper, g, 1, 1);
+		helper.assertTrue(c.painted() && c.cat() == 3, "chest 2 painted with category 3: " + c);
+		helper.assertTrue(painted(helper, g, 1) == 1 && painted(helper, g, 0) == 0, "only that chest is painted");
+		helper.succeed();
+	}
+
+	@GameTest
+	public void shiftLeftPaintsTheRow(GameTestHelper helper) {
+		CopperGolem g = hall(helper);
+		ServerPlayer p = player(helper, g);
+		GolemMenu menu = blockPage(helper, g, p, 3);
+		click(menu, p, 1, 2, 0, SHIFT);
+		helper.assertTrue(painted(helper, g, 1) == 4, "all four chests of the row painted, got " + painted(helper, g, 1));
+		helper.assertTrue(painted(helper, g, 0) == 0, "the other block is untouched");
+		helper.succeed();
+	}
+
+	@GameTest
+	public void rightClickHandsBack(GameTestHelper helper) {
+		CopperGolem g = hall(helper);
+		ServerPlayer p = player(helper, g);
+		GolemMenu menu = blockPage(helper, g, p, 3);
+		click(menu, p, 1, 0, 0, SHIFT);
+		click(menu, p, 1, 1, 1, PICKUP);
+		helper.assertTrue(painted(helper, g, 1) == 3 && !chest(helper, g, 1, 1).painted(), "one chest handed back, three stay painted");
+		click(menu, p, 1, 2, 1, SHIFT);
+		helper.assertTrue(painted(helper, g, 1) == 0, "shift+right hands the whole row back, " + painted(helper, g, 1) + " painted");
+		helper.succeed();
+	}
+
+	@GameTest
+	public void legendSelectsBrushAndEraserUnpaints(GameTestHelper helper) {
+		CopperGolem g = hall(helper);
+		ServerPlayer p = player(helper, g);
+		GolemMenu menu = blockPage(helper, g, p, 2);
+		helper.assertTrue(glows(at(menu, 4, 2)), "selected brush glows");
+		helper.assertTrue(!glows(at(menu, 4, 3)) && !glows(at(menu, 5, 8)), "others do not glow");
+		click(menu, p, 1, 0, 0, PICKUP);
+		helper.assertTrue(chest(helper, g, 1, 0).painted() && chest(helper, g, 1, 0).cat() == 2, "painted with brush 2");
+		click(menu, p, 5, 8, 0, PICKUP);
+		helper.assertTrue(glows(at(menu, 5, 8)), "the eraser glows once selected");
+		click(menu, p, 1, 0, 0, PICKUP);
+		helper.assertTrue(!chest(helper, g, 1, 0).painted(), "left click with the eraser hands the chest back");
+		helper.succeed();
+	}
+
+	@GameTest
+	public void overviewShiftLeftPaintsBlockAndRightFlashes(GameTestHelper helper) {
+		CopperGolem g = hall(helper);
+		ServerPlayer p = player(helper, g);
+		GolemMenu menu = open(helper, g, p);
+		click(menu, p, 1, 0, 0, SHIFT); // eraser brush: nothing painted
+		helper.assertTrue(painted(helper, g, 0) == 0, "eraser brush paints nothing");
+		GolemMenu paintMenu = blockPage(helper, g, p, 5);
+		click(paintMenu, p, 0, 0, 0, PICKUP); // Overview
+		click(paintMenu, p, 1, 0, 0, SHIFT);
+		helper.assertTrue(painted(helper, g, 0) == 2 && painted(helper, g, 1) == 0, "shift+left on a block paints that whole block");
+		int before = Highlights.wanted(p).size();
+		click(paintMenu, p, 1, 1, 1, PICKUP);
+		helper.assertTrue(Highlights.wanted(p).size() >= before + 4, "right click flashes the block's 4 chests, wanted " + Highlights.wanted(p).size());
+		helper.succeed();
+	}
+
+	@GameTest
+	public void evenToggleCallsSetEven(GameTestHelper helper) {
+		CopperGolem g = hall(helper);
+		ServerPlayer p = player(helper, g);
+		GolemMenu menu = open(helper, g, p);
+		helper.assertTrue(GolemData.get(g).storage.even, "even by default");
+		click(menu, p, 0, 5, 0, PICKUP);
+		helper.assertTrue(!GolemData.get(g).storage.even, "toggle turned even sorting off");
+		helper.assertTrue(name(at(menu, 0, 5)).contains("off"), "the button shows off");
+		helper.succeed();
+	}
+
+	@GameTest
+	public void replanComparesThenKeepsOrApplies(GameTestHelper helper) {
+		CopperGolem g = hall(helper);
+		ServerPlayer p = player(helper, g);
+		GolemData d = GolemData.get(g);
+		int over = StoragePlanData.code(StorageCategories.OVERFLOW, 0);
+		d.storage.plan.replaceAll((k, v) -> over);
+		GolemData.save(g, d);
+		Map<Long, Integer> before = new LinkedHashMap<>(GolemData.get(g).storage.plan);
+		GolemMenu menu = open(helper, g, p);
+		click(menu, p, 0, 6, 0, PICKUP);
+		// category 12 (Overflow) sits at the 4th cell of the second legend row: row 2 + 12 / 9 = 3, col 3
+		helper.assertTrue(name(at(menu, 3, 3)).startsWith("Overflow: 6 → "), "the comparison lists Overflow 6 -> n, got " + name(at(menu, 3, 3)));
+		helper.assertTrue(name(at(menu, 5, 2)).contains("Apply") && name(at(menu, 5, 6)).contains("Keep"), "Apply and Keep buttons");
+		helper.assertTrue(GolemData.get(g).storage.plan.equals(before), "showing the comparison changes nothing");
+		click(menu, p, 5, 6, 0, PICKUP);
+		helper.assertTrue(GolemData.get(g).storage.plan.equals(before), "Keep leaves the plan");
+		click(menu, p, 0, 6, 0, PICKUP);
+		click(menu, p, 5, 2, 0, PICKUP);
+		helper.assertTrue(!GolemData.get(g).storage.plan.equals(before), "Apply re-plans");
+		helper.assertTrue(StoragePlan.get(helper.getLevel(), g).blocks().size() == 2, "plan is usable");
+		helper.succeed();
+	}
+
+	@GameTest
+	public void layoutSlotsSaveLoadClear(GameTestHelper helper) {
+		CopperGolem g = hall(helper);
+		ServerPlayer p = player(helper, g);
+		GolemMenu menu = blockPage(helper, g, p, 4);
+		click(menu, p, 0, 7, 0, PICKUP);
+		click(menu, p, 3, 2, 0, PICKUP); // save slot 1 (unpainted layout)
+		helper.assertTrue(GolemData.get(g).storage.slotUsed(0), "slot 1 saved");
+		helper.assertTrue(name(at(menu, 2, 2)).startsWith("Slot 1: 6 chests"), "slot shows its chest count, got " + name(at(menu, 2, 2)));
+		click(menu, p, 0, 0, 0, PICKUP);
+		click(menu, p, 1, 1, 0, PICKUP);
+		click(menu, p, 1, 0, 0, SHIFT);
+		helper.assertTrue(painted(helper, g, 1) == 4, "painted");
+		click(menu, p, 0, 7, 0, PICKUP);
+		click(menu, p, 4, 2, 0, PICKUP); // load slot 1
+		helper.assertTrue(painted(helper, g, 1) == 0, "load restored the unpainted layout, painted " + painted(helper, g, 1));
+		click(menu, p, 5, 2, 0, PICKUP); // clear
+		helper.assertTrue(!GolemData.get(g).storage.slotUsed(0), "slot cleared");
+		helper.succeed();
+	}
+
+	@GameTest
+	public void bannerAndHints(GameTestHelper helper) {
+		CopperGolem g = hall(helper);
+		ServerPlayer p = player(helper, g);
+		helper.setBlock(new BlockPos(6, 1, 3), Blocks.CHEST);
+		GolemMenu menu = open(helper, g, p);
+		helper.assertTrue(name(at(menu, 0, 2)).contains("1 new chest is Overflow. Re-plan to use them."), "banner, got " + name(at(menu, 0, 2)));
+		helper.assertTrue(glows(at(menu, 0, 6)), "Re-plan is highlighted");
+		GolemData d = GolemData.get(g);
+		d.autoSort = false;
+		GolemData.save(g, d);
+		click(menu, p, 0, 0, 0, PICKUP); // Back (Overview -> Settings)
+		helper.assertTrue(!menu.inStorage() && menu.tab() == Tab.SETTINGS, "Back leaves the storage pages");
+		click(menu, p, 3, 4, 0, PICKUP);
+		helper.assertTrue(name(at(menu, 3, 4)).equals("Auto sort is off"), "hint without Auto sort");
+		click(menu, p, 3, 4, 0, PICKUP);
+		helper.assertTrue(GolemData.get(g).autoSort && menu.inStorage(), "the hint turns Auto sort on");
+		helper.succeed();
+	}
+
+	@GameTest
+	public void tallBlockPagesThroughParts(GameTestHelper helper) {
+		floor(helper);
+		helper.setBlock(INPUT, Blocks.CHEST);
+		for (int y = 1; y <= 4; y++) helper.setBlock(new BlockPos(4, y, 2), Blocks.CHEST);
+		CopperGolem g = helper.spawnWithNoFreeWill(EntityTypes.COPPER_GOLEM, new BlockPos(3, 1, 5));
+		GolemService.changeProfession(helper.getLevel(), g, ChestSorterProfession.ID);
+		GolemData d = GolemData.get(g);
+		d.assignments.put(ChestSorterProfession.INPUT, helper.absolutePos(INPUT));
+		d.assignments.put("area_a", helper.absolutePos(new BlockPos(2, 0, 1)));
+		d.assignments.put("area_b", helper.absolutePos(new BlockPos(7, 4, 3)));
+		d.autoSort = true;
+		GolemData.save(g, d);
+		ServerPlayer p = player(helper, g);
+		GolemMenu menu = open(helper, g, p);
+		click(menu, p, 1, 0, 0, PICKUP);
+		helper.assertTrue(name(at(menu, 0, 4)).equals("Next part"), "4 layers need 2 parts, button: " + name(at(menu, 0, 4)));
+		int first = 0;
+		for (int r = 1; r <= 3; r++) if (name(at(menu, r, 0)).contains("›")) first++;
+		helper.assertTrue(first == 3, "first part has 3 rows of chests, got " + first);
+		click(menu, p, 0, 4, 0, PICKUP);
+		int second = 0;
+		for (int r = 1; r <= 3; r++) if (name(at(menu, r, 0)).contains("›")) second++;
+		helper.assertTrue(second == 1, "second part has the remaining chest, got " + second);
+		helper.succeed();
+	}
+
+	@GameTest
+	public void storageButtonIsChestSorterOnly(GameTestHelper helper) {
+		floor(helper);
+		CopperGolem g = helper.spawnWithNoFreeWill(EntityTypes.COPPER_GOLEM, new BlockPos(3, 1, 3));
+		GolemService.changeProfession(helper.getLevel(), g, CopperGolemsRevamped.id("cleaner"));
+		ServerPlayer p = player(helper, g);
+		GolemMenu menu = new GolemMenu(1, p.getInventory(), g, Tab.SETTINGS);
+		helper.assertTrue(!name(at(menu, 3, 4)).equals("Storage plan"), "no Storage plan button for the Cleaner");
+		click(menu, p, 3, 4, 0, PICKUP);
+		helper.assertTrue(!menu.inStorage(), "not in storage");
+		helper.succeed();
+	}
+}

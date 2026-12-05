@@ -64,6 +64,8 @@ public class GolemMenu extends AbstractContainerMenu {
 	private boolean confirming;
 	private @Nullable Identifier pending;
 	private int age;
+	/** The Storage plan pages (Chest Sorter): while set they replace the tab bar and tab content, see {@link StorageMenu}. */
+	private @Nullable StorageMenu storage;
 
 	public GolemMenu(int id, Inventory inv, CopperGolem golem) {
 		this(id, inv, golem, Tab.STATUS);
@@ -124,6 +126,28 @@ public class GolemMenu extends AbstractContainerMenu {
 		return profession == null ? null : profession.id();
 	}
 
+	public boolean inStorage() {
+		return storage != null;
+	}
+
+	@Nullable StorageMenu storage() {
+		return storage;
+	}
+
+	/** Chest Sorter Settings "Storage plan": switches the menu to the storage pages (in place, like a tab switch). */
+	void openStorage(ServerPlayer player) {
+		storage = new StorageMenu(this);
+		storage.opened(player);
+		rebuild();
+	}
+
+	/** Leaves the storage pages for the Settings tab. */
+	void closeStorage() {
+		storage = null;
+		tab = Tab.SETTINGS;
+		rebuild();
+	}
+
 	/** Rebuilds the current view's cells; the next {@code broadcastChanges} syncs whatever changed. */
 	void rebuild() {
 		cells = GolemViews.build(this);
@@ -132,6 +156,7 @@ public class GolemMenu extends AbstractContainerMenu {
 	/** In-place tab switch: same menu instance, so a vanilla client keeps the mouse where it is. Public for tests. */
 	public void showTab(Tab t) {
 		tab = t;
+		storage = null;
 		confirming = false;
 		pending = null;
 		rebuild();
@@ -351,7 +376,7 @@ public class GolemMenu extends AbstractContainerMenu {
 			if (c instanceof Cell.Icon icon) {
 				if (icon.control() != null && (input == ContainerInput.PICKUP || input == ContainerInput.QUICK_MOVE)
 					&& player instanceof ServerPlayer sp && stillValid(sp)) {
-					icon.control().click(sp, button);
+					icon.control().click(sp, button, input);
 				}
 				return;
 			}
@@ -439,7 +464,7 @@ public class GolemMenu extends AbstractContainerMenu {
 
 	@Override
 	public void broadcastChanges() {
-		if (tab == Tab.STATUS && !confirming && ++age % STATUS_REFRESH == 0) rebuild();
+		if (tab == Tab.STATUS && !confirming && storage == null && ++age % STATUS_REFRESH == 0) rebuild();
 		super.broadcastChanges();
 	}
 

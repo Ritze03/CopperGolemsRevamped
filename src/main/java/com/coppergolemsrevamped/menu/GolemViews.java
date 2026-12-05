@@ -43,6 +43,10 @@ final class GolemViews {
 	static Cell[] build(GolemMenu m) {
 		Cell[] cells = new Cell[GolemMenu.TOP];
 		Arrays.fill(cells, icon(GolemIcon.filler()));
+		if (m.storage() != null) {
+			m.storage().build(cells);
+			return cells;
+		}
 		if (m.confirming()) {
 			confirm(m, cells);
 			return cells;
@@ -379,6 +383,9 @@ final class GolemViews {
 			set(cells, 4, 6, icon(GolemIcon.plain(Items.CHEST, Component.literal("Auto sort: " + (auto ? "on" : "off")),
 				lore("An item no chest holds goes into an empty chest", "next to similar items, else far from the others"), auto),
 				(p, b) -> m.toggleAutoSort()));
+			set(cells, 3, 4, icon(GolemIcon.plain(Items.FILLED_MAP, Component.literal("Storage plan"),
+				lore("See and change which chests hold which category", "Needs Auto sort"), false),
+				(p, b) -> m.openStorage(p)));
 			boolean stack = data.stackVertically;
 			set(cells, 4, 3, icon(GolemIcon.plain(Items.LADDER, Component.literal("Stack vertically: " + (stack ? "on" : "off")),
 				lore("Chests directly above or below each other count as one", "A full chest's neighbour above/below takes the overflow"), stack),

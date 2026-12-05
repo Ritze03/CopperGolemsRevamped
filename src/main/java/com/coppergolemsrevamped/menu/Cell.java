@@ -11,6 +11,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.animal.golem.CopperGolem;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.ItemStack;
 
 /**
@@ -23,6 +24,23 @@ sealed interface Cell {
 	@FunctionalInterface
 	interface Control {
 		void click(ServerPlayer player, int button);
+
+		/** The click with its input type ({@code QUICK_MOVE} = shift); plain controls ignore the type. */
+		default void click(ServerPlayer player, int button, ContainerInput input) {
+			click(player, button);
+		}
+	}
+
+	/** A control that cares about shift: {@code input} is {@code PICKUP} or {@code QUICK_MOVE}. */
+	@FunctionalInterface
+	interface InputControl extends Control {
+		@Override
+		void click(ServerPlayer player, int button, ContainerInput input);
+
+		@Override
+		default void click(ServerPlayer player, int button) {
+			click(player, button, ContainerInput.PICKUP);
+		}
 	}
 
 	/** A control, label or filler: nothing can be placed in or taken out of it. */
