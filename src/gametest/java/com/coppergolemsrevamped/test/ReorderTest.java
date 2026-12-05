@@ -373,6 +373,26 @@ public class ReorderTest {
 		helper.succeed();
 	}
 
+	/** An edit (paint, setting) between preview and apply makes the preview stale: apply refuses. */
+	@GameTest(maxTicks = 100)
+	public void applyRefusesAfterAnEditSincePreview(GameTestHelper helper) {
+		floor(helper);
+		chest(helper, INPUT);
+		chest(helper, A);
+		chest(helper, B);
+		CopperGolem golem = planned(helper, Map.of(A, OVER, B, OVER));
+		StoragePlan.get(helper.getLevel(), golem);
+		StoragePlan.Preview p = StoragePlan.preview(helper.getLevel(), golem);
+		helper.assertTrue(p != null, "no preview");
+		helper.assertTrue(StoragePlan.paint(helper.getLevel(), golem, helper.absolutePos(A), 3), "paint");
+		helper.assertTrue(!StoragePlan.apply(helper.getLevel(), golem, p), "apply overwrote the paint");
+		StoragePlan.Preview q = StoragePlan.preview(helper.getLevel(), golem);
+		StoragePlan.setEven(helper.getLevel(), golem, false);
+		helper.assertTrue(!StoragePlan.apply(helper.getLevel(), golem, q), "apply installed a plan from old settings");
+		helper.assertTrue(StoragePlan.apply(helper.getLevel(), golem, StoragePlan.preview(helper.getLevel(), golem)), "a fresh preview applies");
+		helper.succeed();
+	}
+
 	/** StoragePlanData.copy() is deep and keeps the runtime missing map. */
 	@GameTest
 	public void planDataCopyIsDeep(GameTestHelper helper) {

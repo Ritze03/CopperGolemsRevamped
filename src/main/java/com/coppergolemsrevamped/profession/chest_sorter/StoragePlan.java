@@ -135,7 +135,7 @@ public final class StoragePlan {
 	 * new plan in it ({@code data.plan}: chest position to code, in fill order; {@code data.anchor}),
 	 * {@code categoryChests[cat]} the chests each category gets, {@code chests} the chests it was made for.
 	 */
-	public record Preview(StoragePlanData data, int[] categoryChests, Set<Long> chests) {}
+	public record Preview(StoragePlanData data, int[] categoryChests, Set<Long> chests, int revision) {}
 
 	/**
 	 * The plan {@link #replan} would make now, as a {@link Preview}; nothing of the golem's is changed (the plan is made on a
@@ -156,13 +156,13 @@ public final class StoragePlan {
 		for (int code : cand.plan.values()) perCat[StoragePlanData.catOf(code)]++;
 		Set<Long> chests = new HashSet<>();
 		for (Dest d : dests) chests.add(d.pos().asLong());
-		return new Preview(cand, perCat, chests);
+		return new Preview(cand, perCat, chests, data.storage.revision);
 	}
 
 	/**
 	 * Installs a {@link #preview} (its plan, painted chests, fresh set, missing map and anchor; the settings stay the golem's)
 	 * if the input/area anchor and the set of chests are unchanged since it was made. False otherwise (the area is not loaded,
-	 * a chest came or went, the input or area was re-assigned): the caller previews again.
+	 * a chest came or went, the input or area was re-assigned, or paint/unpaint/replan/a setting changed the plan data since): the caller previews again.
 	 */
 	public static boolean apply(ServerLevel level, CopperGolem golem, Preview pv) {
 		GolemData data = GolemData.get(golem);
@@ -172,7 +172,7 @@ public final class StoragePlan {
 		List<Dest> dests = ChestSorterLogic.destinations(level, box, in, data);
 		Set<Long> now = new HashSet<>();
 		for (Dest d : dests) now.add(d.pos().asLong());
-		if (!now.equals(pv.chests()) || !Arrays.equals(anchorOf(data, in), pv.data().anchor)) return false;
+		if (data.storage.revision != pv.revision() || !now.equals(pv.chests()) || !Arrays.equals(anchorOf(data, in), pv.data().anchor)) return false;
 		StoragePlanData sd = data.storage;
 		StoragePlanData c = pv.data().copy();
 		sd.plan = c.plan;
@@ -181,9 +181,8 @@ public final class StoragePlan {
 		sd.missing.clear();
 		sd.missing.putAll(c.missing);
 		sd.anchor = c.anchor;
-		sd.revision++;
 		GolemData.save(golem, data);
-		invalidate(golem);
+		touch(golem);
 		return true;
 	}
 
@@ -197,6 +196,12 @@ public final class StoragePlan {
 		int n = 0;
 		for (BlockPos p : positions) if (canonical(level, dests, p) != null) n++;
 		return n;
+	}
+
+	/** A change through this class: bumps the revision (so a {@link Preview} made before it is stale) and drops the caches. */
+	private static void touch(CopperGolem golem) {
+		GolemData.get(golem).storage.revision++;
+		invalidate(golem);
 	}
 
 	/** Clears the cached {@link #get} view and {@link #misplacedStacks} count, so the next call reads the world again. */
@@ -273,7 +278,7 @@ public final class StoragePlan {
 		if (dests.isEmpty()) return false;
 		planAll(level, data, in, dests);
 		GolemData.save(golem, data);
-		invalidate(golem);
+		touch(golem);
 		return true;
 	}
 
@@ -314,7 +319,7 @@ public final class StoragePlan {
 		}
 		if (sd.hasPlan()) reassign(level, data, in, dests, need, p -> ChestSorterLogic.otherHalf(level, p));
 		GolemData.save(golem, data);
-		invalidate(golem);
+		touch(golem);
 		return EditResult.OK;
 	}
 
@@ -339,7 +344,7 @@ public final class StoragePlan {
 		}
 		for (BlockPos key : keys) data.storage.painted.remove(key.asLong());
 		GolemData.save(golem, data);
-		invalidate(golem);
+		touch(golem);
 		return EditResult.OK;
 	}
 
@@ -347,6 +352,7 @@ public final class StoragePlan {
 	public static boolean setFillOrder(ServerLevel level, CopperGolem golem, FillOrder order) {
 		GolemData data = GolemData.get(golem);
 		data.storage.fillOrder = order;
+		data.storage.revision++;
 		GolemData.save(golem, data);
 		return replan(level, golem);
 	}
@@ -355,6 +361,7 @@ public final class StoragePlan {
 	public static boolean setSpare(ServerLevel level, CopperGolem golem, float spare) {
 		GolemData data = GolemData.get(golem);
 		data.storage.spare = spare;
+		data.storage.revision++;
 		GolemData.save(golem, data);
 		return replan(level, golem);
 	}
@@ -363,6 +370,7 @@ public final class StoragePlan {
 	public static boolean setEven(ServerLevel level, CopperGolem golem, boolean even) {
 		GolemData data = GolemData.get(golem);
 		data.storage.even = even;
+		data.storage.revision++;
 		GolemData.save(golem, data);
 		return replan(level, golem);
 	}
@@ -371,6 +379,7 @@ public final class StoragePlan {
 	public static boolean setMultiplier(ServerLevel level, CopperGolem golem, int cat, float multiplier) {
 		GolemData data = GolemData.get(golem);
 		data.storage.setMultiplier(cat, multiplier);
+		data.storage.revision++;
 		GolemData.save(golem, data);
 		return replan(level, golem);
 	}

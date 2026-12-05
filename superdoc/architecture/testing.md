@@ -38,7 +38,7 @@ Per class, with the `@GameTest` method count. Detail of what each test checks is
   `handDisplayRules`. The mock player (`makeMockServerPlayerInLevel`) can open and close menus, so reopen paths run too.
   See [gui.md](../features/gui.md).
 - `StoragePlanTest` (36): the storage plan, mostly pure (categories, blocks, plan, growth/shrink, placement, codec), see [storage-plan.md](../features/storage-plan.md).
-- `ReorderTest` (16): wrong category moves, input priority, wrong sub, no target stays (no ping-pong), Overflow drains back, no loss when the target fills mid-trip, counter, changed layout, no carry loop when the target fills, full source falls back to the input, untakeable stack, other Auto-sort areas left alone, preview/apply/invalidate/copy, batch paint/countPresent/geometry. Not tested: the unreachable-source skip (900-tick walk). See [storage-plan.md](../features/storage-plan.md), Reorder.
+- `ReorderTest` (17): wrong category moves, input priority, wrong sub, no target stays (no ping-pong), Overflow drains back, no loss when the target fills mid-trip, counter, changed layout, no carry loop when the target fills, full source falls back to the input, untakeable stack, other Auto-sort areas left alone, preview/apply/invalidate/copy, batch paint/countPresent/geometry. Not tested: the unreachable-source skip (900-tick walk). See [storage-plan.md](../features/storage-plan.md), Reorder.
 - `ChestSorterTest` (33): `carryHas27Slots`, `oldNineSlotSavePadsTo27`, `tallReachPredicate`, `deliversIntoChestFiveBlocksUp` (tower of 6 chests, golem on the floor), `movesAtDoubleTheTransporterLimit`, `areaLimit64`, `scanFindsChestsAcrossChunkBorders`, `readingOrderIsLongAxisThenOtherAxisThenTopDown`, Auto sort off (`autoSortOffNewTypeStays`), `unassignedSorterIdles`, `sortsOnlyIntoHoldingChests`,
   `unplaceableItemsStayInTheInput`, `takesOnlyWhatFits`, `overflowStaysInTheInput`, `rememberedItemsKeepAnEmptiedChestATarget`, `clearedMemoryForgetsTheEmptiedChest`, `rememberOffRecordsAndUsesNothing`, `chestsOutsideTheAreaAreIgnored`,
   `keepsLayout`, `keepLayoutNeverFillsEmptyChest`, `unstackableGoesToChestHoldingIt`, `movesAtTheTransferLimit` (32 per window),
@@ -92,8 +92,8 @@ Per class, with the `@GameTest` method count. Detail of what each test checks is
 - `ReachTest` (7): `sorterDoesNotReachThroughACeiling`, `reachesAChestFiveUpInAnOpenTower`, `reachesTheTopOfABarrelStack`, `reachesAChestBelowFromALedge`, `diagonalSpotAtSameHeightArrivesPromptly`, `approachWithoutReachNeverUsesTallSpot` (vReach 0), `perWindowLimitsStay` (sorter 32, others 16). See [interaction.md](interaction.md).
 - `HealthTest` (5): `suffocationDoesNothing`, `nonPlayerDamageIsIgnored`, `playerDamageHurts`, `voidAndKillStillKill`, `regeneratesOneHpPerThirtySeconds` ([health.md](../features/health.md)).
 
-Total: 409 `@GameTest` methods (`grep -c '@GameTest' src/gametest/java/com/coppergolemsrevamped/test/*.java` per file,
-`GolemGuiClientTest` and `ToolSwingClientTest` have none), so the log says `All 410 required tests passed` (see Gotchas). Update the numbers here when
+Total: 410 `@GameTest` methods (`grep -c '@GameTest' src/gametest/java/com/coppergolemsrevamped/test/*.java` per file,
+`GolemGuiClientTest` and `ToolSwingClientTest` have none), so the log says `All 411 required tests passed` (see Gotchas). Update the numbers here when
 you add or remove a test.
 
 **Register every new test class** in the `fabric-gametest` list of `src/gametest/resources/fabric.mod.json`. An
