@@ -154,6 +154,12 @@ public final class AssignMode {
 			msg(player, label + " set to " + fmt(pos));
 		}
 		GolemData.save(p.golem, data);
+		// an input chest another Auto-sort sorter already uses: join its hall team (copies its area and settings, see sorter-teams.md)
+		if (spec.kind() == Kind.CHEST && com.coppergolemsrevamped.profession.chest_sorter.ChestSorterProfession.ID.equals(p.profession)
+			&& com.coppergolemsrevamped.profession.chest_sorter.ChestSorterProfession.INPUT.equals(spec.key()) && p.golem.level() instanceof ServerLevel sl) {
+			String joined = com.coppergolemsrevamped.profession.chest_sorter.SorterTeam.autoJoin(sl, p.golem, data, pos.immutable());
+			if (joined != null) msg(player, joined);
+		}
 		// visual confirmation: walk next to the block (areas get none, user request). Not for a far block: there is no assignment
 		// range, and a golem sent across the world just to confirm a click would leave its work for nothing.
 		if (spec.kind() != Kind.AREA && p.golem.level() instanceof ServerLevel level

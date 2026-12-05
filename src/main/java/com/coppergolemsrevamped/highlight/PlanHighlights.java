@@ -64,7 +64,7 @@ public final class PlanHighlights implements PlanHighlightSource {
 		Set<Highlight> labelSeen = new HashSet<>();
 		Set<Long> labelSpots = new HashSet<>();
 		// halls come from the registry (the golem can be anywhere); ServerLevel.getEntity only sees loaded chunks, it never loads one
-		for (AutoSorters.Entry e : AutoSorters.near(level, new AABB(me, me).inflate(s.range() + HYSTERESIS), null)) {
+		for (AutoSorters.Entry e : AutoSorters.halls(level, new AABB(me, me).inflate(s.range() + HYSTERESIS), null)) {
 			AABB box = e.box();
 			// within range of the hall: the whole hall shows; once shown it stays until range + HYSTERESIS
 			double d = distanceTo(box, me);

@@ -261,6 +261,10 @@ final class StorageMenu {
 			info.add(GolemIcon.line("Block " + (block + 1) + ": " + bv.w() + " wide, " + bv.h() + " high, " + bv.d() + " deep"));
 			if (parts(bv) > 1) info.add(GolemIcon.line("Part " + (part + 1) + " of " + parts(bv)));
 		}
+		if (m.golem().level() instanceof net.minecraft.server.level.ServerLevel sl) {
+			String team = com.coppergolemsrevamped.profession.chest_sorter.SorterTeam.info(sl, m.golem());
+			if (team != null) info.add(GolemIcon.line(team, ChatFormatting.GREEN));
+		}
 		info.add(GolemIcon.line("Brush: " + brushName(), ChatFormatting.AQUA));
 		String title = switch (page) {
 			case OVERVIEW -> "Storage plan";

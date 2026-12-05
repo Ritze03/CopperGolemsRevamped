@@ -12,6 +12,9 @@ whole 54 cells in place (like the confirm screen): row 0 is this menu's own bar,
 switch (`GolemMenu:showTab`) or **Back** returns. Why not a tab: the pages need row 0 for their own bar
 (overview, paging, toggles), which the tab bar would occupy.
 
+In a [sorter team](sorter-teams.md) the pages edit the leader's plan whichever member's menu is open (the members share one
+plan object) and the info cell of the bar adds "Team: N golems (leader: ...)".
+
 Without **Auto sort** the page shows "Auto sort is off" (click turns it on); without an input chest or area with chests it
 shows "No chests to plan".
 

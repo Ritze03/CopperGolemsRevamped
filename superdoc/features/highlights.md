@@ -76,7 +76,7 @@ shows a confirmation screen for a command from a click event only when it fails 
 ## Show modes: Categories and Sorting status (`highlight/PlanHighlights`)
 
 The `PlanHighlightSource` registered in `Highlights:init`. For a player with Show not Off it takes every Auto-sort Chest
-Sorter hall from the registry `profession/chest_sorter/AutoSorters` (golem UUID to dimension, area box, input; refreshed by
+Sorter hall (a [sorter team](sorter-teams.md) once, `AutoSorters:halls`) from the registry `profession/chest_sorter/AutoSorters` (golem UUID to dimension, area box, input; refreshed by
 `GolemTicker:tick` for every Chest Sorter before its early returns (frozen, following, walking, error cooldown), so a paused golem keeps
 its hall; dropped after `AutoSorters.EXPIRY` ticks without a refresh) whose area box is within the player's
 range (`PlanHighlights:distanceTo`, 0 inside), looks the golem up by UUID (`ServerLevel#getEntity`: loaded chunks only, so it

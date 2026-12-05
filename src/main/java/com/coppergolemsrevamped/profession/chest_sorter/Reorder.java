@@ -85,7 +85,7 @@ final class Reorder {
 	/**
 	 * Chests of other Auto-sort Chest Sorters' halls: their input chests and everything inside their areas. Two golems with
 	 * overlapping areas would otherwise move items back and forth by their different plans; such chests are left to sorting
-	 * only (one golem per hall, see storage-plan.md).
+	 * only (a hall belongs to one team, see sorter-teams.md).
 	 */
 	record Foreign(Set<Long> inputs, List<AABB> areas) {
 		static final Foreign NONE = new Foreign(Set.of(), List.of());
@@ -108,7 +108,9 @@ final class Reorder {
 		if (box == null) return Foreign.NONE;
 		Set<Long> inputs = new HashSet<>();
 		List<AABB> areas = new ArrayList<>();
+		AutoSorters.Key mine = AutoSorters.keyOf(level, data);
 		for (AutoSorters.Entry o : AutoSorters.near(level, box.inflate(1), golem.getUUID())) {
+			if (mine != null && mine.equals(o.team())) continue; // teammates work the same hall by the same plan
 			if (o.input() != null) inputs.add(o.input().asLong());
 			areas.add(o.box());
 		}
@@ -131,6 +133,11 @@ final class Reorder {
 
 	/** The chest to reorder next: the nearest to the golem with a rank 0 stack, else the nearest with a rank 1 stack; null when all is in place. */
 	static @Nullable Dest findSource(CopperGolem golem, List<Dest> dests, GolemData data) {
+		return findSource(golem, dests, data, p -> false);
+	}
+
+	/** As above, never a chest {@code skip} accepts (a source another team member works on, see SorterTeam). */
+	static @Nullable Dest findSource(CopperGolem golem, List<Dest> dests, GolemData data, java.util.function.Predicate<BlockPos> skip) {
 		Memo memo = new Memo();
 		int[] rank = new int[1];
 		Dest best = null;
@@ -138,6 +145,7 @@ final class Reorder {
 		double bd = Double.MAX_VALUE;
 		for (Dest d : dests) {
 			int r = 2;
+			if (skip.test(d.pos())) continue;
 			Container c = d.container();
 			for (int i = 0; i < c.getContainerSize() && r > 0; i++) {
 				ItemStack st = c.getItem(i);

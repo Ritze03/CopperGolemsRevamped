@@ -117,17 +117,19 @@ public final class ChestSorterLogic {
 				s.target = in;
 				if (!s.loading) {
 					s.reorderFrom = null;
+					SorterTeam.releaseClaims(golem);
 					if (planned(data) && level.getGameTime() >= s.reorderAt) { // the input has priority; only when it holds nothing placeable
 						List<Dest> dests = usable(level, box, in, data, s);
 						Dest r = null;
 						if (!placeable(src, dests, data)) {
 							s.foreign = Reorder.foreign(level, golem, data);
-							r = Reorder.findSource(golem, s.foreign.filter(dests), data);
+							r = Reorder.findSource(golem, s.foreign.filter(dests), data, p -> SorterTeam.claimedByOther(level, golem, p));
 						}
 						if (r != null) {
 							s.mode = Mode.REORDER;
 							s.target = r.pos();
 							s.reorderFrom = r.pos();
+							SorterTeam.claim(level, golem, r.pos());
 						} else {
 							s.reorderAt = level.getGameTime() + RETRY_TICKS;
 						}
@@ -364,6 +366,11 @@ public final class ChestSorterLogic {
 		Map<Item, List<Dest>> memo = new HashMap<>();
 		Map<BlockPos, Integer> promised = new HashMap<>();
 		for (ItemStack c : carry) if (!c.isEmpty()) promise(promised, memo.computeIfAbsent(c.getItem(), k -> where.apply(c)), c, c.getCount(), data);
+		// the teammates' carry is booked too (hall teams share the rooms, see sorter-teams.md): until they deliver or return it
+		Map<Item, List<Dest>> mateMemo = new HashMap<>();
+		for (CopperGolem mate : SorterTeam.mates(level, golem)) {
+			for (ItemStack c : carry(GolemData.get(mate))) if (!c.isEmpty()) promise(promised, mateMemo.computeIfAbsent(c.getItem(), k -> targets(dests, c, data)), c, c.getCount(), data);
+		}
 		for (int i = 0; i < src.getContainerSize() && !TransferBudget.exhausted(level, golem); i++) {
 			ItemStack in = src.getItem(i);
 			if (in.isEmpty()) continue;

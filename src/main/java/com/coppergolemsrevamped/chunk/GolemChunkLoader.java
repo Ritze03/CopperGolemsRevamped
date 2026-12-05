@@ -155,6 +155,12 @@ public final class GolemChunkLoader {
 		return HELD.containsKey(golem.getUUID());
 	}
 
+	/** Test hook: how many golems keep this chunk as part of their Auto-sort area ({@link #keepArea}; a hall team shares chunks). */
+	public static int areaUsers(ServerLevel level, ChunkPos chunk) {
+		Set<UUID> users = AREA_USERS.get(new Spot(level.dimension(), chunk));
+		return users == null ? 0 : users.size();
+	}
+
 	/** Test hook: how many golems currently share the ticket at this chunk. */
 	public static int users(ServerLevel level, ChunkPos chunk) {
 		Set<UUID> users = USERS.get(new Spot(level.dimension(), chunk));

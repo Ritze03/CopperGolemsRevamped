@@ -54,7 +54,7 @@ Search: case-insensitive substring of the item's English display name (the serve
 
 Privacy: any player can list any Auto-sort hall within 128 blocks. There is no permission or claims check, same as the rest of the mod.
 
-- Candidates are the `AutoSorters` registry entries of the player's dimension ([storage-plan.md](storage-plan.md), [highlights.md](highlights.md)) whose area
+- Candidates are the `AutoSorters` registry entries (`AutoSorters:halls`: a [sorter team](sorter-teams.md) counts once, as its leader) of the player's dimension ([storage-plan.md](storage-plan.md), [highlights.md](highlights.md)) whose area
   box is within 128 blocks of the player (distance to the nearest point of the box) and whose area is loaded (`StoragePlan:areaLoaded`).
   The nearest wins (ties: smaller golem UUID). Chunks are never loaded and no plan is synced: the scan only reads containers.
 - Containers: every chest and barrel of the box plus the input chest (decision: the input chest is part of the hall, so it is included

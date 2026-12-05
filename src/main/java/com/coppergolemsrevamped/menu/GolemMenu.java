@@ -270,6 +270,16 @@ public class GolemMenu extends CellMenu {
 		rebuild();
 	}
 
+	/** Settings tab "Join nearby hall" (Chest Sorter only, see sorter-teams.md). */
+	void joinNearbyHall(net.minecraft.server.level.ServerPlayer player) {
+		GolemData data = GolemData.get(golem);
+		String msg = golem.level() instanceof net.minecraft.server.level.ServerLevel level
+			? com.coppergolemsrevamped.profession.chest_sorter.SorterTeam.joinNearby(level, golem, data) : null;
+		player.sendSystemMessage(Component.literal(msg != null ? msg : "No other Auto-sort storage hall with its input chest within "
+			+ (int) com.coppergolemsrevamped.profession.chest_sorter.SorterTeam.JOIN_RANGE + " blocks."));
+		rebuild();
+	}
+
 	/** Settings tab "Clear remembered items" (Chest Sorter only, see chest-sorter.md, Remembered items). */
 	void clearSeenItems() {
 		GolemData data = GolemData.get(golem);

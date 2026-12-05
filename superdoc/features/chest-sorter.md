@@ -95,6 +95,11 @@ loaded when the golem is within 3 chunks of every part of it (near the middle, o
 a golem at one end of a 64-wide area can have the far chunk column unloaded. Chests in a chunk that is not loaded are simply
 skipped (not remembered, not an error) and count again once the chunk loads; no extra chunk loading was added.
 
+## Several sorters, one hall
+
+Auto-sort sorters with the same input chest and area form a team that shares one plan and books the free room together;
+assigning the input chest of an existing hall joins it, Settings has "Join nearby hall". See [sorter-teams.md](sorter-teams.md).
+
 ## Remembered items
 
 A setting, **off by default**: Settings tab (4,2) "Remember items" (name tag, glint when on, Chest Sorter only,
@@ -221,6 +226,8 @@ list is padded to 9 slots by `GolemData:fitItems`. A real item still held in the
 (the hand display never overwrites a real held item) until the profession changes or the golem dies, then it is handed out.
 
 ## Tests (`ChestSorterTest`, `KeepLayout` cases included)
+
+Teams: `SorterTeamTest` (see [sorter-teams.md](sorter-teams.md)).
 
 `carryHas27Slots`, `oldNineSlotSavePadsTo27`, `tallReachPredicate`, `deliversIntoChestFiveBlocksUp`, `movesAtDoubleTheTransporterLimit`, `areaLimit64` (sorter 64, the others 16), `scanFindsChestsAcrossChunkBorders`, `readingOrderIsLongAxisThenOtherAxisThenTopDown`, `autoSortOffNewTypeStays`, the plan tests are in `StoragePlanTest` (see storage-plan.md), `unassignedSorterIdles`, `sortsOnlyIntoHoldingChests` (input with
 cobblestone and dirt; chest A holds 1 cobblestone, B is empty: cobblestone goes to A, dirt stays in the input, B stays empty;

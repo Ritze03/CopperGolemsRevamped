@@ -158,6 +158,9 @@ final class GolemViews {
 			row.add(GolemIcon.plain(Items.EXPERIENCE_BOTTLE, Component.literal("Stored XP: " + data.xp),
 				lore("Delivered as bottles of 7 XP"), false));
 		}
+		String team = level.getServer() != null && prof != null && com.coppergolemsrevamped.profession.chest_sorter.ChestSorterProfession.ID.equals(prof.id())
+			? com.coppergolemsrevamped.profession.chest_sorter.SorterTeam.info(level, m.golem()) : null;
+		if (team != null) row.add(GolemIcon.plain(Items.LEAD, Component.literal(team), lore("Golems sorting this hall together", "The leader's plan is the hall's plan"), false));
 		row.add(GolemIcon.plain(Items.COMPASS, Component.literal(ProfessionStatus.next(m.golem(), data, prof)), List.of(), false));
 		int[] cols = statusColumns(row.size());
 		for (int k = 0; k < row.size(); k++) set(cells, 3, cols[k], icon(row.get(k)));
@@ -386,6 +389,9 @@ final class GolemViews {
 			set(cells, 3, 4, icon(GolemIcon.plain(Items.FILLED_MAP, Component.literal("Storage plan"),
 				lore("See and change which chests hold which category", "Needs Auto sort"), false),
 				(p, b) -> m.openStorage(p)));
+			set(cells, 3, 6, icon(GolemIcon.plain(Items.LEAD, Component.literal("Join nearby hall"),
+				lore("Works the same storage hall as another Chest Sorter", "Nearest Auto-sort hall with its input chest within 16 blocks", "Copies its input, area and sorting settings"), false),
+				(p, b) -> m.joinNearbyHall(p)));
 			boolean stack = data.stackVertically;
 			set(cells, 4, 3, icon(GolemIcon.plain(Items.LADDER, Component.literal("Stack vertically: " + (stack ? "on" : "off")),
 				lore("Chests directly above or below each other count as one", "A full chest's neighbour above/below takes the overflow"), stack),

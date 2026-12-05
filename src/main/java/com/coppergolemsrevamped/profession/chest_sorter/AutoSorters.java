@@ -28,7 +28,11 @@ import org.jspecify.annotations.Nullable;
 public final class AutoSorters {
 	public static final int EXPIRY = 100;
 
-	public record Entry(UUID golem, ResourceKey<Level> dimension, AABB box, @Nullable BlockPos input, long tick) {}
+	/** The hall's identity: dimension, input chest and both area corners (the plan anchor). Same key = same hall team, see sorter-teams.md. */
+	public record Key(ResourceKey<Level> dimension, long input, long a, long b) {}
+
+	/** {@code team} is null without an input chest. */
+	public record Entry(UUID golem, ResourceKey<Level> dimension, AABB box, @Nullable BlockPos input, long tick, @Nullable Key team) {}
 
 	private static final Map<UUID, Entry> ENTRIES = new HashMap<>();
 
@@ -39,24 +43,62 @@ public final class AutoSorters {
 		AABB box = data.autoSort ? CleanerLogic.box(data) : null;
 		if (box == null) {
 			ENTRIES.remove(golem.getUUID());
+			SorterTeam.onRefresh(level, golem, data, null);
 			return;
 		}
+		Key key = keyOf(level, data);
 		ENTRIES.put(golem.getUUID(), new Entry(golem.getUUID(), level.dimension(), box,
-			data.assignments.get(ChestSorterProfession.INPUT), level.getGameTime()));
+			data.assignments.get(ChestSorterProfession.INPUT), level.getGameTime(), key));
+		SorterTeam.onRefresh(level, golem, data, key);
+	}
+
+	/** The hall team key of a golem's data, null without Auto sort, input chest or area. */
+	public static @Nullable Key keyOf(ServerLevel level, GolemData data) {
+		BlockPos in = data.assignments.get(ChestSorterProfession.INPUT);
+		BlockPos a = data.assignments.get("area_a");
+		BlockPos b = data.assignments.get("area_b");
+		if (!data.autoSort || in == null || a == null || b == null) return null;
+		return new Key(level.dimension(), in.asLong(), a.asLong(), b.asLong());
+	}
+
+	private static void purge(ServerLevel level) {
+		long now = level.getGameTime();
+		ENTRIES.values().removeIf(e -> e.dimension() == level.dimension() && (now - e.tick() > EXPIRY || now < e.tick()));
+	}
+
+	/** Live members of a hall team (all registered golems with this key), smallest UUID first: the first is the leader. */
+	public static List<Entry> members(ServerLevel level, @Nullable Key key) {
+		List<Entry> out = new ArrayList<>();
+		if (key == null) return out;
+		purge(level);
+		for (Entry e : ENTRIES.values()) if (key.equals(e.team())) out.add(e);
+		out.sort((x, y) -> x.golem().compareTo(y.golem()));
+		return out;
+	}
+
+	/** {@link #near} with each team collapsed to its leader: one entry per hall (highlights, hall browser). */
+	public static List<Entry> halls(ServerLevel level, AABB region, @Nullable UUID except) {
+		List<Entry> all = near(level, region, except);
+		Map<Key, Entry> lead = new HashMap<>();
+		for (Entry e : all) if (e.team() != null) lead.merge(e.team(), e, (x, y) -> x.golem().compareTo(y.golem()) <= 0 ? x : y);
+		List<Entry> out = new ArrayList<>();
+		for (Entry e : all) if (e.team() == null || lead.get(e.team()) == e) out.add(e);
+		return out;
 	}
 
 	public static void remove(CopperGolem golem) {
 		ENTRIES.remove(golem.getUUID());
+		SorterTeam.forget(golem);
 	}
 
 	public static void clear() {
 		ENTRIES.clear();
+		SorterTeam.clear();
 	}
 
 	/** Live entries of {@code level} whose area box intersects {@code region}, except {@code except} (may be null). */
 	public static List<Entry> near(ServerLevel level, AABB region, @Nullable UUID except) {
-		long now = level.getGameTime();
-		ENTRIES.values().removeIf(e -> e.dimension() == level.dimension() && (now - e.tick() > EXPIRY || now < e.tick()));
+		purge(level);
 		List<Entry> out = new ArrayList<>();
 		for (Entry e : ENTRIES.values()) {
 			if (e.dimension() != level.dimension() || e.golem().equals(except) || !e.box().intersects(region)) continue;

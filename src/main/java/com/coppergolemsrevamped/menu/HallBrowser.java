@@ -109,7 +109,7 @@ public final class HallBrowser {
 		Vec3 me = player.position();
 		AutoSorters.Entry best = null;
 		double bestD = Double.MAX_VALUE;
-		for (AutoSorters.Entry e : AutoSorters.near(level, new AABB(me, me).inflate(range), null)) {
+		for (AutoSorters.Entry e : AutoSorters.halls(level, new AABB(me, me).inflate(range), null)) {
 			double d = distanceTo(e.box(), me);
 			if (d > range || !StoragePlan.areaLoaded(level, e.box())) continue;
 			if (d < bestD || (d == bestD && best != null && e.golem().compareTo(best.golem()) < 0)) {
@@ -129,7 +129,7 @@ public final class HallBrowser {
 		Vec3 me = player.position();
 		AutoSorters.Entry e = null;
 		if (current != null) {
-			for (AutoSorters.Entry c : AutoSorters.near(level, new AABB(me, me).inflate(KEEP_RANGE), null)) {
+			for (AutoSorters.Entry c : AutoSorters.halls(level, new AABB(me, me).inflate(KEEP_RANGE), null)) {
 				if (c.golem().equals(current) && distanceTo(c.box(), me) <= KEEP_RANGE && StoragePlan.areaLoaded(level, c.box())) e = c;
 			}
 		}
