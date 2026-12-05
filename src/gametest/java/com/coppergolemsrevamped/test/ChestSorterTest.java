@@ -409,6 +409,75 @@ public class ChestSorterTest {
 		helper.succeedWhen(() -> helper.assertTrue(input.isEmpty() && count(a, Items.OAK_SAPLING) == 10, "input " + total(input) + ", A " + count(a, Items.OAK_SAPLING)));
 	}
 
+	/**
+	 * Stack vertically: {@code lowPos} holds a full cobblestone chest, {@code otherPos} is an empty chest (never seen with
+	 * cobblestone); 20 cobblestone wait in the input.
+	 */
+	private static void stackRun(GameTestHelper helper, boolean stack, BlockPos lowPos, BlockPos otherPos, boolean expectMoved) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		ChestBlockEntity low = chest(helper, lowPos);
+		ChestBlockEntity other = chest(helper, otherPos);
+		input.setItem(0, new ItemStack(Items.COBBLESTONE, 20));
+		for (int i = 0; i < low.getContainerSize(); i++) low.setItem(i, new ItemStack(i == 0 ? Items.COBBLESTONE : Items.STONE, 64));
+		CopperGolem golem = sorter(helper);
+		GolemData data = GolemData.get(golem);
+		data.stackVertically = stack;
+		GolemData.save(golem, data);
+		if (expectMoved) {
+			helper.succeedWhen(() -> helper.assertTrue(input.isEmpty() && count(other, Items.COBBLESTONE) == 20, "input " + total(input) + ", other " + count(other, Items.COBBLESTONE)));
+		} else {
+			helper.runAfterDelay(300, () -> {
+				helper.assertTrue(count(input, Items.COBBLESTONE) == 20 && other.isEmpty(), "input " + count(input, Items.COBBLESTONE) + ", other " + total(other));
+				helper.succeed();
+			});
+		}
+	}
+
+	/** Stack vertically off (default): the empty chest above a full cobblestone chest gets nothing; the cobblestone stays in the input. */
+	@GameTest(maxTicks = 600)
+	public void stackOffIgnoresTheChestAbove(GameTestHelper helper) {
+		stackRun(helper, false, new BlockPos(4, 1, 2), new BlockPos(4, 2, 2), false);
+	}
+
+	/** Stack vertically on: the overflow of a full chest goes into the empty chest directly above. */
+	@GameTest(maxTicks = 1200)
+	public void stackOnOverflowGoesToTheChestAbove(GameTestHelper helper) {
+		stackRun(helper, true, new BlockPos(4, 1, 2), new BlockPos(4, 2, 2), true);
+	}
+
+	/** Stack vertically on: and to the empty chest directly below. */
+	@GameTest(maxTicks = 1200)
+	public void stackOnOverflowGoesToTheChestBelow(GameTestHelper helper) {
+		stackRun(helper, true, new BlockPos(4, 2, 2), new BlockPos(4, 1, 2), true);
+	}
+
+	/** Stack vertically on: a chest with a one-block gap (full one at y 2, empty one at y 0) is no part of the stack. */
+	@GameTest(maxTicks = 600)
+	public void stackOnGapBreaksTheStack(GameTestHelper helper) {
+		stackRun(helper, true, new BlockPos(4, 2, 2), new BlockPos(4, 0, 2), false);
+	}
+
+	/** Stack vertically on: a chest that only remembers cobblestone makes its neighbour above a target. */
+	@GameTest(maxTicks = 1200)
+	public void stackOnSharesRememberedItems(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		ChestBlockEntity low = chest(helper, new BlockPos(4, 1, 2));
+		ChestBlockEntity high = chest(helper, new BlockPos(4, 2, 2));
+		low.setItem(0, new ItemStack(Items.COBBLESTONE, 1));
+		CopperGolem golem = sorter(helper);
+		GolemData data = GolemData.get(golem);
+		data.stackVertically = true;
+		GolemData.save(golem, data);
+		helper.runAfterDelay(60, () -> {
+			low.clearContent(); // cobblestone is only remembered now
+			for (int i = 0; i < low.getContainerSize(); i++) low.setItem(i, new ItemStack(Items.STONE, 64));
+			input.setItem(0, new ItemStack(Items.COBBLESTONE, 10));
+		});
+		helper.succeedWhen(() -> helper.assertTrue(input.isEmpty() && count(high, Items.COBBLESTONE) == 10, "input " + total(input) + ", high " + count(high, Items.COBBLESTONE)));
+	}
+
 	/** Unstackable items keep the "holds the same item" rule under Keep layout: the axe goes to the chest with an axe, not the nearer one with free slots. */
 	@GameTest(maxTicks = 1200)
 	public void unstackableGoesToChestHoldingIt(GameTestHelper helper) {

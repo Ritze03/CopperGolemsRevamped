@@ -7,6 +7,7 @@ import com.coppergolemsrevamped.profession.cleaner.CleanerLogic;
 import com.coppergolemsrevamped.profession.transporter.TransporterLogic;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -64,8 +65,12 @@ public final class ChestSorterLogic {
 		STATES.remove(golem);
 	}
 
-	/** A container in the area (both halves of a double chest are one). */
-	record Dest(BlockPos pos, Container container, Set<Identifier> seen) {}
+	/**
+	 * A container in the area (both halves of a double chest are one). {@code held} are the containers whose contents
+	 * count for matching and {@code seen} the item ids remembered for it: just its own, or with "Stack vertically" those
+	 * of its whole vertical stack (see {@link #destinations}). Room is always {@code container}'s own.
+	 */
+	record Dest(BlockPos pos, Container container, Set<Identifier> seen, List<Container> held) {}
 
 	public static void tick(ServerLevel level, CopperGolem golem, GolemData data) {
 		State s = STATES.computeIfAbsent(golem, g -> new State());
@@ -232,11 +237,14 @@ public final class ChestSorterLogic {
 
 	/** The exact item is held or remembered; with {@code grouped} also any item of a shared {@link ItemGroups group}. */
 	private static boolean matches(Dest d, ItemStack stack, boolean grouped) {
-		if (holds(d.container(), stack) || d.seen().contains(id(stack))) return true;
+		for (Container c : d.held()) if (holds(c, stack)) return true;
+		if (d.seen().contains(id(stack))) return true;
 		if (!grouped) return false;
-		for (int i = 0; i < d.container().getContainerSize(); i++) {
-			ItemStack cur = d.container().getItem(i);
-			if (!cur.isEmpty() && ItemGroups.similar(cur, stack)) return true;
+		for (Container c : d.held()) {
+			for (int i = 0; i < c.getContainerSize(); i++) {
+				ItemStack cur = c.getItem(i);
+				if (!cur.isEmpty() && ItemGroups.similar(cur, stack)) return true;
+			}
 		}
 		for (Identifier seen : d.seen()) if (ItemGroups.similar(BuiltInRegistries.ITEM.getValue(seen).getDefaultInstance(), stack)) return true;
 		return false;
@@ -270,9 +278,11 @@ public final class ChestSorterLogic {
 	/**
 	 * Every chest and barrel block entity inside the area box in loaded chunks ({@link ChestBlockEntity} covers regular,
 	 * trapped and copper chests; hoppers, furnaces, shulker boxes etc. are ignored), except the input chest. A double chest is listed once.
+	 * With {@code data.stackVertically}, destinations in one x/z column with contiguous y (by listed position, so a double
+	 * chest by its smaller half) share what they hold and remember ({@link Dest#held}, {@link Dest#seen}).
 	 */
 	static List<Dest> destinations(ServerLevel level, AABB box, BlockPos input, GolemData data) {
-		List<Dest> out = new ArrayList<>();
+		List<Dest> raw = new ArrayList<>();
 		for (int cx = Mth.floor(box.minX) >> 4; cx <= Mth.floor(box.maxX - 1e-6) >> 4; cx++) {
 			for (int cz = Mth.floor(box.minZ) >> 4; cz <= Mth.floor(box.maxZ - 1e-6) >> 4; cz++) {
 				LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
@@ -288,9 +298,23 @@ public final class ChestSorterLogic {
 					if (c == null) continue;
 					Set<Identifier> seen = data.seenItems.computeIfAbsent(p.asLong(), k -> new HashSet<>());
 					for (int i = 0; i < c.getContainerSize(); i++) if (!c.getItem(i).isEmpty()) seen.add(id(c.getItem(i)));
-					out.add(new Dest(p.immutable(), c, seen));
+					raw.add(new Dest(p.immutable(), c, seen, List.of(c)));
 				}
 			}
+		}
+		if (!data.stackVertically) return raw;
+		Map<BlockPos, Dest> at = new HashMap<>();
+		for (Dest d : raw) at.put(d.pos(), d);
+		List<Dest> out = new ArrayList<>();
+		for (Dest d : raw) {
+			List<Container> held = new ArrayList<>();
+			Set<Identifier> seen = new HashSet<>();
+			for (int dir : new int[] {1, -1}) {
+				for (Dest o = d; o != null; o = at.get(o.pos().offset(0, dir, 0))) {
+					if (dir == 1 || o != d) { held.add(o.container()); seen.addAll(o.seen()); }
+				}
+			}
+			out.add(new Dest(d.pos(), d.container(), seen, held));
 		}
 		return out;
 	}

@@ -481,6 +481,25 @@ public class MenuTest {
 		helper.succeed();
 	}
 
+	/** "Stack vertically" (Settings 4,3) is Chest Sorter only, off by default, flips and persists. */
+	@GameTest
+	public void settingsStackVerticallyToggleIsChestSorterOnly(GameTestHelper helper) {
+		for (Identifier id : new Identifier[] {null, TRANSPORTER, LUMBER, DistributorProfession.ID}) {
+			CopperGolem g = golem(helper, id);
+			GolemMenu menu = new GolemMenu(1, player(helper, g).getInventory(), g, Tab.SETTINGS);
+			for (int col = 0; col < 9; col++) helper.assertTrue(!name(at(menu, 4, col)).startsWith("Stack vertically"), id + " must not offer Stack vertically");
+		}
+		CopperGolem g = golem(helper, SORTER);
+		ServerPlayer player = player(helper, g);
+		GolemMenu menu = new GolemMenu(1, player.getInventory(), g, Tab.SETTINGS);
+		helper.assertTrue(at(menu, 4, 3).is(Items.LADDER) && !glint(at(menu, 4, 3)) && name(at(menu, 4, 3)).equals("Stack vertically: off") && !GolemData.get(g).stackVertically, "default " + name(at(menu, 4, 3)));
+		click(menu, player, 4, 3);
+		helper.assertTrue(GolemData.get(g).stackVertically && glint(at(menu, 4, 3)) && name(at(menu, 4, 3)).equals("Stack vertically: on"), "on " + name(at(menu, 4, 3)));
+		click(menu, player, 4, 3);
+		helper.assertTrue(!GolemData.get(g).stackVertically, "off again");
+		helper.succeed();
+	}
+
 	/** The Distributor mode toggle (Settings 4,5): Split evenly by default, flips to Fill in order, other professions show none. */
 	@GameTest
 	public void settingsDistributionToggleIsDistributorOnly(GameTestHelper helper) {

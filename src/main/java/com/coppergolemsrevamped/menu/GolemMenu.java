@@ -228,6 +228,14 @@ public class GolemMenu extends AbstractContainerMenu {
 		rebuild();
 	}
 
+	/** Settings tab "Stack vertically" (Chest Sorter only, see chest-sorter.md, Vertical stacks). */
+	void toggleStackVertically() {
+		GolemData data = GolemData.get(golem);
+		data.stackVertically = !data.stackVertically;
+		GolemData.save(golem, data);
+		rebuild();
+	}
+
 	/** Settings tab "Clear remembered items" (Chest Sorter only, see chest-sorter.md, Remembered items). */
 	void clearSeenItems() {
 		GolemData data = GolemData.get(golem);

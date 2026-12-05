@@ -104,6 +104,20 @@ The groups are one fixed list (`ItemGroups:ALL`: name + predicate; no config fil
 | Stone | tag `stone_crafting_materials` + stone, cobblestone, mossy cobblestone, smooth stone, granite, diorite, andesite, deepslate, tuff, calcite, blackstone, basalt and their polished/cobbled variants (list) |
 | Stone bricks | tag `stone_bricks` |
 
+## Vertical stacks
+
+Settings tab (4,3) "Stack vertically" (`ladder`, Chest Sorter only, `GolemMenu:toggleStackVertically`), per golem
+`GolemData:stackVertically` (codec key `stack_vertical`, lenient optional, default **off**, in `SorterFields`). Off: unchanged.
+On: destinations (`ChestSorterLogic:destinations`: chests and barrels inside the area, the input chest excluded) in one x/z
+column with contiguous y form a stack. For matching, a chest counts as holding or remembering item X when any chest of
+its stack does, and the Item groups rule applies stack-wide too (`Dest:held`, `Dest:seen` are the stack's containers and
+the union of its remembered ids; `ChestSorterLogic:matches`). Room stays per chest, so when the holding chest is full its
+empty neighbour above or below becomes a target for the item. Nearest-target choice is unchanged. A gap of one block (or a
+chest outside the area, or a non-chest block) ends the stack. A double chest is one destination at its smaller half's
+position, so only that position links it to the chests above/below (the other half's column does not).
+Why: user request, "Also add an option, to group boxes together vertically. So if a box is full, it can use the one
+above/below aswell."
+
 ## Same speed and inventory as the Transporter
 
 - Inventory: the same carry group (9 slots, 64 each, same cells and hand display). Test `sameInventoryAsTransporter`.

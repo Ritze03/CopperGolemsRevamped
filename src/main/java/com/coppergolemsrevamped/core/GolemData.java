@@ -70,12 +70,13 @@ public class GolemData {
 	 * Why a MapCodec and not a nested object: the keys stay flat ({@code seen_items}, {@code group_similar}), so old saves
 	 * keep loading and the format does not change.
 	 */
-	private record SorterFields(Map<Long, Set<Identifier>> seen, boolean group) {}
+	private record SorterFields(Map<Long, Set<Identifier>> seen, boolean group, boolean stack) {}
 
 	private static final MapCodec<SorterFields> SORTER_FIELDS = RecordCodecBuilder.mapCodec(i -> i.group(
 		Codec.unboundedMap(Codec.STRING.xmap(Long::parseLong, l -> Long.toString(l)), Identifier.CODEC.listOf().xmap(l -> (Set<Identifier>) new HashSet<>(l), s -> List.copyOf(s)))
 			.lenientOptionalFieldOf("seen_items", Map.of()).forGetter(SorterFields::seen),
-		Codec.BOOL.lenientOptionalFieldOf("group_similar", false).forGetter(SorterFields::group)
+		Codec.BOOL.lenientOptionalFieldOf("group_similar", false).forGetter(SorterFields::group),
+		Codec.BOOL.lenientOptionalFieldOf("stack_vertical", false).forGetter(SorterFields::stack)
 	).apply(i, SorterFields::new));
 
 	/**
@@ -103,7 +104,7 @@ public class GolemData {
 		// Legacy key, read only as the fallback for old saves; never written (the forGetter returns empty).
 		Codec.BOOL.lenientOptionalFieldOf("keep_layout").forGetter(d -> Optional.empty()),
 		Codec.BOOL.lenientOptionalFieldOf("fill_in_order", false).forGetter(d -> d.fillInOrder),
-		RecordCodecBuilder.of((GolemData d) -> new SorterFields(d.seenItems, d.groupSimilar), SORTER_FIELDS)
+		RecordCodecBuilder.of((GolemData d) -> new SorterFields(d.seenItems, d.groupSimilar, d.stackVertically), SORTER_FIELDS)
 	).apply(i, (p, a, it, f, u, sc, an, fr, xp, fm, sl, klt, kls, kl, fio, sf) -> {
 		GolemData d = new GolemData();
 		d.profession = p.orElse(null);
@@ -122,6 +123,7 @@ public class GolemData {
 		d.fillInOrder = fio;
 		sf.seen().forEach((k, v) -> d.seenItems.put(k, new HashSet<>(v)));
 		d.groupSimilar = sf.group();
+		d.stackVertically = sf.stack();
 		d.fitItems();
 		return d;
 	}));
@@ -151,6 +153,9 @@ public class GolemData {
 	public Map<Long, Set<Identifier>> seenItems = new HashMap<>();
 	/** Chest Sorter setting: a chest holding or remembering any item of the same group also takes the item (see superdoc/features/chest-sorter.md, Item groups). Default off. */
 	public boolean groupSimilar;
+
+	/** Chest Sorter setting: vertically adjacent destination chests share what they hold and remember (see superdoc/features/chest-sorter.md, Vertical stacks). Default off. */
+	public boolean stackVertically;
 	public @Nullable UUID followPlayer;
 
 	/** The chest the build pattern left where the copper block was; null for golems spawned any other way. */
