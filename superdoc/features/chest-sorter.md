@@ -39,7 +39,7 @@ sorting with a higher visited-chest limit and no targets.
   fine, in line with the other area professions.
 - An item goes only to a chest that **already holds the same item type** (`ItemStack.isSameItem`, components ignored, as
   vanilla's sorter does) or **was seen holding it** (see Remembered items) and has room (`ChestSorterLogic:targets`). There is
-  no empty-chest fallback: a chest that is full, empty and never seen with the item, or holds only other types is skipped.
+  no empty-chest fallback (Auto sort off): a chest that is full, empty and never seen with the item, or holds only other types is skipped.
   With several candidates the nearest to the golem wins.
   Why: user request, "only take and place items into chests that already contain that item".
 - Overflow (every holding chest full) and items no chest holds stay in the input chest; they are never picked up.
