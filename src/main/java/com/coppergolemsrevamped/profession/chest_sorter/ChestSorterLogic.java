@@ -148,10 +148,10 @@ public final class ChestSorterLogic {
 			}
 		}
 		boolean fresh = here != null && data.autoSort && here.container().isEmpty();
-		if (fresh && !sub.isEmpty()) { // an empty chest takes one item type only in auto mode
+		if (fresh && !sub.isEmpty()) { // an empty chest takes one group (or one ungrouped item type) only in auto mode
 			ItemStack first = sub.get(0);
 			for (int k = sub.size() - 1; k > 0; k--) {
-				if (!ItemStack.isSameItem(sub.get(k), first)) {
+				if (!sameKind(sub.get(k), first)) {
 					sub.remove(k);
 					idx.remove(k);
 				}
@@ -201,15 +201,15 @@ public final class ChestSorterLogic {
 	 */
 	static int takePlaceable(ServerLevel level, CopperGolem golem, Container src, List<ItemStack> carry, List<Dest> dests, GolemData data) {
 		int total = 0;
-		// auto sort: at most one item type that has no holding chest yet (it needs an empty chest) per trip, so one empty
-		// chest is never promised to two types; a type already in the carry that has no holder counts too
+		// auto sort: at most one group (or ungrouped item type) that has no holding chest yet (it needs an empty chest) per
+		// trip, so one empty chest is never promised to two groups; a type already in the carry that has no holder counts too
 		ItemStack homeless = ItemStack.EMPTY;
 		if (data.autoSort) for (ItemStack c : carry) if (!c.isEmpty() && holders(dests, c, data).isEmpty()) homeless = c;
 		for (int i = 0; i < src.getContainerSize() && !TransferBudget.exhausted(level, golem); i++) {
 			ItemStack in = src.getItem(i);
 			if (in.isEmpty()) continue;
 			if (data.autoSort && holders(dests, in, data).isEmpty()) {
-				if (!homeless.isEmpty() && !ItemStack.isSameItem(homeless, in)) continue;
+				if (!homeless.isEmpty() && !sameKind(homeless, in)) continue;
 				homeless = in;
 			}
 			int avail = TransporterLogic.takeable(src, in, data.keepLayoutTake);
@@ -226,6 +226,13 @@ public final class ChestSorterLogic {
 		}
 		if (total > 0) src.setChanged();
 		return total;
+	}
+
+	/** Auto sort: same item type, or the same primary group ({@link ItemGroups#primary}); they share one home chest. */
+	private static boolean sameKind(ItemStack a, ItemStack b) {
+		if (ItemStack.isSameItem(a, b)) return true;
+		Object g = ItemGroups.primary(a);
+		return g != null && g == ItemGroups.primary(b);
 	}
 
 	private static int carried(List<ItemStack> carry, ItemStack like) {
@@ -250,7 +257,10 @@ public final class ChestSorterLogic {
 	/** The containers {@code stack} may go to by content: those that hold the item type now or were seen holding it, and have room. */
 	static List<Dest> holders(List<Dest> dests, ItemStack stack, GolemData data) {
 		List<Dest> same = new ArrayList<>();
-		for (Dest d : dests) if (matches(d, stack, data.groupSimilar) && TransporterLogic.roomFor(d.container(), stack, store(data, d.container())) > 0) same.add(d);
+		for (Dest d : dests) if (matches(d, stack, data.groupSimilar && !data.autoSort) && TransporterLogic.roomFor(d.container(), stack, store(data, d.container())) > 0) same.add(d);
+		if (!data.autoSort || !same.isEmpty()) return same;
+		// auto sort: a chest is one group, so with no exact holder any chest holding an item of the group will do
+		for (Dest d : dests) if (matches(d, stack, true) && TransporterLogic.roomFor(d.container(), stack, store(data, d.container())) > 0) same.add(d);
 		return same;
 	}
 
@@ -284,7 +294,7 @@ public final class ChestSorterLogic {
 
 	/**
 	 * Auto sort: the empty chest that becomes the home of {@code stack}; {@code dests} is in reading order
-	 * ({@link #destinations}). Overflow (a chest holds the item): the first empty chest after the item's last chest, else
+	 * ({@link #destinations}). Overflow (a chest holds the item or one of its group): the first empty chest after the last such chest, else
 	 * the first empty one. New type: the first empty chest between the last occupied chest whose type sorts before the item
 	 * (pred) and the first occupied one whose type sorts after it (succ); none there: the first empty after pred, else the
 	 * last empty before pred. Null when no chest is empty.
@@ -298,7 +308,7 @@ public final class ChestSorterLogic {
 		for (int i = 0; i < n; i++) {
 			Dest d = dests.get(i);
 			if (free(d)) continue;
-			if (matches(d, stack, false)) last = i;
+			if (matches(d, stack, true)) last = i; // the item's group (an ungrouped item: itself)
 			int t = type(d);
 			if (t < ox) pred = i;
 			else if (t > ox && succ == n) succ = i;

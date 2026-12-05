@@ -90,4 +90,10 @@ public final class ItemGroups {
 		for (Group g : ALL) if (g.test().test(a) && g.test().test(b)) return true;
 		return false;
 	}
+
+	/** The item's first group in {@link #ALL} (its Auto sort group, deterministic when it is in several), or null. */
+	static Group primary(ItemStack s) {
+		for (Group g : ALL) if (g.test().test(s)) return g;
+		return null;
+	}
 }

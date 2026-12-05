@@ -37,7 +37,7 @@ Per class, with the `@GameTest` method count. Detail of what each test checks is
   conserved), `realOutputIsStillTakeOnly`, `handToolIsDisplayOnlyAndNeverDrops` (kills a golem, counts the drops), `vanillaThrowNeverSeesTheDisplayCopy`,
   `handDisplayRules`. The mock player (`makeMockServerPlayerInLevel`) can open and close menus, so reopen paths run too.
   See [gui.md](../features/gui.md).
-- `ChestSorterTest` (33): `sameInventoryAsTransporter`, `areaLimit64`, `scanFindsChestsAcrossChunkBorders`, `readingOrderIsLongAxisThenOtherAxisThenTopDown`, Auto sort (`autoSortEmptyAreaUsesTheFirstChest`, `autoSortOffNewTypeStays`, `autoSortNewTypeLandsBetweenItsNeighbours`, `autoSortOverflowGoesToTheNextEmptyChest`, `autoSortOneNewTypePerEmptyChest`), `unassignedSorterIdles`, `sortsOnlyIntoHoldingChests`,
+- `ChestSorterTest` (37): `sameInventoryAsTransporter`, `areaLimit64`, `scanFindsChestsAcrossChunkBorders`, `readingOrderIsLongAxisThenOtherAxisThenTopDown`, Auto sort (`autoSortEmptyAreaUsesTheFirstChest`, `autoSortOffNewTypeStays`, `autoSortNewTypeLandsBetweenItsNeighbours`, `autoSortOverflowGoesToTheNextEmptyChest`, `autoSortOneNewTypePerEmptyChest`, `autoSortGroupSharesTheChest`, `autoSortNewGroupMovesTogether`, `autoSortUngroupedTypeStaysOut`, `autoSortGroupOverflowGoesToTheNextEmptyChest`), `unassignedSorterIdles`, `sortsOnlyIntoHoldingChests`,
   `unplaceableItemsStayInTheInput`, `takesOnlyWhatFits`, `overflowStaysInTheInput`, `rememberedItemsKeepAnEmptiedChestATarget`, `clearedMemoryForgetsTheEmptiedChest`, `rememberOffRecordsAndUsesNothing`, `chestsOutsideTheAreaAreIgnored`,
   `keepsLayout`, `keepLayoutNeverFillsEmptyChest`, `unstackableGoesToChestHoldingIt`, `movesAtTheTransferLimit`,
   group similar items (`groupOffKeepsTheExactItemRule`, `groupOnPlacesSimilarItems`, `groupOnItemWithoutGroupUsesTheExactRule`, `groupOnHandListAncientDebrisWithIronIngot`, `groupOnUsesRememberedItems`, `groupPathPredicatesHaveNoFalsePositives`),
@@ -88,7 +88,7 @@ Per class, with the `@GameTest` method count. Detail of what each test checks is
 - `HealthTest` (5): `suffocationDoesNothing`, `nonPlayerDamageIsIgnored`, `playerDamageHurts`, `voidAndKillStillKill`, `regeneratesOneHpPerThirtySeconds` ([health.md](../features/health.md)).
 
 Total: 321 `@GameTest` methods (`grep -c '@GameTest' src/gametest/java/com/coppergolemsrevamped/test/*.java` per file,
-`GolemGuiClientTest` and `ToolSwingClientTest` have none), so the log says `All 322 required tests passed` (see Gotchas). Update the numbers here when
+`GolemGuiClientTest` and `ToolSwingClientTest` have none), so the log says `All 326 required tests passed` (see Gotchas). Update the numbers here when
 you add or remove a test.
 
 **Register every new test class** in the `fabric-gametest` list of `src/gametest/resources/fabric.mod.json`. An

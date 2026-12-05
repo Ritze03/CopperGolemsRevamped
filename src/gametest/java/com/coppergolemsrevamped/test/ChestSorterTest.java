@@ -209,7 +209,7 @@ public class ChestSorterTest {
 		});
 	}
 
-	/** Auto sort: a new type lands in the first empty chest between its creative-order neighbours (oak log < birch log < diamond). */
+	/** Auto sort: a new type lands in the first empty chest between its creative-order neighbours (oak log < diamond < iron ingot; different groups). */
 	@GameTest(maxTicks = 1200)
 	public void autoSortNewTypeLandsBetweenItsNeighbours(GameTestHelper helper) {
 		floor(helper);
@@ -220,11 +220,11 @@ public class ChestSorterTest {
 		ChestBlockEntity diamond = chest(helper, new BlockPos(5, 1, 1));
 		ChestBlockEntity e3 = chest(helper, new BlockPos(6, 1, 1));
 		oak.setItem(0, new ItemStack(Items.OAK_LOG, 5));
-		diamond.setItem(0, new ItemStack(Items.DIAMOND, 5));
-		input.setItem(0, new ItemStack(Items.BIRCH_LOG, 10));
+		diamond.setItem(0, new ItemStack(Items.IRON_INGOT, 5));
+		input.setItem(0, new ItemStack(Items.DIAMOND, 10));
 		autoSorter(helper);
 		helper.succeedWhen(() -> {
-			helper.assertTrue(count(input, Items.BIRCH_LOG) == 0 && count(e1, Items.BIRCH_LOG) == 10, "input " + total(input) + ", first gap " + total(e1));
+			helper.assertTrue(count(input, Items.DIAMOND) == 0 && count(e1, Items.DIAMOND) == 10, "input " + total(input) + ", first gap " + total(e1));
 			helper.assertTrue(e2.isEmpty() && e3.isEmpty(), "other empties " + total(e2) + ", " + total(e3));
 		});
 	}
@@ -269,6 +269,71 @@ public class ChestSorterTest {
 			boolean dirt = count(a, Items.DIRT) == 10 && count(input, Items.ECHO_SHARD) == 10;
 			helper.assertTrue(shard || dirt, "A shards " + count(a, Items.ECHO_SHARD) + " dirt " + count(a, Items.DIRT) + ", input shards " + count(input, Items.ECHO_SHARD) + " dirt " + count(input, Items.DIRT));
 			helper.succeed();
+		});
+	}
+
+	/** Auto sort: a chest is one group: red dye joins the chest holding blue dye, not a new empty chest. */
+	@GameTest(maxTicks = 1200)
+	public void autoSortGroupSharesTheChest(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		ChestBlockEntity blue = chest(helper, new BlockPos(6, 1, 1));
+		ChestBlockEntity empty = chest(helper, A);
+		blue.setItem(0, new ItemStack(Items.DYE.blue(), 5));
+		input.setItem(0, new ItemStack(Items.DYE.red(), 10));
+		autoSorter(helper);
+		helper.succeedWhen(() -> {
+			helper.assertTrue(count(input, Items.DYE.red()) == 0 && count(blue, Items.DYE.red()) == 10, "input " + total(input) + ", blue chest " + total(blue));
+			helper.assertTrue(empty.isEmpty(), "empty chest got " + total(empty));
+		});
+	}
+
+	/** Auto sort: two new items of one group and one empty chest: both go into it in one go. */
+	@GameTest(maxTicks = 1200)
+	public void autoSortNewGroupMovesTogether(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		ChestBlockEntity a = chest(helper, A);
+		input.setItem(0, new ItemStack(Items.OAK_SAPLING, 10));
+		input.setItem(1, new ItemStack(Items.BIRCH_SAPLING, 10));
+		autoSorter(helper);
+		helper.succeedWhen(() -> {
+			helper.assertTrue(total(input) == 0, "input still has " + total(input));
+			helper.assertTrue(count(a, Items.OAK_SAPLING) == 10 && count(a, Items.BIRCH_SAPLING) == 10, "A " + total(a));
+		});
+	}
+
+	/** Auto sort: an ungrouped new type (dirt) does not enter a chest holding an item of another group (cobblestone). */
+	@GameTest(maxTicks = 400)
+	public void autoSortUngroupedTypeStaysOut(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		ChestBlockEntity cobble = chest(helper, A);
+		cobble.setItem(0, new ItemStack(Items.COBBLESTONE, 5));
+		input.setItem(0, new ItemStack(Items.DIRT, 10));
+		autoSorter(helper);
+		helper.runAfterDelay(300, () -> {
+			helper.assertTrue(count(input, Items.DIRT) == 10 && total(cobble) == 5, "input " + total(input) + ", cobble chest " + total(cobble));
+			helper.succeed();
+		});
+	}
+
+	/** Auto sort: when the group's chest is full, the overflow goes to the first empty chest after the group's last chest. */
+	@GameTest(maxTicks = 1200)
+	public void autoSortGroupOverflowGoesToTheNextEmptyChest(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		ChestBlockEntity full = chest(helper, new BlockPos(2, 1, 1));
+		ChestBlockEntity other = chest(helper, new BlockPos(3, 1, 1));
+		ChestBlockEntity next = chest(helper, new BlockPos(4, 1, 1));
+		ChestBlockEntity far = chest(helper, new BlockPos(7, 1, 3));
+		for (int i = 0; i < full.getContainerSize(); i++) full.setItem(i, new ItemStack(Items.DYE.blue(), 64));
+		other.setItem(0, new ItemStack(Items.DIRT, 1));
+		input.setItem(0, new ItemStack(Items.DYE.red(), 20));
+		autoSorter(helper);
+		helper.succeedWhen(() -> {
+			helper.assertTrue(count(input, Items.DYE.red()) == 0 && count(next, Items.DYE.red()) == 20, "input " + total(input) + ", next " + total(next));
+			helper.assertTrue(far.isEmpty() && total(other) == 1, "far " + total(far) + ", other " + total(other));
 		});
 	}
 

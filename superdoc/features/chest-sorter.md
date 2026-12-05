@@ -60,12 +60,14 @@ A setting, **off by default**: Settings tab (4,6) "Auto sort" (`chest`, glint wh
 `GolemMenu:toggleAutoSort`, `GolemData:autoSort`, codec key `auto_sort` in `SorterFields`, lenient, absent = off). Off:
 everything above, unchanged. On, an item X goes to:
 
-1. **A chest that holds X** (the rules above: exact, remembered, Group-similar and Stack-vertically if enabled) with room;
-   nearest to the golem wins, as before.
+1. **A chest that holds X** (the rules above: exact, remembered, Stack-vertically if enabled) with room; nearest to the
+   golem wins, as before. If none, **a chest holding an item of X's group** (as if Group-similar were on, whatever the
+   toggle) with room, nearest first. Exact holders are a tier of their own so a group chest never beats the item's own.
 2. Else an **empty chest** (`ChestSorterLogic:home`): nothing in it (or, with Stack vertically, in its stack) and nothing
-   remembered for it. It then holds only X's type; later X goes there by rule 1. Rule 1's exact rule is what keeps a chest
-   to one type (a non-empty chest never receives a new type). With the Group-similar toggle on, similar items may still
-   share a chest as before.
+   remembered for it. It then holds one **group** (an `ItemGroups` entry, e.g. Dyes, Saplings, Music discs) or, for an
+   item in no group, one exact type; later items of the group go there by rule 1. A non-empty chest never receives an item
+   of another group (an item in several groups counts as its first group in `ItemGroups.ALL` for "one group per trip",
+   `ItemGroups:primary`; matching itself accepts any shared group).
 3. No empty chest left and no holding chest with room: X stays in the input chest (never picked up).
 
 Which empty chest (`ChestSorterLogic:home`, `ItemOrder`): the chests are laid out so a player can read them like a
@@ -73,26 +75,29 @@ bookshelf.
 - **Item order** = Minecraft's creative-menu order: (creative tab, position in the tab). `ItemOrder` builds it once per
   server run from `CreativeModeTabs` (`tryRebuildTabContents` then each tab's `getDisplayItems`; search, hotbar,
   inventory and operator tabs skipped, first occurrence wins); an item in no tab sorts last, by registry id. It is built
-  lazily by `destinations` when Auto sort is on. This keeps saplings, logs, ingots, armor and tools next to each other
-  without a grouping rule, so Auto sort ignores `ItemGroups`.
+  lazily by `destinations` when Auto sort is on. This keeps saplings, logs, ingots, armor and tools next to each other;
+  `ItemGroups` decides what shares a chest.
 - **Reading order** of the chests (`ChestSorterLogic:destinations` sorts its result by it; `readingKey`): the position
   along the area's longer horizontal axis counted from the first assigned corner (`area_a`), then the other horizontal axis
   from `area_a`, then **y top to bottom** (a 3-high stack reads top, middle, bottom before the next column). A double chest
   sits at its smaller half's position. A mixed chest (several types) is compared by its lowest-ordered type.
-- **Overflow** (a chest holds X but all are full): the first empty chest after X's last chest in reading order, else the
-  first empty chest.
+- **Overflow** (a chest holds X or an item of X's group but all are full): the first empty chest after the last such chest
+  in reading order, else the first empty chest.
 - **New type**: `pred` = last occupied chest whose type sorts before X, `succ` = first occupied chest whose type sorts after
   X. The first empty chest strictly between them; none: the first empty chest after `pred` (i.e. after `succ`'s gap);
   none: the last empty chest before `pred`. Empty area: the first chest in reading order.
+Why one group per chest: with one exact item per chest every rare item (one music disc, one sherd, 16 dye colours) took a
+whole chest, so a typical base needed 250-450 chests; user answer, "It should be grouped by types".
 Why: user request, "It would be really nice, if we can somehow make it take a big area and it just does all of the sorting
 by itself. No manual setup, it just does it." Why ordered: user request, "It would only be useful, if the sorting makes
 sense, so players can still get their items without a big hastle". An earlier draft (empty chest nearest similar items,
 else farthest from occupied chests) scattered categories unpredictably and was dropped for this order.
 
 Pick-up and delivery (lead's defaults): the carry is delivered one type per trip as before and the choice is re-evaluated on
-arrival. `takePlaceable` (via `targets`) picks up at most **one type that needs an empty chest** per trip (plus any types
-with a holder), so one empty chest is never promised to two types; a type already in the carry without a holder counts as
-that type. `deliver` also puts only one item type into a chest that is empty on arrival. **Keep layout (storing)** may fill
+arrival. `takePlaceable` (via `targets`) picks up at most **one group (or ungrouped type) that needs an empty chest** per trip (plus
+anything with a holder; several items of the same new group come along together), so one empty chest is never promised to
+two groups; a type already in the carry without a holder counts. `deliver` also puts only one group (or one ungrouped type)
+into a chest that is empty on arrival (`ChestSorterLogic:sameKind`). **Keep layout (storing)** may fill
 an empty chest in Auto mode (`ChestSorterLogic:store`); it still protects non-empty chests. Lead's default: Store's purpose is
 not to wreck an existing layout.
 
