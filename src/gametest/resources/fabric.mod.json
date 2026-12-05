@@ -31,6 +31,7 @@
 			"com.coppergolemsrevamped.test.HealthTest",
 			"com.coppergolemsrevamped.test.GolemSafetyTest",
 			"com.coppergolemsrevamped.test.HighlightTest",
+			"com.coppergolemsrevamped.test.PlanHighlightTest",
 			"com.coppergolemsrevamped.test.ReachTest"
 		],
 		"fabric-client-gametest": [

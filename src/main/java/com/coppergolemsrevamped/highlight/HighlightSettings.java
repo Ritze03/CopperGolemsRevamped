@@ -12,7 +12,7 @@ import net.minecraft.util.StringRepresentable;
 
 /**
  * A player's highlight settings: one set for every storage hall and golem (see superdoc/features/highlights.md).
- * {@code category} is -1 for all categories (the dialog option list comes with the plan task).
+ * {@code category} is -1 for all categories.
  */
 public record HighlightSettings(Show show, int range, boolean throughWalls, boolean debug, int category) {
 	public enum Show implements StringRepresentable {
@@ -48,7 +48,7 @@ public record HighlightSettings(Show show, int range, boolean throughWalls, bool
 		Codec.BOOL.lenientOptionalFieldOf("through_walls", true).forGetter(HighlightSettings::throughWalls),
 		Codec.BOOL.lenientOptionalFieldOf("debug", false).forGetter(HighlightSettings::debug),
 		Codec.INT.lenientOptionalFieldOf("category", -1).forGetter(HighlightSettings::category)
-	).apply(i, (s, r, w, d, c) -> new HighlightSettings(s, snap(r), w, d, c)));
+	).apply(i, (s, r, w, d, c) -> new HighlightSettings(s, snap(r), w, d, c >= 0 && c < com.coppergolemsrevamped.profession.chest_sorter.StorageCategories.ALL.size() ? c : -1)));
 
 	/** Persistent on the player, copied on respawn. */
 	public static final AttachmentType<HighlightSettings> ATTACHMENT = AttachmentRegistry.create(
@@ -71,6 +71,10 @@ public record HighlightSettings(Show show, int range, boolean throughWalls, bool
 
 	public static void set(ServerPlayer player, HighlightSettings s) {
 		player.setAttached(ATTACHMENT, s);
+	}
+
+	public HighlightSettings withCategory(int category) {
+		return new HighlightSettings(show, range, throughWalls, debug, category);
 	}
 
 	public HighlightSettings with(Show show, int range, boolean walls, boolean debug) {
