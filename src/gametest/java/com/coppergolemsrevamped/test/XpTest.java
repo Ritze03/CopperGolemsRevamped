@@ -39,8 +39,19 @@ public class XpTest {
 
 	private static double orbs(GameTestHelper helper, AABB box) {
 		double v = 0;
-		for (ExperienceOrb o : helper.getLevel().getEntitiesOfClass(ExperienceOrb.class, box)) v += o.getValue();
+		for (ExperienceOrb o : helper.getLevel().getEntitiesOfClass(ExperienceOrb.class, box)) v += (double) o.getValue() * count(o);
 		return v;
+	}
+
+	/** Equal orbs spawned at one spot merge into one orb with count n; getValue() is the per-orb value, so the total is value * count (merging made "remainder as orbs: 3.0" flaky). */
+	private static int count(ExperienceOrb o) {
+		try {
+			var f = ExperienceOrb.class.getDeclaredField("count");
+			f.setAccessible(true);
+			return f.getInt(o);
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(e);
+		}
 	}
 
 	/** The test's own structure only: the old 40-block box reached the neighbouring tests (structures are ~15 blocks apart), so their orbs counted here (flake). */

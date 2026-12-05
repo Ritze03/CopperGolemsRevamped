@@ -362,15 +362,17 @@ public class StorageMenuTest {
 	public void overviewPagesBeyond45Blocks(GameTestHelper helper) {
 		floor(helper);
 		var level = helper.getLevel();
-		BlockPos in = helper.absolutePos(new BlockPos(0, 1, 7));
+		// The structure is 8x8x8; chests beyond it sit in neighbouring tests' boxes (their floor/clear calls dropped one). So 4x4x3 = 48
+		// chests stay inside the box on a spacing-2 lattice (x, z even; y odd), never face-adjacent to each other or to the input.
+		BlockPos in = helper.absolutePos(new BlockPos(1, 1, 7));
 		level.setBlockAndUpdate(in, Blocks.CHEST.defaultBlockState());
-		for (int r = 0; r < 3; r++) for (int c = 0; c < 16; c++) level.setBlockAndUpdate(helper.absolutePos(new BlockPos(c * 2, 1, 1 + r * 2)), Blocks.CHEST.defaultBlockState());
+		for (int y = 1; y <= 5; y += 2) for (int x = 0; x <= 6; x += 2) for (int z = 0; z <= 6; z += 2) level.setBlockAndUpdate(helper.absolutePos(new BlockPos(x, y, z)), Blocks.CHEST.defaultBlockState());
 		CopperGolem g = helper.spawnWithNoFreeWill(EntityTypes.COPPER_GOLEM, new BlockPos(3, 1, 6));
 		GolemService.changeProfession(level, g, ChestSorterProfession.ID);
 		GolemData d = GolemData.get(g);
 		d.assignments.put(ChestSorterProfession.INPUT, in);
-		d.assignments.put("area_a", helper.absolutePos(new BlockPos(0, 0, 1)));
-		d.assignments.put("area_b", helper.absolutePos(new BlockPos(31, 0, 5)));
+		d.assignments.put("area_a", helper.absolutePos(new BlockPos(0, 0, 0)));
+		d.assignments.put("area_b", helper.absolutePos(new BlockPos(7, 6, 6)));
 		d.autoSort = true;
 		GolemData.save(g, d);
 		helper.assertTrue(StoragePlan.replan(level, g), "plan made");

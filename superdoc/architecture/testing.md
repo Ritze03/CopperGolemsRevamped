@@ -153,6 +153,12 @@ The sway "Failed to bind socket ... X0" error is harmless (another X server owns
   It is not a double registration of our entrypoint.
 - The default structure `fabric-gametest-api-v1:empty` is 8x8x8 of air with no floor. Tests that need
   ground place their own (`helper.setBlock` stone at y=0); keep chests within x/z 0..7.
+- **Stay inside the 8x8x8 box, clear it first.** Blocks beyond the structure belong to neighbouring tests, whose floor/clear
+  calls and grown trees overwrite them (`overviewPagesBeyond45Blocks` once placed chests out to x=30 and saw 47 of 48 chests
+  at random: now a spacing-2 lattice of 4x4x3 inside the box). `LumberTest.world` clears y1..7 because grown trees of
+  neighbours spill leaves into the box (suspected cause of rare bone-meal test flakes; not reproduced).
+- **`ExperienceOrb.getValue()` is per orb**: equal orbs spawned at one spot merge into one orb with a private `count`, so
+  sum `getValue() * count` (`XpTest.orbs`, reflection); the plain sum gave "remainder as orbs: 3.0" instead of 6.
 - Entity type constants are in `EntityTypes` (e.g. `EntityTypes.COPPER_GOLEM`), not `EntityType`.
 
 ## Why

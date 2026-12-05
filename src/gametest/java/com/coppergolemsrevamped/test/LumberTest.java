@@ -39,6 +39,8 @@ public class LumberTest {
 
 	/** Stone floor, dirt under the tree spot, input and output chest. */
 	private static void world(GameTestHelper helper) {
+		// clear the whole box first: grown trees of neighbouring tests spill leaves and logs into it
+		for (int x = 0; x < 8; x++) for (int y = 1; y < 8; y++) for (int z = 0; z < 8; z++) helper.setBlock(new BlockPos(x, y, z), Blocks.AIR);
 		for (int x = 0; x < 8; x++) for (int z = 0; z < 8; z++) helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
 		helper.setBlock(T.below(), Blocks.DIRT);
 		helper.setBlock(IN, Blocks.CHEST);
