@@ -14,6 +14,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.util.Mth;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.animal.golem.CopperGolem;
@@ -105,12 +106,56 @@ public final class Interact {
 
 	/**
 	 * The vertical-reach rule (Chest Sorter): the golem's feet are within one block horizontally (Chebyshev, so the
-	 * normal adjacent spots and diagonals) of the target column and at most {@code vReach} blocks above or below it.
+	 * normal adjacent spots and diagonals) of the target column and at most {@code vReach} blocks above or below it. Pure
+	 * geometry; {@link #approach} also requires an {@link #openLine}.
 	 */
 	public static boolean tallReach(CopperGolem golem, BlockPos target, int vReach) {
 		BlockPos f = golem.blockPosition();
 		return Math.max(Math.abs(f.getX() - target.getX()), Math.abs(f.getZ() - target.getZ())) <= 1
 			&& Math.abs(f.getY() - target.getY()) <= vReach;
+	}
+
+	/**
+	 * An L-shaped open path from {@code from} (the golem's eyes) to {@code target}: either (a) up/down the golem's own
+	 * column to the target's height, then sideways into the target, or (b) sideways at eye height into the target's
+	 * column, then along it to the target. Passes if either leg path has no full collision block (the target's own block
+	 * excluded; leg (a) never touches the golem's support or the block the target rests on, leg (b) crosses only the target's column between eye height and the target, which may include the block the target rests on). A diagonal spot may use either
+	 * corner column. Why: no reach through floors or ceilings, but a straight line would cut through the blocks directly
+	 * below or above the target and through the golem's own support.
+	 */
+	static boolean openLine(Level level, Vec3 from, BlockPos target) {
+		int sx = Mth.floor(from.x), sz = Mth.floor(from.z), ey = Mth.floor(from.y);
+		int tx = target.getX(), ty = target.getY(), tz = target.getZ();
+		int[][] corners = (sx != tx && sz != tz) ? new int[][] {{tx, sz}, {sx, tz}} : new int[][] {{sx, sz}};
+		for (int[] c : corners) {
+			// (a) vertical in the golem column to the target height (the corner cell is a diagonal's sideways step)
+			if (columnFree(level, sx, sz, ey, ty, true, target) && cellFree(level, c[0], ty, c[1], target)) return true;
+			// (b) sideways at eye height (via the corner), then along the target column
+			if (cellFree(level, c[0], ey, c[1], target) && cellFree(level, tx, ey, tz, target)
+				&& columnFree(level, tx, tz, ey, ty, false, target)) return true;
+		}
+		return false;
+	}
+
+	private static boolean cellFree(Level level, int x, int y, int z, BlockPos target) {
+		BlockPos p = new BlockPos(x, y, z);
+		return p.equals(target) || !loaded(level, p) || !level.getBlockState(p).isCollisionShapeFullBlock(level, p);
+	}
+
+	/** Cells of column (x, z) from just beside {@code fromY} to {@code toY}, {@code toY} included or not. */
+	private static boolean columnFree(Level level, int x, int z, int fromY, int toY, boolean includeEnd, BlockPos target) {
+		int dir = Integer.signum(toY - fromY);
+		int end = includeEnd ? toY : toY - dir;
+		for (int y = fromY + dir; dir != 0 && (dir > 0 ? y <= end : y >= end); y += dir) {
+			if (!cellFree(level, x, y, z, target)) return false;
+		}
+		return true;
+	}
+
+	/** {@link #openLine} for a golem that has arrived: from its block's own eye height, and not needed at the target's height. */
+	private static boolean arrivedOpen(Level level, CopperGolem golem, BlockPos target) {
+		BlockPos f = golem.blockPosition();
+		return f.getY() == target.getY() || openLine(level, Vec3.atBottomCenterOf(f).add(0, golem.getEyeHeight(), 0), target);
 	}
 
 	/**
@@ -126,6 +171,7 @@ public final class Interact {
 				for (int dy = -vReach; dy <= vReach; dy++) {
 					BlockPos p = target.offset(dx, dy, dz);
 					if (exclude.contains(p) || !canStand(level, golem, p)) continue;
+					if (dy != 0 && !openLine(level, Vec3.atBottomCenterOf(p).add(0, golem.getEyeHeight(), 0), target)) continue;
 					cands.add(new Cand(p, Math.abs(dy) * 1000.0 + golem.distanceToSqr(Vec3.atBottomCenterOf(p))));
 				}
 			}
@@ -306,7 +352,7 @@ public final class Interact {
 			st.reset();
 			st.target = target.immutable();
 		}
-		if (inReach(golem, target) || (st.legacy && nearReach(golem, target)) || (st.tall && tallReach(golem, target, vReach))) {
+		if (inReach(golem, target) || (st.legacy && nearReach(golem, target)) || (st.tall && tallReach(golem, target, vReach) && arrivedOpen(level, golem, target))) {
 			golem.getNavigation().stop();
 			st.repath = 0;
 			return true;

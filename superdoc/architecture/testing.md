@@ -89,10 +89,11 @@ Per class, with the `@GameTest` method count. Detail of what each test checks is
 
 - `HighlightTest` (20): settings codec/defaults/range snap/persistence, `diffIsAddsAndRemoves`, `capDropsTheFarthest`, range filter, `setSyncAndClearTrackWhatWasSent`, `flashExpires`, `fakeEntitiesCarryGlowAndColour` (glow flag and glow colour override in the data packet), `updateLoopFiltersByRangeAndAppliesWalls`, `commandSetUpdatesSettings`, `dialogBuildsForAnySettings`, both Show button flashes, debug collection, attachment registered at mod init, bare `/cg`, respawned player object resets state, flash channel reserved ([highlights.md](../features/highlights.md)). State-level: no packet is captured.
 - `PlanHighlightTest` (9): the Categories/Sorting status source (`PlanHighlights:collect`): colours per category and status, fresh chests, category filter, range, player outside the area, Off / Auto sort off, dialog category option and `set category`, double chest halls, out-of-range category clamp ([highlights.md](../features/highlights.md)).
+- `ReachTest` (7): `sorterDoesNotReachThroughACeiling`, `reachesAChestFiveUpInAnOpenTower`, `reachesTheTopOfABarrelStack`, `reachesAChestBelowFromALedge`, `diagonalSpotAtSameHeightArrivesPromptly`, `approachWithoutReachNeverUsesTallSpot` (vReach 0), `perWindowLimitsStay` (sorter 32, others 16). See [interaction.md](interaction.md).
 - `HealthTest` (5): `suffocationDoesNothing`, `nonPlayerDamageIsIgnored`, `playerDamageHurts`, `voidAndKillStillKill`, `regeneratesOneHpPerThirtySeconds` ([health.md](../features/health.md)).
 
-Total: 402 `@GameTest` methods (`grep -c '@GameTest' src/gametest/java/com/coppergolemsrevamped/test/*.java` per file,
-`GolemGuiClientTest` and `ToolSwingClientTest` have none), so the log says `All 403 required tests passed` (see Gotchas). Update the numbers here when
+Total: 409 `@GameTest` methods (`grep -c '@GameTest' src/gametest/java/com/coppergolemsrevamped/test/*.java` per file,
+`GolemGuiClientTest` and `ToolSwingClientTest` have none), so the log says `All 410 required tests passed` (see Gotchas). Update the numbers here when
 you add or remove a test.
 
 **Register every new test class** in the `fabric-gametest` list of `src/gametest/resources/fabric.mod.json`. An
