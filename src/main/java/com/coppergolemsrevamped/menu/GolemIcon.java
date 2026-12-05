@@ -53,7 +53,15 @@ public enum GolemIcon {
 	STATUS("icon_status", Items.WRITABLE_BOOK),
 	INVENTORY("icon_inventory", Items.CHEST),
 	SETTINGS("icon_settings", Items.COMPARATOR),
-	CRAFT_ARROW("craft_arrow", Items.SPECTRAL_ARROW);
+	CRAFT_ARROW("craft_arrow", Items.SPECTRAL_ARROW),
+	// hall browser (/cg) controls; the hall info cell reuses INVENTORY
+	HALL_SEARCH("hall_search", Items.NAME_TAG),
+	HALL_SORT("hall_sort", Items.HOPPER),
+	HALL_PREV("hall_prev", Items.ARROW),
+	HALL_NEXT("hall_next", Items.ARROW),
+	HALL_PAGE("hall_page", Items.PAPER),
+	HALL_EMPTY("hall_empty", Items.PAPER),
+	HALL_NONE("hall_none", Items.BARRIER);
 
 	public final String iconName;
 	public final Item base;

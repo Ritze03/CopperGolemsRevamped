@@ -132,6 +132,36 @@ public class HallBrowserTest {
 		helper.succeed();
 	}
 
+	/** Model string of a cell's CUSTOM_MODEL_DATA, or null. */
+	private static String model(HallMenu menu, int slot) {
+		var cmd = menu.slots.get(slot).getItem().get(DataComponents.CUSTOM_MODEL_DATA);
+		return cmd == null || cmd.strings().isEmpty() ? null : cmd.strings().get(0);
+	}
+
+	@GameTest
+	public void controlCellsCarryCustomIcons(GameTestHelper helper) {
+		CopperGolem g = hallA(helper);
+		ServerPlayer p = player(helper, g);
+		HallMenu menu = open(p);
+		String ns = "coppergolemsrevamped:";
+		helper.assertTrue((ns + "hall_search").equals(model(menu, 0)), "search icon, got " + model(menu, 0));
+		helper.assertTrue(menu.slots.get(0).getItem().is(Items.NAME_TAG), "search falls back to a name tag");
+		helper.assertTrue((ns + "hall_sort").equals(model(menu, 1)) && menu.slots.get(1).getItem().is(Items.HOPPER), "sort icon");
+		helper.assertTrue((ns + "icon_inventory").equals(model(menu, 2)) && menu.slots.get(2).getItem().is(Items.CHEST), "hall info icon");
+		helper.assertTrue((ns + "hall_prev").equals(model(menu, 3)) && menu.slots.get(3).getItem().is(Items.ARROW), "previous icon");
+		helper.assertTrue((ns + "hall_page").equals(model(menu, 4)) && menu.slots.get(4).getItem().is(Items.PAPER), "page icon");
+		helper.assertTrue((ns + "hall_next").equals(model(menu, 5)) && menu.slots.get(5).getItem().is(Items.ARROW), "next icon");
+		helper.assertTrue((ns + "icon_settings").equals(model(menu, 8)), "settings icon");
+		helper.assertTrue((ns + "hall_empty").equals(model(menu, 22)), "empty-hall note icon, got " + model(menu, 22));
+		HallMenu.setSearch(p, "x");
+		helper.assertTrue(Boolean.TRUE.equals(open(p).slots.get(0).getItem().get(DataComponents.ENCHANTMENT_GLINT_OVERRIDE)), "active search glints");
+		HallMenu.setSearch(p, "");
+		AutoSorters.clear();
+		menu = open(p);
+		helper.assertTrue((ns + "hall_none").equals(model(menu, 22)) && menu.slots.get(22).getItem().is(Items.BARRIER), "no-hall icon");
+		helper.succeed();
+	}
+
 	@GameTest
 	public void hallWithinRangeIsFoundAndBeyondIsNot(GameTestHelper helper) {
 		CopperGolem g = hallA(helper);

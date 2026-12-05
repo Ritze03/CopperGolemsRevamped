@@ -2,7 +2,7 @@
 
 `/coppergolem` and `/cg` (no arguments) open a read-only 9x6 chest GUI titled "Storage hall - N item types": what the nearest
 Auto-sort Chest Sorter hall holds, one cell per distinct item with its count, searchable, with a click that highlights the
-chests holding the item. Vanilla clients, no resource pack needed (the Settings icon falls back to a plain comparator).
+chests holding the item. Vanilla clients, no resource pack needed: every control cell has a custom icon (see "Icons") that falls back to a plain vanilla item without the pack.
 
 Why: user request, "Lets edit /cg in the following way: It should show the closest storage hall (max 128 blocks). There it
 should list the items with icons and the count of the items. Users should be able to search it and then highlight the chest
@@ -35,6 +35,14 @@ Row 0 is the bar, rows 1..5 hold 45 item cells per page.
 
 No hall: one centred cell (row 2, column 4) "No storage hall nearby" (barrier) with lore "Within 128 blocks of a Chest Sorter with Auto sort."; the settings cell stays.
 A hall with no items (or no match for the search) shows a paper note in the same place.
+
+## Icons
+
+Control cells are `GolemIcon` entries ([gui.md](gui.md) "Icons"): Search `hall_search` (name tag), Sort `hall_sort` (hopper), hall info reuses
+`icon_inventory` (chest), page buttons `hall_prev` / `hall_next` (arrow), Page label `hall_page` (paper), Settings `icon_settings` (comparator),
+"No storage hall nearby" `hall_none` (barrier), "hall is empty" / "No item matches" note `hall_empty` (paper). Item cells are real item copies and
+get no custom icon. Without the resource pack the base items are what a client sees (the previous look). Why custom: user request, "Add custom icons
+for the search menu". Test: `HallBrowserTest:controlCellsCarryCustomIcons`.
 
 ## Item cells
 

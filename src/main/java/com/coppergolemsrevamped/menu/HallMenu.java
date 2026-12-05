@@ -39,7 +39,6 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ItemLore;
 
 /**
@@ -183,7 +182,7 @@ public class HallMenu extends CellMenu {
 				if (d != null) p.openDialog(Holder.direct(d));
 			}
 		});
-		c[1] = new Cell.Icon(GolemIcon.plain(Items.HOPPER, GolemIcon.line("Sort: " + state.sort.label, ChatFormatting.YELLOW), List.of(
+		c[1] = new Cell.Icon(GolemIcon.HALL_SORT.stack(GolemIcon.line("Sort: " + state.sort.label, ChatFormatting.YELLOW), List.of(
 			GolemIcon.line("Category, count or A-Z"), GolemIcon.line("Click: next    Right-click: previous", ChatFormatting.DARK_GRAY)), false), (p, button) -> {
 			state.sort = button == 1 ? state.sort.previous() : state.sort.next();
 			state.page = 0;
@@ -191,18 +190,18 @@ public class HallMenu extends CellMenu {
 		});
 		if (found != null) c[2] = new Cell.Icon(hallIcon(found), null);
 		int page = state.page, pages = pages();
-		c[3] = new Cell.Icon(GolemIcon.plain(Items.ARROW, GolemIcon.line("Previous page", page > 0 ? ChatFormatting.YELLOW : ChatFormatting.DARK_GRAY), List.of(), false), (p, b) -> turn(-1));
-		c[4] = new Cell.Icon(GolemIcon.plain(Items.PAPER, GolemIcon.line("Page " + (page + 1) + "/" + pages, ChatFormatting.WHITE), List.of(
+		c[3] = new Cell.Icon(GolemIcon.HALL_PREV.stack(GolemIcon.line("Previous page", page > 0 ? ChatFormatting.YELLOW : ChatFormatting.DARK_GRAY), List.of(), false), (p, b) -> turn(-1));
+		c[4] = new Cell.Icon(GolemIcon.HALL_PAGE.stack(GolemIcon.line("Page " + (page + 1) + "/" + pages, ChatFormatting.WHITE), List.of(
 			GolemIcon.line(shown.size() + " item types" + (state.search.isEmpty() ? "" : " match"))), false), null);
-		c[5] = new Cell.Icon(GolemIcon.plain(Items.ARROW, GolemIcon.line("Next page", page < pages - 1 ? ChatFormatting.YELLOW : ChatFormatting.DARK_GRAY), List.of(), false), (p, b) -> turn(1));
+		c[5] = new Cell.Icon(GolemIcon.HALL_NEXT.stack(GolemIcon.line("Next page", page < pages - 1 ? ChatFormatting.YELLOW : ChatFormatting.DARK_GRAY), List.of(), false), (p, b) -> turn(1));
 		c[8] = new Cell.Icon(GolemIcon.SETTINGS.stack(GolemIcon.line("Settings", ChatFormatting.YELLOW), List.of(
 			GolemIcon.line("Highlight settings for every hall"), GolemIcon.line("Click: open")), false), (p, b) -> settingsOpener.accept(p));
 		if (found == null) {
-			c[2 * COLS + 4] = new Cell.Icon(GolemIcon.plain(Items.BARRIER, GolemIcon.line("No storage hall nearby", ChatFormatting.RED),
+			c[2 * COLS + 4] = new Cell.Icon(GolemIcon.HALL_NONE.stack(GolemIcon.line("No storage hall nearby", ChatFormatting.RED),
 				List.of(GolemIcon.line("Within " + (int) HallBrowser.RANGE + " blocks of a Chest Sorter with Auto sort.")), false), null);
 		} else if (shown.isEmpty()) {
 			boolean searching = !state.search.isEmpty();
-			c[2 * COLS + 4] = new Cell.Icon(GolemIcon.plain(Items.PAPER, GolemIcon.line(searching ? "No item matches" : "The hall is empty", ChatFormatting.GRAY),
+			c[2 * COLS + 4] = new Cell.Icon(GolemIcon.HALL_EMPTY.stack(GolemIcon.line(searching ? "No item matches" : "The hall is empty", ChatFormatting.GRAY),
 				searching ? List.of(GolemIcon.line("Search: " + state.search), GolemIcon.line("Right-click the search to clear it")) : List.of(), false), null);
 		} else {
 			for (int i = 0; i < PAGE; i++) {
@@ -226,7 +225,7 @@ public class HallMenu extends CellMenu {
 
 	private ItemStack searchIcon() {
 		boolean on = !state.search.isEmpty();
-		return GolemIcon.plain(Items.NAME_TAG, GolemIcon.line(on ? "Search: " + state.search : "Search", ChatFormatting.YELLOW), List.of(
+		return GolemIcon.HALL_SEARCH.stack(GolemIcon.line(on ? "Search: " + state.search : "Search", ChatFormatting.YELLOW), List.of(
 			GolemIcon.line("Click: type a search"), GolemIcon.line("Right-click: clear")), on);
 	}
 
@@ -243,7 +242,7 @@ public class HallMenu extends CellMenu {
 		lore.add(GolemIcon.line(l.entries().size() + " item types, " + items + " items"));
 		lore.add(GolemIcon.line(l.chests().size() + " containers, including the input chest"));
 		lore.add(GolemIcon.line((int) f.distance() + " blocks away"));
-		return GolemIcon.plain(Items.CHEST, GolemIcon.line("Storage hall", ChatFormatting.GOLD), lore, false);
+		return GolemIcon.INVENTORY.stack(GolemIcon.line("Storage hall", ChatFormatting.GOLD), lore, false);
 	}
 
 	/**

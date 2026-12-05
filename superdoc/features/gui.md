@@ -333,10 +333,15 @@ item, so the pack is optional (decision D18).
 | `icon_status` | `writable_book` | book and quill (copper clipboard; Status tab) |
 | `icon_settings` | `comparator` | comparator (copper cog; Settings tab) |
 | `craft_arrow` | `spectral_arrow` | spectral arrow (grey crafting arrow; the Crafter's arrow) |
+| `hall_search` | `name_tag` | name tag (copper-handled magnifier; hall browser Search) |
+| `hall_sort` | `hopper` | hopper (three copper bars; hall browser Sort) |
+| `hall_prev`, `hall_next` | `arrow` | arrow (copper arrows; hall browser page buttons) |
+| `hall_page`, `hall_empty` | `paper` | paper (page sheet; dashed box for the empty-hall / no-match note) |
+| `hall_none` | `barrier` | barrier (red ring with a slash; "No storage hall nearby") |
 
 Why these base items: each hints at the meaning for a vanilla client without the pack (arrow = crafts, book and
 quill = status, comparator = settings, chest = inventory). The old Back icon (`icon_back`, base `arrow`: model,
-texture, generator code, `arrow.json` override) was removed with the Back button. Two icons on one base item is one `select` with several cases.
+texture, generator code, `arrow.json` override) was removed with the Back button. Two icons on one base item is one `select` with several cases. The hall-browser icons (`hall_*`, see [hall-browser.md](hall-browser.md)) were drawn after `make_icons.py` and are plain PNGs in the same palette (the generator does not write them).
 The removed `held_empty` icon (glass bottle) went with the held cell.
 
 Why `assign_tools` / `assign_seeds` / `assign_tree` exist: the screenshot review showed the Farmer's two chest buttons
