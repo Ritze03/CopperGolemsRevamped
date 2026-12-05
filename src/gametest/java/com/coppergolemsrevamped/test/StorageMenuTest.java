@@ -19,6 +19,9 @@ import java.util.Map;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
@@ -423,5 +426,80 @@ public class StorageMenuTest {
 		for (var line : lore.lines()) found |= line.getString().contains("painted by you");
 		helper.assertTrue(found, "the page shows the outside paint after 20 ticks of refresh");
 		helper.succeed();
+	}
+
+	private static CopperGolem plain(GameTestHelper helper, int maxY) {
+		CopperGolem g = helper.spawnWithNoFreeWill(EntityTypes.COPPER_GOLEM, new BlockPos(3, 1, 5));
+		GolemService.changeProfession(helper.getLevel(), g, ChestSorterProfession.ID);
+		GolemData d = GolemData.get(g);
+		d.assignments.put(ChestSorterProfession.INPUT, helper.absolutePos(INPUT));
+		d.assignments.put("area_a", helper.absolutePos(new BlockPos(2, 0, 1)));
+		d.assignments.put("area_b", helper.absolutePos(new BlockPos(7, maxY, 3)));
+		d.autoSort = true;
+		GolemData.save(g, d);
+		helper.assertTrue(StoragePlan.replan(helper.getLevel(), g), "plan made");
+		return g;
+	}
+
+	private static boolean isChestCell(GolemMenu menu, int row, int col) {
+		return name(at(menu, row, col)).contains("\u203A");
+	}
+
+	@GameTest
+	public void doubleChestsAlongXAreOneColumnTwoRows(GameTestHelper helper) {
+		floor(helper);
+		helper.setBlock(INPUT, Blocks.CHEST);
+		for (int z = 1; z <= 2; z++) {
+			helper.setBlock(new BlockPos(2, 1, z), Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.NORTH).setValue(ChestBlock.TYPE, ChestType.LEFT));
+			helper.setBlock(new BlockPos(3, 1, z), Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.NORTH).setValue(ChestBlock.TYPE, ChestType.RIGHT));
+		}
+		CopperGolem g = plain(helper, 0);
+		helper.assertTrue(view(helper, g).blocks().size() == 1 && view(helper, g).blocks().get(0).chests().size() == 2, "one block of two double chests");
+		ServerPlayer p = player(helper, g);
+		GolemMenu menu = open(helper, g, p);
+		click(menu, p, 1, 0, 0, PICKUP);
+		helper.assertTrue(isChestCell(menu, 1, 0) && isChestCell(menu, 2, 0) && !isChestCell(menu, 1, 1),
+			"two doubles side by side along X (1 wide, 2 deep) are one column of two rows, not one row of two");
+		helper.succeed();
+	}
+
+	@GameTest
+	public void shiftRowsEqualPlannerUnitsInADeepBlock(GameTestHelper helper) {
+		floor(helper);
+		helper.setBlock(INPUT, Blocks.CHEST);
+		for (int x = 2; x <= 4; x++) for (int z = 1; z <= 2; z++) helper.setBlock(new BlockPos(x, 1, z), Blocks.CHEST);
+		CopperGolem g = plain(helper, 0);
+		helper.assertTrue(view(helper, g).blocks().size() == 1 && view(helper, g).blocks().get(0).d() == 2, "one block, 2 deep");
+		ServerPlayer p = player(helper, g);
+		GolemMenu menu = open(helper, g, p);
+		click(menu, p, 1, 0, 0, PICKUP);
+		click(menu, p, 4, 3, 0, PICKUP);
+		for (int row = 1; row <= 2; row++) {
+			click(menu, p, row, 1, 0, SHIFT);
+			java.util.List<ChestView> painted = new java.util.ArrayList<>();
+			for (ChestView c : view(helper, g).blocks().get(0).chests()) if (c.painted()) painted.add(c);
+			helper.assertTrue(painted.size() == 3, "a whole row of 3 painted, got " + painted.size());
+			int unit = painted.get(0).unit();
+			for (ChestView c : view(helper, g).blocks().get(0).chests()) helper.assertTrue(c.painted() == (c.unit() == unit), "painted chests are exactly one planner unit");
+			click(menu, p, row, 1, 1, SHIFT);
+			helper.assertTrue(painted(helper, g, 0) == 0, "shift+right hands the same row back");
+		}
+		helper.succeed();
+	}
+
+	@GameTest
+	public void applyAfterChangeShowsNewComparison(GameTestHelper helper) {
+		CopperGolem g = hall(helper);
+		ServerPlayer p = player(helper, g);
+		GolemMenu menu = open(helper, g, p);
+		click(menu, p, 0, 6, 0, PICKUP);
+		helper.assertTrue(StoragePlan.paint(helper.getLevel(), g, chest(helper, g, 1, 0).pos(), 3), "outside paint");
+		click(menu, p, 5, 2, 0, PICKUP);
+		helper.assertTrue(name(at(menu, 5, 2)).contains("Apply"), "still on the comparison after a changed hall");
+		helper.runAfterDelay(6, () -> { // past the double-click debounce
+			click(menu, p, 5, 2, 0, PICKUP);
+			helper.assertTrue(!name(at(menu, 5, 2)).contains("Apply"), "the second Apply installs the new preview and leaves the page");
+			helper.succeed();
+		});
 	}
 }

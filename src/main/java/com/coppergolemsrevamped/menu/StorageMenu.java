@@ -5,7 +5,6 @@ import com.coppergolemsrevamped.core.StoragePlanData;
 import com.coppergolemsrevamped.core.StoragePlanData.FillOrder;
 import com.coppergolemsrevamped.highlight.Highlight;
 import com.coppergolemsrevamped.highlight.Highlights;
-import com.coppergolemsrevamped.profession.chest_sorter.ChestSorterProfession;
 import com.coppergolemsrevamped.profession.chest_sorter.StorageCategories;
 import com.coppergolemsrevamped.profession.chest_sorter.StoragePlan;
 import com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.BlockView;
@@ -25,8 +24,6 @@ import org.jspecify.annotations.Nullable;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
-import net.minecraft.nbt.NbtOps;
-import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -71,6 +68,8 @@ final class StorageMenu {
 	/** Re-plan comparison: chests per category now and after the re-plan (null until computed). */
 	int @Nullable [] oldCounts;
 	int @Nullable [] newCounts;
+	/** The previewed plan the Apply button installs. */
+	private StoragePlan.@Nullable Preview pending;
 
 	StorageMenu(GolemMenu m) {
 		this.m = m;
@@ -411,41 +410,43 @@ final class StorageMenu {
 		p.sendSystemMessage(Component.literal("Block " + (bv.index() + 1) + " is shown for " + FLASH_TICKS / 20 + " seconds."));
 	}
 
-	/** Paints (or, with the eraser, hands back) every chest in the list; tells the player when the area is not loaded. */
+	/** Paints (or, with the eraser, hands back) every chest in the list in one batch; tells the player why when it is refused. */
 	private void paintAll(ServerPlayer p, List<ChestView> list) {
-		boolean ok = true;
-		for (ChestView c : list) ok &= apply(c.pos(), true);
-		if (!ok) notLoaded(p);
+		edit(p, list, true);
 	}
 
-	/** One chest with the current brush ({@code paint}) or handed back to the golem. */
-	private boolean apply(BlockPos pos, boolean paint) {
-		if (paint && brush != BRUSH_ERASER) return StoragePlan.paint(level(), m.golem(), pos, brush);
-		return StoragePlan.unpaint(level(), m.golem(), pos);
+	/**
+	 * One batch edit of {@code list}: paint with the brush ({@code paint} and a category brush) or hand back to the golem.
+	 * All or nothing in {@link StoragePlan}; each refusal has its own message.
+	 */
+	private void edit(ServerPlayer p, List<ChestView> list, boolean paint) {
+		List<BlockPos> pos = new ArrayList<>();
+		for (ChestView c : list) pos.add(c.pos());
+		StoragePlan.EditResult r = paint && brush != BRUSH_ERASER
+			? StoragePlan.paint(level(), m.golem(), pos, brush) : StoragePlan.unpaint(level(), m.golem(), pos);
+		String msg = switch (r) {
+			case OK -> null;
+			case NOT_LOADED -> "Part of the area is not loaded, nothing was changed.";
+			case NOT_IN_AREA -> "A chest is no longer in the area (the hall changed), nothing was changed.";
+			case NO_AREA -> "The golem has no input chest or area any more.";
+			case BAD_CATEGORY -> "That category does not exist.";
+		};
+		if (msg != null) p.sendSystemMessage(Component.literal(msg));
 	}
 
 	// ---- block page ----
 
-	/** A block's chests laid out as faces (rows: one layer at one depth) times columns (along the long axis). */
+	/**
+	 * A block's chests laid out as faces (rows: one layer at one depth) times columns (along the long axis), using the
+	 * planner's axis and signs from {@link BlockView} (so double chests, which count with both halves there, are laid
+	 * out like the planner sees them). A chest's row for shift-click is {@link ChestView#unit}.
+	 */
 	private record Grid(List<ChestView> chests, int[] face, int[] col, int faces, int cols) {}
 
 	private Grid grid(BlockView bv) {
 		List<ChestView> chests = bv.chests();
-		int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
-		for (ChestView c : chests) {
-			minX = Math.min(minX, c.pos().getX());
-			maxX = Math.max(maxX, c.pos().getX());
-			minZ = Math.min(minZ, c.pos().getZ());
-			maxZ = Math.max(maxZ, c.pos().getZ());
-		}
-		boolean xLong = maxX - minX >= maxZ - minZ;
-		int longMin = xLong ? minX : minZ, longMax = xLong ? maxX : maxZ;
-		int otherMin = xLong ? minZ : minX, otherMax = xLong ? maxZ : maxX;
-		BlockPos in = GolemData.get(m.golem()).assignments.get(ChestSorterProfession.INPUT);
-		int inLong = in == null ? 0 : xLong ? in.getX() : in.getZ();
-		int inOther = in == null ? 0 : xLong ? in.getZ() : in.getX();
-		int longSign = inLong * 2 <= longMin + longMax ? 1 : -1;
-		int otherSign = inOther * 2 <= otherMin + otherMax ? 1 : -1;
+		boolean xLong = bv.xLong();
+		int longSign = bv.longSign(), otherSign = bv.otherSign();
 		int n = chests.size();
 		long[] faceKey = new long[n];
 		int[] longKey = new int[n];
@@ -488,14 +489,10 @@ final class StorageMenu {
 			if (f / VIEW_ROWS != faceChunk || c / VIEW_COLS != colChunk) continue;
 			ChestView cv = g.chests().get(i);
 			List<ChestView> row = new ArrayList<>();
-			for (int j = 0; j < g.chests().size(); j++) {
-				if (columns ? g.col()[j] == c : g.face()[j] == f) row.add(g.chests().get(j));
-			}
+			for (ChestView o : g.chests()) if (o.unit() == cv.unit()) row.add(o);
 			set(cells, 1 + f % VIEW_ROWS, c % VIEW_COLS, icon(chestCell(level, cv, i + 1, columns), (Cell.InputControl) (p, b, in) -> {
 				boolean shift = in == ContainerInput.QUICK_MOVE;
-				boolean ok = true;
-				for (ChestView t : shift ? row : List.of(cv)) ok &= apply(t.pos(), b == 0);
-				if (!ok) notLoaded(p);
+				edit(p, shift ? row : List.of(cv), b == 0);
 				refresh();
 			}));
 		}
@@ -606,47 +603,37 @@ final class StorageMenu {
 
 	// ---- re-plan comparison ----
 
-	private static StoragePlanData copy(StoragePlanData d) {
-		Tag t = StoragePlanData.CODEC.encodeStart(NbtOps.INSTANCE, d).getOrThrow();
-		return StoragePlanData.CODEC.parse(NbtOps.INSTANCE, t).getOrThrow();
-	}
-
 	/**
-	 * Computes the new plan without keeping it: {@link StoragePlan} has no preview, so the stored plan data is copied,
-	 * {@code replan} runs, the counts are read and the copy is put back. Same tick, so nothing else sees the interim.
+	 * Shows the comparison of the current layout with {@link StoragePlan#preview} (the live plan is untouched). Apply
+	 * installs exactly this preview, or, when the hall changed meanwhile, shows the new comparison instead.
 	 */
 	private void startReplan(ServerPlayer p) {
-		View v = view();
-		int cats = StorageCategories.ALL.size();
-		int[] old = new int[cats];
-		List<BlockPos> all = new ArrayList<>();
-		for (BlockView b : v.blocks()) for (ChestView c : b.chests()) {
-			old[c.cat()]++;
-			all.add(c.pos());
-		}
-		GolemData data = GolemData.get(m.golem());
-		StoragePlanData snapshot = copy(data.storage);
-		boolean ok = StoragePlan.replan(level(), m.golem());
-		int[] now = new int[cats];
-		if (ok) {
-			GolemData after = GolemData.get(m.golem());
-			for (BlockPos pos : all) {
-				Integer code = after.storage.plan.get(pos.asLong());
-				now[code == null ? StorageCategories.OVERFLOW : StoragePlanData.catOf(code)]++;
-			}
-		}
-		data = GolemData.get(m.golem());
-		data.storage = snapshot;
-		GolemData.save(m.golem(), data);
-		if (!ok) {
+		if (!preview()) {
 			notLoaded(p);
 			refresh();
 			return;
 		}
-		oldCounts = old;
-		newCounts = now;
 		page = Page.REPLAN;
 		refresh();
+	}
+
+	/** Computes {@link #pending} and the old/new counts; false when the area is not loaded or has no chest. */
+	private boolean preview() {
+		StoragePlan.Preview pv = StoragePlan.preview(level(), m.golem());
+		if (pv == null) return false;
+		int[] old = new int[StorageCategories.ALL.size()];
+		for (BlockView b : view().blocks()) for (ChestView c : b.chests()) old[c.cat()]++;
+		pending = pv;
+		oldCounts = old;
+		newCounts = pv.categoryChests().clone();
+		return true;
+	}
+
+	private void leaveReplan() {
+		pending = null;
+		oldCounts = null;
+		newCounts = null;
+		page = Page.OVERVIEW;
 	}
 
 	private void replanPage(Cell[] cells) {
@@ -668,19 +655,22 @@ final class StorageMenu {
 				lore(chests(old[cat]) + " now, " + chests(now[cat]) + " after the re-plan"), diff, now[cat]));
 		}
 		set(cells, 5, 2, icon(item(Items.CONCRETE.lime(), name("Apply the new layout", ChatFormatting.GREEN),
-			lore("Re-plans the hall as shown"), false, 1), (p, b) -> {
-				if (!StoragePlan.replan(level(), m.golem())) notLoaded(p);
-				else p.sendSystemMessage(Component.literal("The hall was re-planned."));
-				oldCounts = null;
-				newCounts = null;
-				page = Page.OVERVIEW;
+			lore("Installs exactly the layout shown"), false, 1), (p, b) -> {
+				StoragePlan.Preview pv = pending;
+				if (pv != null && StoragePlan.apply(level(), m.golem(), pv)) {
+					p.sendSystemMessage(Component.literal("The hall was re-planned."));
+					leaveReplan();
+				} else if (preview()) {
+					p.sendSystemMessage(Component.literal("The hall changed \u2014 here is the new comparison."));
+				} else {
+					notLoaded(p);
+					leaveReplan();
+				}
 				refresh();
 			}));
 		set(cells, 5, 6, icon(item(Items.CONCRETE.red(), name("Keep the old layout", ChatFormatting.RED),
 			lore("Changes nothing"), false, 1), (p, b) -> {
-				oldCounts = null;
-				newCounts = null;
-				page = Page.OVERVIEW;
+				leaveReplan();
 				refresh();
 			}));
 	}
@@ -729,16 +719,10 @@ final class StorageMenu {
 			return;
 		}
 		GolemData.save(m.golem(), d);
-		int here = 0;
-		for (Long key : d.storage.plan.keySet()) {
-			BlockPos canon = StoragePlan.canonical(level(), m.golem(), BlockPos.of(key));
-			if (canon == null) continue;
-			here++;
-		}
-		// the plan view is cached for a few ticks; an unpaint of a chest that has no paint changes nothing but drops that cache
-		for (Long key : d.storage.plan.keySet()) {
-			if (!d.storage.painted.containsKey(key) && StoragePlan.unpaint(level(), m.golem(), BlockPos.of(key))) break;
-		}
+		StoragePlan.invalidate(m.golem());
+		List<BlockPos> keys = new ArrayList<>();
+		for (Long key : d.storage.plan.keySet()) keys.add(BlockPos.of(key));
+		int here = StoragePlan.countPresent(level(), m.golem(), keys);
 		p.sendSystemMessage(Component.literal("Loaded slot " + (slot + 1) + ": " + here + " of its " + chests(d.storage.plan.size())
 			+ " are in the area" + (here < d.storage.plan.size() ? "; the rest is re-planned by the golem." : ".")));
 		refresh();
