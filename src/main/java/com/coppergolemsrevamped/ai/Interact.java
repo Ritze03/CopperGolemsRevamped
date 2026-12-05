@@ -14,6 +14,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.util.Mth;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.animal.golem.CopperGolem;
@@ -115,20 +116,46 @@ public final class Interact {
 	}
 
 	/**
-	 * No other full collision block between {@code from} (the golem's eyes) and the centre of {@code target}: sampled every
-	 * quarter block, the target's own block excluded. Why: no reach through floors or ceilings.
+	 * An L-shaped open path from {@code from} (the golem's eyes) to {@code target}: either (a) up/down the golem's own
+	 * column to the target's height, then sideways into the target, or (b) sideways at eye height into the target's
+	 * column, then along it to the target. Passes if either leg path has no full collision block (the target's own block
+	 * excluded; the blocks the golem stands on or the target rests on are never on a leg). A diagonal spot may use either
+	 * corner column. Why: no reach through floors or ceilings, but a straight line would cut through the blocks directly
+	 * below or above the target and through the golem's own support.
 	 */
 	static boolean openLine(Level level, Vec3 from, BlockPos target) {
-		Vec3 to = Vec3.atCenterOf(target);
-		int steps = Math.max(1, (int) Math.ceil(from.distanceTo(to) * 4));
-		BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-		for (int i = 0; i <= steps; i++) {
-			Vec3 p = from.lerp(to, (double) i / steps);
-			m.set(p.x, p.y, p.z);
-			if (m.equals(target) || !loaded(level, m)) continue;
-			if (level.getBlockState(m).isCollisionShapeFullBlock(level, m)) return false;
+		int sx = Mth.floor(from.x), sz = Mth.floor(from.z), ey = Mth.floor(from.y);
+		int tx = target.getX(), ty = target.getY(), tz = target.getZ();
+		int[][] corners = (sx != tx && sz != tz) ? new int[][] {{tx, sz}, {sx, tz}} : new int[][] {{sx, sz}};
+		for (int[] c : corners) {
+			// (a) vertical in the golem column to the target height (the corner cell is a diagonal's sideways step)
+			if (columnFree(level, sx, sz, ey, ty, true, target) && cellFree(level, c[0], ty, c[1], target)) return true;
+			// (b) sideways at eye height (via the corner), then along the target column
+			if (cellFree(level, c[0], ey, c[1], target) && cellFree(level, tx, ey, tz, target)
+				&& columnFree(level, tx, tz, ey, ty, false, target)) return true;
+		}
+		return false;
+	}
+
+	private static boolean cellFree(Level level, int x, int y, int z, BlockPos target) {
+		BlockPos p = new BlockPos(x, y, z);
+		return p.equals(target) || !loaded(level, p) || !level.getBlockState(p).isCollisionShapeFullBlock(level, p);
+	}
+
+	/** Cells of column (x, z) from just beside {@code fromY} to {@code toY}, {@code toY} included or not. */
+	private static boolean columnFree(Level level, int x, int z, int fromY, int toY, boolean includeEnd, BlockPos target) {
+		int dir = Integer.signum(toY - fromY);
+		int end = includeEnd ? toY : toY - dir;
+		for (int y = fromY + dir; dir != 0 && (dir > 0 ? y <= end : y >= end); y += dir) {
+			if (!cellFree(level, x, y, z, target)) return false;
 		}
 		return true;
+	}
+
+	/** {@link #openLine} for a golem that has arrived: from its block's own eye height, and not needed at the target's height. */
+	private static boolean arrivedOpen(Level level, CopperGolem golem, BlockPos target) {
+		BlockPos f = golem.blockPosition();
+		return f.getY() == target.getY() || openLine(level, Vec3.atBottomCenterOf(f).add(0, golem.getEyeHeight(), 0), target);
 	}
 
 	/**
@@ -325,7 +352,7 @@ public final class Interact {
 			st.reset();
 			st.target = target.immutable();
 		}
-		if (inReach(golem, target) || (st.legacy && nearReach(golem, target)) || (st.tall && tallReach(golem, target, vReach) && openLine(level, golem.getEyePosition(), target))) {
+		if (inReach(golem, target) || (st.legacy && nearReach(golem, target)) || (st.tall && tallReach(golem, target, vReach) && arrivedOpen(level, golem, target))) {
 			golem.getNavigation().stop();
 			st.repath = 0;
 			return true;

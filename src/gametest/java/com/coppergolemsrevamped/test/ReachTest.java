@@ -67,6 +67,44 @@ public class ReachTest {
 		});
 	}
 
+	/** A 4-high barrel stack (full blocks): the sorter reaches the top barrel from the floor. */
+	@GameTest(maxTicks = 600)
+	public void reachesTheTopOfABarrelStack(GameTestHelper helper) {
+		floor(helper);
+		for (int y = 1; y <= 4; y++) helper.setBlock(new BlockPos(6, y, 2), Blocks.BARREL);
+		CopperGolem golem = helper.spawn(EntityTypes.COPPER_GOLEM, new BlockPos(3, 1, 5));
+		BlockPos target = helper.absolutePos(new BlockPos(6, 4, 2));
+		Interact.Approach st = new Interact.Approach();
+		helper.succeedWhen(() -> helper.assertTrue(Interact.approach(helper.getLevel(), golem, target, st, 1.0, 6), "not in reach yet"));
+	}
+
+	/** Golem on a 3-high ledge, chest 3 below in the next column: reached (the golem's own support is not in the way). */
+	@GameTest(maxTicks = 300)
+	public void reachesAChestBelowFromALedge(GameTestHelper helper) {
+		floor(helper);
+		for (int x = 2; x <= 4; x++) for (int z = 2; z <= 4; z++) for (int y = 1; y <= 3; y++) helper.setBlock(new BlockPos(x, y, z), Blocks.STONE);
+		helper.setBlock(new BlockPos(5, 1, 3), Blocks.CHEST);
+		CopperGolem golem = helper.spawn(EntityTypes.COPPER_GOLEM, new BlockPos(4, 4, 3));
+		BlockPos target = helper.absolutePos(new BlockPos(5, 1, 3));
+		Interact.Approach st = new Interact.Approach();
+		helper.succeedWhen(() -> helper.assertTrue(Interact.approach(helper.getLevel(), golem, target, st, 1.0, 6), "not in reach yet"));
+	}
+
+	/** A chest boxed in by barrels on its four sides: the golem arrives on a diagonal at the same height without a stuck timeout. */
+	@GameTest(maxTicks = 150)
+	public void diagonalSpotAtSameHeightArrivesPromptly(GameTestHelper helper) {
+		floor(helper);
+		helper.setBlock(new BlockPos(6, 1, 2), Blocks.CHEST);
+		helper.setBlock(new BlockPos(5, 1, 2), Blocks.BARREL);
+		helper.setBlock(new BlockPos(7, 1, 2), Blocks.BARREL);
+		helper.setBlock(new BlockPos(6, 1, 1), Blocks.BARREL);
+		helper.setBlock(new BlockPos(6, 1, 3), Blocks.BARREL);
+		CopperGolem golem = helper.spawn(EntityTypes.COPPER_GOLEM, new BlockPos(3, 1, 5));
+		BlockPos target = helper.absolutePos(new BlockPos(6, 1, 2));
+		Interact.Approach st = new Interact.Approach();
+		helper.succeedWhen(() -> helper.assertTrue(Interact.approach(helper.getLevel(), golem, target, st, 1.0, 6), "not in reach yet"));
+	}
+
 	/** vReach 0 never takes a tall spot: a chest above a slab is never "reached" from below. */
 	@GameTest(maxTicks = 400)
 	public void approachWithoutReachNeverUsesTallSpot(GameTestHelper helper) {
