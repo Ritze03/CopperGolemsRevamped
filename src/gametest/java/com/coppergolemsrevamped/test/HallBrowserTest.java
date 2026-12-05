@@ -382,6 +382,85 @@ public class HallBrowserTest {
 		helper.succeed();
 	}
 
+	@GameTest
+	public void searchTextDecodingAndLimits(GameTestHelper helper) {
+		helper.assertTrue(HallMenu.decodeSearch(":").isEmpty(), "sentinel alone clears");
+		helper.assertTrue(HallMenu.decodeSearch(":jack o\\'lantern").equals("jack o'lantern"), "dialog escapes are undone");
+		helper.assertTrue(HallMenu.decodeSearch(":a\\\\b\\\"c").equals("a\\b\"c"), "backslash and quote");
+		helper.assertTrue(HallMenu.decodeSearch("jack o'lantern").equals("jack o'lantern") && HallMenu.decodeSearch("a\\b").equals("a\\b"), "chat text is used as typed");
+		CopperGolem g = hallA(helper);
+		ServerPlayer p = player(helper, g);
+		HallMenu.setSearch(p, "x".repeat(80));
+		HallMenu menu = open(p);
+		helper.assertTrue(menu.search().length() == HallMenu.MAX_SEARCH, "search capped at 50");
+		helper.assertTrue(HallMenu.searchDialog("x".repeat(80)) != null, "dialog with an over-long initial still parses");
+		helper.succeed();
+	}
+
+	@GameTest
+	public void idSearchMatchesThePathOrAFullId(GameTestHelper helper) {
+		CopperGolem g = hallA(helper);
+		ServerPlayer p = player(helper, g);
+		put(helper, new BlockPos(2, 1, 1), 0, new ItemStack(Items.DIRT, 1));
+		HallMenu.setSearch(p, "mine");
+		helper.assertTrue(items(open(p)).isEmpty() || !items(open(p)).contains("Dirt"), "'mine' is not matched by the namespace");
+		HallMenu.setSearch(p, "minecraft:di");
+		helper.assertTrue(items(open(p)).contains("Dirt"), "a full id prefix matches");
+		HallMenu.setSearch(p, "irt");
+		helper.assertTrue(items(open(p)).contains("Dirt"), "the id path matches");
+		helper.succeed();
+	}
+
+	@GameTest
+	public void loreIsTrimmedBelowTheLimit(GameTestHelper helper) {
+		CopperGolem g = hallA(helper);
+		ServerPlayer p = player(helper, g);
+		ItemStack s = new ItemStack(Items.DIRT, 1);
+		List<Component> many = new ArrayList<>();
+		for (int i = 0; i < 256; i++) many.add(Component.literal("l" + i));
+		s.set(DataComponents.LORE, new net.minecraft.world.item.component.ItemLore(many));
+		put(helper, new BlockPos(2, 1, 1), 0, s);
+		HallMenu menu = open(p);
+		int slot = -1;
+		for (int i = 9; i < 54; i++) if (!menu.slots.get(i).getItem().isEmpty()) slot = i;
+		helper.assertTrue(slot > 0 && tooltip(menu.slots.get(slot).getItem()).contains("Total: 1"), "item with 256 lore lines still gets its lines");
+		helper.succeed();
+	}
+
+	@GameTest
+	public void secondClickReplacesTheFirstFlash(GameTestHelper helper) {
+		CopperGolem g = hallA(helper);
+		ServerPlayer p = player(helper, g);
+		put(helper, new BlockPos(2, 1, 1), 0, new ItemStack(Items.APPLE, 1));
+		put(helper, new BlockPos(5, 1, 1), 0, new ItemStack(Items.DIRT, 1));
+		HallMenu menu = open(p);
+		int a = -1, d = -1;
+		for (int i = 9; i < 54; i++) {
+			if (name(menu, i).equals("Apple")) a = i;
+			if (name(menu, i).equals("Dirt")) d = i;
+		}
+		Highlights.flash(p, List.of(Highlight.block(helper.absolutePos(new BlockPos(0, 1, 0)), 0xFFFFAA00, true, 0.01)), 200); // a Show flash stays
+		click(menu, p, a, 0, ContainerInput.PICKUP);
+		click(menu, p, d, 0, ContainerInput.PICKUP);
+		Set<BlockPos> got = new HashSet<>();
+		for (Highlight h : Highlights.wanted(p)) got.add(h.a());
+		helper.assertTrue(got.equals(Set.of(helper.absolutePos(new BlockPos(5, 1, 1)), helper.absolutePos(new BlockPos(0, 1, 0)))), "only the last browser flash and the Show flash: " + got);
+		Highlights.forget(p);
+		helper.succeed();
+	}
+
+	@GameTest
+	public void doubleChestHalfNeedsItsPartner(GameTestHelper helper) {
+		CopperGolem g = hallA(helper);
+		ServerPlayer p = player(helper, g);
+		// a lone LEFT half (stale state, no partner): listed as a single container with one position
+		helper.setBlock(new BlockPos(2, 1, 1), Blocks.CHEST.defaultBlockState().setValue(ChestBlock.TYPE, ChestType.LEFT));
+		chestAt(helper, new BlockPos(2, 1, 1)).setItem(0, new ItemStack(Items.DIRT, 1));
+		var l = HallBrowser.resolve(p, null).listing();
+		helper.assertTrue(HallBrowser.positions(l, l.entries().get(0)).size() == 1, "no phantom partner position");
+		helper.succeed();
+	}
+
 	// ---- safety ----
 
 	private static List<String> contents(GameTestHelper helper, BlockPos... rels) {
@@ -411,7 +490,7 @@ public class HallBrowserTest {
 				if (in == ContainerInput.QUICK_CRAFT) continue; // a drag is built from several packets and never reaches a slot (mayPlace is false)
 				for (int slot = 0; slot < 54; slot++) {
 					if (slot >= 9 && slot != 9 && slot != 10 && slot != 22 && slot != 53) continue; // bar, first items, centre, last
-					for (int button = 0; button < 2; button++) {
+					for (int button : in == ContainerInput.SWAP ? new int[] {0, 1, 2, 3, 4, 5, 6, 7, 8, 40} : new int[] {0, 1}) {
 						if (in == ContainerInput.PICKUP || in == ContainerInput.QUICK_MOVE) {
 							if (slot == 0 || slot == 1 || slot == 8 || slot == 3 || slot == 5) continue; // controls: tested elsewhere (would open dialogs / change state)
 						}

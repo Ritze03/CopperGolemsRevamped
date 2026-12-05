@@ -42,7 +42,7 @@ public final class HighlightCommand {
 			.then(Commands.literal("search")
 				.executes(c -> search(c.getSource().getPlayerOrException(), ""))
 				.then(Commands.argument("text", StringArgumentType.greedyString())
-					.executes(c -> search(c.getSource().getPlayerOrException(), StringArgumentType.getString(c, "text")))))
+					.executes(c -> search(c.getSource().getPlayerOrException(), HallMenu.decodeSearch(StringArgumentType.getString(c, "text"))))))
 			.then(Commands.literal("set")
 				.then(single("show", HighlightCommand::setShow))
 				.then(single("range", HighlightCommand::setRange))

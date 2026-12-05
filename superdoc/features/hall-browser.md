@@ -17,7 +17,7 @@ cannot update a list live; a chest menu does all of that and refreshes in place.
 |---|---|
 | `/cg`, `/coppergolem` | opens the browser (`HighlightCommand:openBrowser` -> `HallMenu:open`) |
 | `/cg settings` | the old settings dialog (`HighlightCommand:openSettings`) |
-| `/cg search <text>` | stores the search (blank = clear), page 1, reopens the browser; the search dialog's Submit runs it (`dynamic/run_command`, template `coppergolem search $(query)`) |
+| `/cg search <text>` | stores the search (blank = clear), page 1, reopens the browser. The search dialog's Submit runs it through `dynamic/run_command` with the template `coppergolem search :$(query)`: the leading `:` is a sentinel (an empty input would leave no argument and fail to parse) and marks the dialog path, where the server strips it and undoes the client's escaping of `" ' \\` (`HallMenu:decodeSearch`). Chat text is used as typed. A stored search is capped at 50 characters (the dialog's input limit) |
 | `/cg set ...` | unchanged, see [highlights.md](highlights.md) (the settings dialog's Save template still works) |
 
 ## Layout
@@ -40,24 +40,27 @@ A hall with no items (or no match for the search) shows a paper note in the same
 
 An entry is one item with its components (stacks merge exactly like vanilla: same item and same components); items with different
 components (a renamed stick) are separate entries. The cell is a display copy of the item (components kept, so the tooltip shows its
-own name and enchantments, marked by `core/DisplayItems:mark`) with count `min(total, 99)` (`MAX_STACK_SIZE` 99 when above 64, like
-the storage menu's badges; damageable items cap at their own stack size because a damageable item cannot be stackable). Lore appended
+own name and enchantments, marked by `core/DisplayItems:mark`) with count `min(total, 99)` (the `MAX_STACK_SIZE` component is set to 99 when the count exceeds the item's own max stack size, like
+the storage menu's badges; items with a `MAX_DAMAGE` component cap at their own stack size because a damageable item cannot be stackable). The item's own lore is trimmed so the total stays within `ItemLore.MAX_LINES`. Lore appended
 after the item's own: "Total: N (x stacks)", "In K chests", "Click: highlight the chests", "Shift-click: highlight and list positions in chat".
 
-Click: `Highlights.flash` of every chest holding the item (both halves of a double chest, through walls, 200 ticks, gold `0xFFFFD700`,
+Click: the previous browser flash is dropped (`Highlights:unflash`; other flashes such as Show stay), then `Highlights.flash` of every chest holding the item (both halves of a double chest, through walls, 200 ticks, gold `0xFFFFD700`,
 inflate 0.012 so it never z-fights the Show flash 0.01) and the chat line "Highlighted K chests with <item>". Shift-click also lists up
 to 10 chests ("x y z: count") and "... and N more.".
 
-Search: case-insensitive substring of the item's display name or its registry id; blank = all.
+Search: case-insensitive substring of the item's English display name (the server's language, not the client's) or its registry id path; a query containing `:` is matched against the full id (so "mine" does not match every vanilla item). Blank = all.
 
 ## Finding the hall (`menu/HallBrowser`)
+
+Privacy: any player can list any Auto-sort hall within 128 blocks. There is no permission or claims check, same as the rest of the mod.
 
 - Candidates are the `AutoSorters` registry entries of the player's dimension ([storage-plan.md](storage-plan.md), [highlights.md](highlights.md)) whose area
   box is within 128 blocks of the player (distance to the nearest point of the box) and whose area is loaded (`StoragePlan:areaLoaded`).
   The nearest wins (ties: smaller golem UUID). Chunks are never loaded and no plan is synced: the scan only reads containers.
 - Containers: every chest and barrel of the box plus the input chest (decision: the input chest is part of the hall, so it is included
   and counted, not a separate note); a double chest is one container with both halves listed.
-- Listing cache: one scan per hall per 20 ticks shared between viewers (`HallBrowser:listing`); the open menu re-resolves and
+- A double chest half counts only when the neighbour is the same block with the opposite `TYPE` and the same `FACING`, and a chest whose other half's chunk is not loaded is skipped (the input chest can lie outside the box), so no chunk is ever loaded.
+- Listing cache: one scan per hall per 20 ticks shared between viewers (`HallBrowser:listing`; entries older than 200 ticks are evicted); the open menu re-resolves and
   repaints every 20 ticks (`HallMenu:broadcastChanges`), keeping page, search and sort.
 - An open menu keeps its hall until the player is more than 160 blocks away (hysteresis against flicker at 128), then it shows the
   "No storage hall nearby" state, as it does after a dimension change (the registry lookup is per dimension). Nothing crashes.

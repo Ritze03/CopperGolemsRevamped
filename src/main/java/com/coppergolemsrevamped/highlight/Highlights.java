@@ -121,6 +121,15 @@ public final class Highlights {
 		for (Highlight h : highlights) m.put(h, until);
 	}
 
+	/** Drops exactly these highlights from the player's flash channel (others, e.g. the Show flash, stay). */
+	public static void unflash(ServerPlayer player, Collection<Highlight> highlights) {
+		PlayerState st = STATES.get(player.getUUID());
+		Map<Highlight, Long> m = st == null ? null : st.channels.get(FLASH);
+		if (m == null) return;
+		m.keySet().removeAll(highlights);
+		if (m.isEmpty()) st.channels.remove(FLASH);
+	}
+
 	/** The highlights that should be on screen for the player now (all channels, expired dropped, capped). */
 	public static List<Highlight> wanted(ServerPlayer player) {
 		PlayerState st = STATES.get(player.getUUID());

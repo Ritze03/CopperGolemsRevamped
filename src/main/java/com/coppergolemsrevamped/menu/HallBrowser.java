@@ -45,6 +45,8 @@ public final class HallBrowser {
 	public static final double KEEP_RANGE = 160;
 	/** The listing of a hall is shared between viewers and rebuilt at most this often. */
 	public static final int CACHE_TICKS = 20;
+	/** Cached listings older than this are dropped (halls nobody looks at any more). */
+	static final int EVICT_TICKS = 200;
 
 	private HallBrowser() {}
 
@@ -70,8 +72,10 @@ public final class HallBrowser {
 			return name;
 		}
 
+		/** Name substring; the registry id path, or the full id when the query has a ':' (so "mine" does not match every vanilla item). */
 		boolean matches(String lowerQuery) {
-			return lowerQuery.isEmpty() || name.toLowerCase(Locale.ROOT).contains(lowerQuery) || id.contains(lowerQuery);
+			if (lowerQuery.isEmpty() || name.toLowerCase(Locale.ROOT).contains(lowerQuery)) return true;
+			return (lowerQuery.indexOf(':') >= 0 ? id : id.substring(id.indexOf(':') + 1)).contains(lowerQuery);
 		}
 	}
 
@@ -139,6 +143,7 @@ public final class HallBrowser {
 		long now = level.getGameTime();
 		Listing l = CACHE.get(hall.golem());
 		if (l != null && now >= l.tick() && now - l.tick() < CACHE_TICKS && l.box().equals(hall.box())) return l;
+		CACHE.values().removeIf(c -> now < c.tick() || now - c.tick() > EVICT_TICKS);
 		l = scan(level, hall, now);
 		CACHE.put(hall.golem(), l);
 		return l;
@@ -167,9 +172,11 @@ public final class HallBrowser {
 		candidates.sort(Comparator.comparingLong(BlockPos::asLong)); // stable listing order
 		for (BlockPos p : candidates) {
 			if (seen.contains(p.asLong())) continue;
+			if (!com.coppergolemsrevamped.ai.Interact.loaded(level, p)) continue;
+			BlockPos other = otherHalf(level, p);
+			if (other != null && level.getChunkSource().getChunkNow(other.getX() >> 4, other.getZ() >> 4) == null) continue; // never load the other half's chunk
 			Container c = TransporterLogic.containerAt(level, p);
 			if (c == null) continue;
-			BlockPos other = otherHalf(level, p);
 			seen.add(p.asLong());
 			if (other != null) seen.add(other.asLong());
 			chests.add(new Chest(p, other, c));
@@ -205,7 +212,11 @@ public final class HallBrowser {
 	private static @Nullable BlockPos otherHalf(ServerLevel level, BlockPos p) {
 		BlockState st = level.getBlockState(p);
 		if (!(st.getBlock() instanceof ChestBlock) || !st.hasProperty(ChestBlock.TYPE) || st.getValue(ChestBlock.TYPE) == ChestType.SINGLE) return null;
-		return p.relative(ChestBlock.getConnectedDirection(st));
+		BlockPos o = p.relative(ChestBlock.getConnectedDirection(st));
+		BlockState os = level.getBlockState(o);
+		boolean pair = os.is(st.getBlock()) && os.getValue(ChestBlock.TYPE) == st.getValue(ChestBlock.TYPE).getOpposite()
+			&& os.getValue(ChestBlock.FACING) == st.getValue(ChestBlock.FACING);
+		return pair ? o : null;
 	}
 
 	// ---- search and sort ----

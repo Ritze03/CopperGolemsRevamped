@@ -69,11 +69,14 @@ public class HallMenu extends CellMenu {
 	}
 
 	private static final Map<UUID, State> STATES = new HashMap<>();
+	/** The highlights of each player's last browser flash. */
+	private static final Map<UUID, List<Highlight>> lastFlash = new HashMap<>();
 
 	public static void init() {
-		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> STATES.remove(handler.getPlayer().getUUID()));
+		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> { STATES.remove(handler.getPlayer().getUUID()); lastFlash.remove(handler.getPlayer().getUUID()); });
 		net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
 			STATES.clear();
+			lastFlash.clear();
 			HallBrowser.clearCache();
 		});
 	}
@@ -114,12 +117,26 @@ public class HallMenu extends CellMenu {
 	public static void setSearch(ServerPlayer player, String text) {
 		State s = state(player);
 		s.search = text.trim();
+		if (s.search.length() > MAX_SEARCH) s.search = s.search.substring(0, MAX_SEARCH).trim();
 		s.page = 0;
+	}
+
+	/** Longest search (the dialog's text input limit). */
+	public static final int MAX_SEARCH = 50;
+
+	/**
+	 * The text of {@code /cg search} as typed in chat or sent by the dialog. The dialog's template has a leading ':' sentinel
+	 * (an empty input would leave no argument), and the client escapes {@code " ' \} in an input value with a backslash, so
+	 * on that path the ':' is stripped and the escapes undone; chat text is used as typed.
+	 */
+	public static String decodeSearch(String raw) {
+		if (!raw.startsWith(":")) return raw;
+		return raw.substring(1).replaceAll("\\\\([\"'\\\\])", "$1");
 	}
 
 	private static Component title(@Nullable Found f) {
 		if (f == null) return Component.literal("Storage hall");
-		return Component.literal("Storage hall — " + f.listing().entries().size() + " item types");
+		return Component.literal("Storage hall - " + f.listing().entries().size() + " item types");
 	}
 
 	// ---- state ----
@@ -162,7 +179,8 @@ public class HallMenu extends CellMenu {
 				state.page = 0;
 				rebuild();
 			} else {
-				p.openDialog(Holder.direct(searchDialog(state.search)));
+				Dialog d = searchDialog(state.search);
+				if (d != null) p.openDialog(Holder.direct(d));
 			}
 		});
 		c[1] = new Cell.Icon(GolemIcon.plain(Items.HOPPER, GolemIcon.line("Sort: " + state.sort.label, ChatFormatting.YELLOW), List.of(
@@ -223,7 +241,7 @@ public class HallMenu extends CellMenu {
 		BlockPos in = f.hall().input();
 		if (in != null) lore.add(GolemIcon.line("Input chest: " + in.getX() + " " + in.getY() + " " + in.getZ()));
 		lore.add(GolemIcon.line(l.entries().size() + " item types, " + items + " items"));
-		lore.add(GolemIcon.line(l.chests().size() + " containers (input chest included)"));
+		lore.add(GolemIcon.line(l.chests().size() + " containers, including the input chest"));
 		lore.add(GolemIcon.line((int) f.distance() + " blocks away"));
 		return GolemIcon.plain(Items.CHEST, GolemIcon.line("Storage hall", ChatFormatting.GOLD), lore, false);
 	}
@@ -234,11 +252,12 @@ public class HallMenu extends CellMenu {
 	 */
 	static ItemStack itemIcon(Entry e, Found f) {
 		ItemStack s = e.proto.copy();
-		boolean stackable = !s.isDamageableItem();
+		boolean stackable = !s.has(DataComponents.MAX_DAMAGE);
 		int count = (int) Math.max(1, Math.min(e.total, stackable ? 99 : s.getMaxStackSize()));
 		if (count > s.getMaxStackSize()) s.set(DataComponents.MAX_STACK_SIZE, 99);
 		s.setCount(count);
 		List<Component> lore = new ArrayList<>(s.getOrDefault(DataComponents.LORE, ItemLore.EMPTY).lines());
+		while (lore.size() > ItemLore.MAX_LINES - 4) lore.remove(lore.size() - 1); // ItemLore throws above MAX_LINES
 		lore.add(GolemIcon.line("Total: " + e.total + " (" + e.stacks + (e.stacks == 1 ? " stack)" : " stacks)"), ChatFormatting.WHITE));
 		lore.add(GolemIcon.line("In " + e.perChest.size() + (e.perChest.size() == 1 ? " chest" : " chests")));
 		lore.add(GolemIcon.line("Click: highlight the chests", ChatFormatting.YELLOW));
@@ -255,6 +274,8 @@ public class HallMenu extends CellMenu {
 		HallBrowser.Listing l = found.listing();
 		List<Highlight> hs = new ArrayList<>();
 		for (BlockPos pos : HallBrowser.positions(l, e)) hs.add(Highlight.block(pos, FLASH_COLOR, true, FLASH_INFLATE));
+		Highlights.unflash(p, lastFlash.getOrDefault(p.getUUID(), List.of())); // the previous browser flash goes, other flashes stay
+		lastFlash.put(p.getUUID(), hs);
 		Highlights.flash(p, hs, FLASH_TICKS);
 		int k = e.perChest.size();
 		p.sendSystemMessage(Component.literal("Highlighted " + k + (k == 1 ? " chest" : " chests") + " with " + e.name() + "."));
@@ -281,15 +302,15 @@ public class HallMenu extends CellMenu {
 		q.addProperty("type", "minecraft:text");
 		q.addProperty("key", "query");
 		q.addProperty("label", "Item name (empty shows everything)");
-		q.addProperty("initial", current);
-		q.addProperty("max_length", 50);
+		q.addProperty("initial", current.length() > MAX_SEARCH ? current.substring(0, MAX_SEARCH) : current);
+		q.addProperty("max_length", MAX_SEARCH);
 		inputs.add(q);
 		root.add("inputs", inputs);
 		JsonObject submit = new JsonObject();
 		submit.addProperty("label", "Search");
 		JsonObject action = new JsonObject();
 		action.addProperty("type", "minecraft:dynamic/run_command");
-		action.addProperty("template", "coppergolem search $(query)");
+		action.addProperty("template", "coppergolem search :$(query)");
 		submit.add("action", action);
 		JsonArray actions = new JsonArray();
 		actions.add(submit);
