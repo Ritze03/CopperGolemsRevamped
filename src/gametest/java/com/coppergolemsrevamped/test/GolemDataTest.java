@@ -268,4 +268,34 @@ public class GolemDataTest {
 		helper.getLevel().setBlock(far, Blocks.AIR.defaultBlockState(), 3); // leave no chest behind in a far chunk
 		helper.succeed();
 	}
+
+	/** The far-target chat note: only beyond 32 blocks and never for the Transporter. */
+	@GameTest
+	public void farTargetNoteIsForNonTransportersOnly(GameTestHelper helper) {
+		var lumber = CopperGolemsRevamped.id("lumber");
+		helper.assertTrue(AssignMode.farNote(lumber, 20) == null, "near: no note");
+		String note = AssignMode.farNote(lumber, 100.4);
+		helper.assertTrue(note != null && note.startsWith("100 blocks away") && note.contains("only the Transporter walks there"), "far: " + note);
+		helper.assertTrue(AssignMode.farNote(CopperGolemsRevamped.id("transporter"), 500) == null, "the Transporter walks, no note");
+		helper.succeed();
+	}
+
+	/** An unloaded far target shows "Waiting: target not loaded" for a generic-status profession, never for the Transporter. */
+	@GameTest
+	public void unloadedTargetStatus(GameTestHelper helper) {
+		CopperGolem golem = helper.spawn(EntityTypes.COPPER_GOLEM, new BlockPos(1, 1, 1));
+		GolemService.changeProfession(helper.getLevel(), golem, CopperGolemsRevamped.id("cleaner"));
+		BlockPos far = helper.absolutePos(new BlockPos(1, 1, 1)).offset(4096, 0, 4096);
+		helper.assertTrue(!helper.getLevel().hasChunkAt(far), "far chunk must be unloaded");
+		GolemData data = GolemData.get(golem);
+		data.assignments.put("area_a", far);
+		data.assignments.put("area_b", far.offset(3, 0, 3));
+		data.assignments.put("output", far);
+		GolemData.save(golem, data);
+		var p = GolemService.profession(golem);
+		String st = com.coppergolemsrevamped.profession.ProfessionStatus.doing(helper.getLevel(), golem, data, p);
+		helper.assertTrue("Waiting: target not loaded".equals(st), "cleaner: " + st);
+		helper.assertTrue(!helper.getLevel().hasChunkAt(far), "reading the status loaded the chunk");
+		helper.succeed();
+	}
 }

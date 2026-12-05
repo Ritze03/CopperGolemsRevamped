@@ -38,7 +38,17 @@ public final class PlanHighlights implements PlanHighlightSource {
 
 	/** Hysteresis: the halls each player was shown, kept until the player is farther than range + {@link #HYSTERESIS} (no flicker at the edge). */
 	static final double HYSTERESIS = 2;
-	private final Map<UUID, Set<UUID>> shownHalls = new HashMap<>();
+	private static final Map<UUID, Set<UUID>> shownHalls = new HashMap<>();
+
+	/** Drops a player's remembered halls (disconnect). */
+	static void forget(UUID player) {
+		shownHalls.remove(player);
+	}
+
+	/** Drops every remembered hall (server stopping). */
+	static void forgetAll() {
+		shownHalls.clear();
+	}
 
 	@Override
 	public List<Highlight> collect(ServerPlayer player, HighlightSettings s) {

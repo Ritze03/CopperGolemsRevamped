@@ -156,7 +156,7 @@ public final class TransporterLogic {
 		s.walk.reset();
 		s.farTarget = null;
 		s.giveUp = FAR_COOLDOWN;
-		s.status = "Can't reach chest " + (toB ? "B" : "A") + " (" + "no path" + ")";
+		s.status = "Can't reach chest " + (toB ? "B" : "A") + " (no path)";
 		return true;
 	}
 

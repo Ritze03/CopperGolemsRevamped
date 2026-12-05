@@ -242,8 +242,13 @@ public class ChestSorterTest {
 		BlockPos hi = helper.absolutePos(new BlockPos(30, 4, 5));
 		for (int cx = lo.getX() >> 4; cx <= hi.getX() >> 4; cx++) helper.getLevel().getChunk(cx, lo.getZ() >> 4);
 		net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(lo.getX(), lo.getY(), lo.getZ(), hi.getX() + 1, hi.getY() + 1, hi.getZ() + 1);
-		int n = ChestSorterLogic.destinations(helper.getLevel(), box, input, new GolemData()).size();
-		helper.assertTrue(n == 6, "found " + n + " chests, wanted 6 across " + ((hi.getX() >> 4) - (lo.getX() >> 4) + 1) + " chunk columns");
+		// the box is 50 blocks wide and reaches into neighbouring tests, whose chests may be counted too: check our own positions
+		java.util.Set<BlockPos> found = new java.util.HashSet<>();
+		for (var d : ChestSorterLogic.destinations(helper.getLevel(), box, input, new GolemData())) found.add(d.pos());
+		for (int k = 0; k < 6; k++) {
+			helper.assertTrue(found.contains(helper.absolutePos(new BlockPos(-20 + 10 * k, 1, 2))), "chest " + k + " not found across " + ((hi.getX() >> 4) - (lo.getX() >> 4) + 1) + " chunk columns");
+		}
+		helper.assertTrue(!found.contains(helper.absolutePos(new BlockPos(40, 1, 2))), "a chest outside the box was found");
 		helper.succeed();
 	}
 

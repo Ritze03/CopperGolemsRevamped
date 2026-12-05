@@ -38,7 +38,7 @@ Roles that can overlap use different `inflate` values so cubes never z-fight: pl
   10 ticks per player whose Show is not Off. The source decides what is shown and applies the range itself (the plan source: the whole hall when the player is
   within `range` of its area); the service applies only the entity cap and the player's through-walls setting. With no source registered the Show modes show nothing
   (the sorter's storage plan registers one).
-- Pure helpers (tested): `diff(sent, wanted)`, `cap(all, maxEntities, from)`, `inRange`, `filterRange`.
+- Pure helpers (tested): `diff(sent, wanted)`, `cap(all, maxEntities, from)`.
 - State for tests: `wanted(player)`, `sent(player)`, `sentEntityCount(player)`, `sync(player)`, `update(player)`.
 
 Packets of one sync (removes and adds) go out in `ClientboundBundlePacket`s of at most 4000. Each highlight's ids are recorded in the sent map before sending. The channel name `flash` is reserved (`set` rejects it).

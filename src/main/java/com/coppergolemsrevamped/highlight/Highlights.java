@@ -69,8 +69,14 @@ public final class Highlights {
 	public static void init() {
 		registerSource(new PlanHighlights());
 		ServerTickEvents.END_SERVER_TICK.register(Highlights::tick);
-		ServerLifecycleEvents.SERVER_STOPPING.register(server -> STATES.clear());
-		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> STATES.remove(handler.getPlayer().getUUID()));
+		ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+			STATES.clear();
+			PlanHighlights.forgetAll();
+		});
+		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+			STATES.remove(handler.getPlayer().getUUID());
+			PlanHighlights.forget(handler.getPlayer().getUUID());
+		});
 		// reset at once (not at the next tick) so a quick A -> B -> A trip or a respawn leaves no ghosts
 		ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> state(newPlayer));
 		ServerEntityLevelChangeEvents.AFTER_PLAYER_CHANGE_LEVEL.register((player, origin, destination) -> state(player));

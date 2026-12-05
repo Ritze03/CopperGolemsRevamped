@@ -160,10 +160,8 @@ public final class AssignMode {
 			&& Math.hypot(p.golem.getX() - pos.getX() - 0.5, p.golem.getZ() - pos.getZ() - 0.5) <= CONFIRM_WALK_MAX) {
 			WalkTo.toBlock(level, p.golem, pos);
 		}
-		double away = Math.hypot(p.golem.getX() - pos.getX() - 0.5, p.golem.getZ() - pos.getZ() - 0.5);
-		if (away > CONFIRM_WALK_MAX && !com.coppergolemsrevamped.profession.transporter.TransporterProfession.ID.equals(p.profession)) {
-			msg(player, (int) away + " blocks away \u2014 works while that area is loaded (only the Transporter walks there).");
-		}
+		String note = farNote(p.profession, Math.hypot(p.golem.getX() - pos.getX() - 0.5, p.golem.getZ() - pos.getZ() - 0.5));
+		if (note != null) msg(player, note);
 		PENDING.remove(id);
 	}
 
@@ -185,6 +183,12 @@ public final class AssignMode {
 	}
 
 	// ---- pure helpers (testable) ----
+
+	/** The chat note for a target farther than {@link #CONFIRM_WALK_MAX} blocks from a golem that does not walk there (not the Transporter), else null. */
+	public static @Nullable String farNote(Identifier profession, double blocksAway) {
+		if (blocksAway <= CONFIRM_WALK_MAX || com.coppergolemsrevamped.profession.transporter.TransporterProfession.ID.equals(profession)) return null;
+		return (int) blocksAway + " blocks away \u2014 works while that area is loaded (only the Transporter walks there).";
+	}
 
 	/** Footprint |ax-bx|+1 and |az-bz|+1 must each be at most {@code max}. */
 	public static boolean areaFits(BlockPos a, BlockPos b, int max) {

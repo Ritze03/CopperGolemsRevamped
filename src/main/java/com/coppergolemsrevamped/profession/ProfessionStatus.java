@@ -58,21 +58,22 @@ public final class ProfessionStatus {
 		if (data.following) return "Following you";
 		if (WalkTo.active(golem)) return "Walking to a target";
 		if (missing(p, data) != null) return "Waiting for targets";
-		// only the Transporter walks to an unloaded target; the others wait until it is loaded (chunk-loading.md)
-		if (!"transporter".equals(p.id().getPath()) && unloadedTarget(level, p, data)) return "Waiting: target not loaded";
+		// only the Transporter walks to an unloaded target; the others wait until it is loaded (chunk-loading.md). Shown only
+		// where the profession has no specific status of its own (the generic texts below).
+		String wait = !"transporter".equals(p.id().getPath()) && unloadedTarget(level, p, data) ? "Waiting: target not loaded" : null;
 		return switch (p.id().getPath()) {
 			case "transporter" -> transporter(golem, data);
 			case "chest_sorter" -> ChestSorterLogic.status(golem);
 			case "butcher" -> ButcherLogic.status(golem);
-			case "cleaner" -> "Picking up loose items";
-			case "farmer" -> "Farming the field";
-			case "crafter" -> CrafterLogic.preview(level, data).isEmpty()
+			case "cleaner" -> wait != null ? wait : "Picking up loose items";
+			case "farmer" -> wait != null ? wait : "Farming the field";
+			case "crafter" -> wait != null ? wait : CrafterLogic.preview(level, data).isEmpty()
 				? "No valid recipe" : "Crafting " + CrafterLogic.preview(level, data).getHoverName().getString();
-			case "lumber" -> lumber(LumberLogic.phaseOf(golem));
+			case "lumber" -> wait != null ? wait : lumber(LumberLogic.phaseOf(golem));
 			case "smelter" -> SmelterLogic.status(golem);
 			case "distributor" -> DistributorLogic.status(golem);
 			case "collector" -> CollectorLogic.status(golem);
-			default -> "Working";
+			default -> wait != null ? wait : "Working";
 		};
 	}
 

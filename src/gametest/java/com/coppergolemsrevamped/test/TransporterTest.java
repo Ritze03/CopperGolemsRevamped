@@ -369,6 +369,7 @@ public class TransporterTest {
 			if (be instanceof ChestBlockEntity c) for (int i = 0; i < c.getContainerSize(); i++) n += c.getItem(i).getCount();
 			helper.assertTrue(n == 8, "far chest holds " + n + " of 8 (golem at " + golem.blockPosition() + ", status " + TransporterLogic.status(golem) + ")");
 			if (forced) for (var cp : chunks) level.setChunkForced(cp.x(), cp.z(), false);
+			level.setBlock(helper.absolutePos(b), Blocks.AIR.defaultBlockState(), 3); // leave no chest in a far chunk for scans of other tests
 		});
 	}
 
