@@ -294,7 +294,7 @@ public class GolemMenu extends AbstractContainerMenu {
 				return;
 			}
 			WalkTo.toBlock(level, golem, p);
-			Highlights.flash(player, List.of(Highlight.block(p, SHOW_COLOR, true)), SHOW_TICKS);
+			Highlights.flash(player, List.of(Highlight.block(p, SHOW_COLOR, true, 0.01)), SHOW_TICKS);
 		}
 		player.sendSystemMessage(Component.literal(WalkTo.active(golem)
 			? "Golem walks to " + name + "." : "No place to stand next to " + name + "."));

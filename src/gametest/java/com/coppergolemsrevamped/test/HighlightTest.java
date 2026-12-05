@@ -36,9 +36,8 @@ public class HighlightTest {
 
 	@SuppressWarnings("removal")
 	private static ServerPlayer player(GameTestHelper helper) {
-		Highlights.reset();
-		Highlights.clearSources();
 		ServerPlayer p = helper.makeMockServerPlayerInLevel();
+		Highlights.forget(p); // only this player's state: other tests run concurrently on the same static service
 		p.setPos(helper.absoluteVec(new Vec3(3, 1, 3)));
 		return p;
 	}
@@ -156,7 +155,17 @@ public class HighlightTest {
 		}
 		helper.assertTrue(glow && colour, "glowing flag " + glow + ", glow colour override " + colour);
 		helper.assertTrue(FakeDisplays.build(helper.getLevel(), Highlight.box(BlockPos.ZERO, BlockPos.ZERO, RED, true)).size() == 12, "12 edges");
-		helper.assertTrue(FakeDisplays.build(helper.getLevel(), Highlight.text(BlockPos.ZERO, "hi", RED)).size() == 1, "text");
+		var text = FakeDisplays.build(helper.getLevel(), Highlight.text(BlockPos.ZERO, "hi", RED));
+		helper.assertTrue(text.size() == 1, "text");
+		boolean seeThrough = false, view = false;
+		for (var packet : text.get(0).add()) {
+			if (!(packet instanceof ClientboundSetEntityDataPacket d)) continue;
+			for (var v : d.packedItems()) {
+				if (v.value() instanceof Byte b && b == 2) seeThrough = true;
+				if (v.value() instanceof Float f && f >= 2f) view = true;
+			}
+		}
+		helper.assertTrue(seeThrough && view, "text is see-through (flag 2) and has a view range: " + seeThrough + " " + view);
 		helper.assertTrue(FakeDisplays.build(helper.getLevel(), Highlight.dot(BlockPos.ZERO, RED)).size() == 1, "dot");
 		helper.succeed();
 	}
@@ -166,7 +175,9 @@ public class HighlightTest {
 		ServerPlayer p = player(helper);
 		Vec3 pos = p.position();
 		BlockPos near = BlockPos.containing(pos).offset(3, 0, 0), far = BlockPos.containing(pos).offset(20, 0, 0);
-		Highlights.registerSource((pl, s) -> List.of(Highlight.block(near, RED, true), Highlight.block(far, RED, true)));
+		var source = (com.coppergolemsrevamped.highlight.PlanHighlightSource) (pl, s) ->
+			pl == p ? List.of(Highlight.block(near, RED, true), Highlight.block(far, RED, true)) : List.of();
+		Highlights.registerSource(source);
 		Highlights.update(p);
 		helper.assertTrue(Highlights.wanted(p).isEmpty(), "Show is Off by default: nothing");
 		HighlightSettings.set(p, new HighlightSettings(Show.CATEGORIES, 8, false, false, -1));
@@ -176,7 +187,7 @@ public class HighlightTest {
 		HighlightSettings.set(p, HighlightSettings.get(p).with(Show.OFF, 8, false, false));
 		Highlights.update(p);
 		helper.assertTrue(Highlights.wanted(p).isEmpty() && Highlights.sent(p).isEmpty(), "Off clears");
-		Highlights.clearSources();
+		Highlights.unregisterSource(source);
 		helper.succeed();
 	}
 
@@ -282,6 +293,48 @@ public class HighlightTest {
 		List<Highlight> out = new ArrayList<>();
 		DebugHighlights.collect(helper.getLevel(), g, out);
 		helper.assertTrue(out.isEmpty(), "no profession, nothing: " + out);
+		helper.succeed();
+	}
+
+	@GameTest
+	public void attachmentTypeIsRegisteredAtModInit(GameTestHelper helper) {
+		helper.assertTrue(net.fabricmc.fabric.impl.attachment.AttachmentRegistryImpl.get(CopperGolemsRevamped.id("highlight_settings")) != null,
+			"the settings attachment must be registered before any player data is read");
+		helper.succeed();
+	}
+
+	@GameTest
+	public void bareAliasOpensTheDialogToo(GameTestHelper helper) {
+		var root = helper.getLevel().getServer().getCommands().getDispatcher().getRoot();
+		helper.assertTrue(root.getChild("coppergolem").getCommand() != null && root.getChild("cg").getCommand() != null, "bare /cg is executable");
+		helper.succeed();
+	}
+
+	@GameTest
+	public void respawnedPlayerObjectStartsClean(GameTestHelper helper) {
+		ServerPlayer p = player(helper);
+		Highlights.set(p, "plan", List.of(block(1)));
+		Highlights.sync(p);
+		helper.assertTrue(Highlights.sentEntityCount(p) == 1, "sent");
+		@SuppressWarnings("removal")
+		ServerPlayer again = helper.makeMockServerPlayerInLevel();
+		again.setUUID(p.getUUID()); // same player, new object, as after a respawn
+		Highlights.sync(again);
+		helper.assertTrue(Highlights.sentEntityCount(again) == 0 && Highlights.wanted(again).isEmpty(), "state reset (removes are sent for the old ids)");
+		Highlights.forget(again);
+		helper.succeed();
+	}
+
+	@GameTest
+	public void flashChannelIsReserved(GameTestHelper helper) {
+		ServerPlayer p = player(helper);
+		boolean threw = false;
+		try {
+			Highlights.set(p, Highlights.FLASH, List.of(block(1)));
+		} catch (IllegalArgumentException e) {
+			threw = true;
+		}
+		helper.assertTrue(threw, "set() on flash is rejected");
 		helper.succeed();
 	}
 }

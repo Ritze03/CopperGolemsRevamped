@@ -19,11 +19,13 @@ Why not real entities: they would be visible to everyone, saved with the chunk a
 
 | Kind | Drawn as |
 |---|---|
-| `BLOCK` through walls | glowing glass cube, scale 1.002, glow colour override = the highlight's ARGB (glow outlines render through walls) |
-| `BLOCK` not through walls | bright stained glass (nearest of the 16 dyes to the colour), scale 1.01, no glow: blocks hide it |
+| `BLOCK` through walls | glowing stained glass cube (nearest of the 16 dyes), grown by `inflate` (default 0.002), glow colour override = the highlight's ARGB (glow outlines render through walls). Why stained glass: every texel has alpha, so the outline is a clean silhouette; plain glass has a frame and streaks and leaves specks. The face is tinted like the outline |
+| `BLOCK` not through walls | the same glass without glow, 0.008 larger, full brightness: blocks hide it |
 | `BOX` | 12 thin (0.06) block displays along the edges of the box over both corner blocks, same two looks |
 | `DOT` | tiny (0.15) glowing cube, a path node |
-| `TEXT` | `TextDisplay`, billboard centre, translucent background, full brightness |
+| `TEXT` | `TextDisplay`, billboard centre, translucent background, full brightness, drawn in the highlight's colour, flagged see-through (otherwise walls hide it) |
+
+Roles that can overlap use different `inflate` values so cubes never z-fight: plan 0.002, Show flash 0.01, debug heading 0.02 (a colour of exactly -1 means "no override", so white is `0xFFFFFFFE`). Box edges stop short of each other at the corners. Every piece gets a view range (2, or larger for big boxes).
 
 ## API (`highlight/Highlights`)
 
@@ -39,10 +41,15 @@ Why not real entities: they would be visible to everyone, saved with the chunk a
 - Pure helpers (tested): `diff(sent, wanted)`, `cap(all, maxEntities, from)`, `inRange`, `filterRange`.
 - State for tests: `wanted(player)`, `sent(player)`, `sentEntityCount(player)`, `sync(player)`, `update(player)`.
 
+Packets of one sync (removes and adds) go out in `ClientboundBundlePacket`s of at most 4000. Each highlight's ids are recorded in the sent map before sending. The channel name `flash` is reserved (`set` rejects it).
+
 Diff: every 10 ticks (`Highlights:tick`, server tick event) the union of all channels (expired dropped) is compared
 with what was sent; only adds and removes are sent. Cap: 1024 entities per player (a box counts 12), the farthest
-are dropped. State is dropped on disconnect, on server stop; on a dimension change or a respawn (new player object) it
-is cleared, since the client lost the entities.
+are dropped. State is dropped on disconnect and on server stop. On a respawn (new player object) or a dimension change it
+is cleared AND a remove packet for every sent id goes out (a same-dimension respawn keeps the client's level, so the
+entities would stay as ghosts); the Fabric respawn and level-change events trigger this at once. The update loop skips a
+player with highlights Off, no debug and nothing wanted or sent. The settings attachment is registered in the mod
+initializer (`HighlightSettings:init`), before the first player's data is read.
 Range: spherical, distance to the NEAREST point of the highlighted blocks, so a big area counts when any part is in range.
 
 ## Settings (`highlight/HighlightSettings`)
@@ -60,8 +67,9 @@ Initial values are the current settings.
 Save is `dynamic/run_command` with the template `coppergolem set all $(show) range $(range) walls $(walls) debug $(debug)`;
 the command runs as the player, so no custom payload or mixin is needed. By hand: `/coppergolem set show|range|walls|debug <value>`
 (show: off/categories/status; booleans true/false/on/off; range is clamped and snapped).
-Why run_command and not `dynamic/custom`: a command without signed arguments is sent as it is by the client (the
-confirmation screen is for signable arguments); `MinecraftServer#handleCustomClickAction` has no player.
+Why run_command and not `dynamic/custom`: `MinecraftServer#handleCustomClickAction` has no player. The vanilla client
+shows a confirmation screen for a command from a click event only when it fails to parse or is a restricted command
+(for example `/gamemode`); ours is unrestricted (permission level 0). Not tried on a real client.
 
 ## Debug mode (`highlight/DebugHighlights`)
 

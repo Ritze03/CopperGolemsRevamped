@@ -26,7 +26,7 @@ public final class DebugHighlights {
 	private DebugHighlights() {}
 
 	public static final double RADIUS = 32;
-	public static final int WHITE = 0xFFFFFFFF, PATH = 0xFF55FFFF, TARGET = 0xFFFFAA00, TEXT = 0xFFFFFFFF;
+	public static final int WHITE = 0xFFFFFFFE, PATH = 0xFF55FFFF, TARGET = 0xFFFFAA00, TEXT = 0xFFFFFFFF;
 	/** Path dots per golem (the rest of a long path is cut). */
 	static final int MAX_PATH = 32;
 
@@ -50,7 +50,7 @@ public final class DebugHighlights {
 		}
 		BlockPos heading = Interact.headingTo(g);
 		if (heading == null) heading = WalkTo.current(g);
-		if (heading != null) out.add(Highlight.block(heading, WHITE, true));
+		if (heading != null) out.add(Highlight.block(heading, WHITE, true, 0.02));
 		for (AssignSpec a : p.assigns()) {
 			if (a.kind() == Profession.Kind.AREA) {
 				BlockPos c1 = data.assignments.get(a.key() + "_a"), c2 = data.assignments.get(a.key() + "_b");

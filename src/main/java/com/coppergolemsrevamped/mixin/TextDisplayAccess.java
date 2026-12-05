@@ -11,6 +11,9 @@ public interface TextDisplayAccess {
 	@Invoker("setText")
 	void cgr$setText(Component c);
 
+	@Invoker("setFlags")
+	void cgr$setFlags(byte flags);
+
 	@Invoker("setBackgroundColor")
 	void cgr$setBackground(int argb);
 }

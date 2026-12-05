@@ -54,6 +54,11 @@ public record HighlightSettings(Show show, int range, boolean throughWalls, bool
 	public static final AttachmentType<HighlightSettings> ATTACHMENT = AttachmentRegistry.create(
 		CopperGolemsRevamped.id("highlight_settings"), b -> b.persistent(CODEC).copyOnDeath());
 
+	/** Called from the mod initializer: the attachment type must exist before the first player's data is read. */
+	public static void init() {
+		ATTACHMENT.identifier();
+	}
+
 	/** Clamps to 4..32 and rounds to the 2-block step. */
 	public static int snap(double range) {
 		long r = Math.round(range / STEP) * STEP;

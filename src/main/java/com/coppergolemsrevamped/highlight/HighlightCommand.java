@@ -46,7 +46,7 @@ public final class HighlightCommand {
 						.then(arg("range_value").then(Commands.literal("walls")
 							.then(arg("walls_value").then(Commands.literal("debug")
 								.then(arg("debug_value").executes(HighlightCommand::setAll)))))))))));
-		d.register(Commands.literal("cg").redirect(node));
+		d.register(Commands.literal("cg").executes(c -> open(c.getSource().getPlayerOrException())).redirect(node));
 	}
 
 	private interface Setter {

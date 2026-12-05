@@ -20,8 +20,13 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.entity.event.v1.ServerEntityLevelChangeEvents;
+import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
+import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
@@ -65,6 +70,9 @@ public final class Highlights {
 		ServerTickEvents.END_SERVER_TICK.register(Highlights::tick);
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> STATES.clear());
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> STATES.remove(handler.getPlayer().getUUID()));
+		// reset at once (not at the next tick) so a quick A -> B -> A trip or a respawn leaves no ghosts
+		ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> state(newPlayer));
+		ServerEntityLevelChangeEvents.AFTER_PLAYER_CHANGE_LEVEL.register((player, origin, destination) -> state(player));
 	}
 
 	// ---- API ----
@@ -74,13 +82,17 @@ public final class Highlights {
 		SOURCES.add(source);
 	}
 
-	/** Removes all registered sources (tests). */
-	public static void clearSources() {
-		SOURCES.clear();
+	public static void unregisterSource(PlanHighlightSource source) {
+		SOURCES.remove(source);
 	}
 
 	/** Replaces everything in {@code channel} for {@code player}; an empty list clears the channel. Applied at the next tick of the service. */
 	public static void set(ServerPlayer player, String channel, Collection<Highlight> highlights) {
+		if (channel.equals(FLASH)) throw new IllegalArgumentException("the flash channel is reserved for flash()");
+		put(player, channel, highlights);
+	}
+
+	private static void put(ServerPlayer player, String channel, Collection<Highlight> highlights) {
 		PlayerState st = state(player);
 		if (highlights.isEmpty()) {
 			st.channels.remove(channel);
@@ -164,8 +176,14 @@ public final class Highlights {
 		PlayerState st = STATES.computeIfAbsent(player.getUUID(), k -> new PlayerState());
 		ResourceKey<Level> dim = player.level().dimension();
 		if (st.owner != player || (st.dimension != null && !st.dimension.equals(dim))) {
+			// a respawn in the same dimension keeps the client's level, so tell it to drop what it still shows
+			if (!st.sent.isEmpty()) {
+				IntArrayList ids = new IntArrayList();
+				for (IntArrayList l : st.sent.values()) ids.addAll(l);
+				send(player, new ClientboundRemoveEntitiesPacket(ids));
+			}
 			st.channels.clear();
-			st.sent.clear(); // the client dropped the entities with the old dimension
+			st.sent.clear();
 		}
 		st.dimension = dim;
 		st.owner = player;
@@ -195,19 +213,21 @@ public final class Highlights {
 	public static void update(ServerPlayer player) {
 		if (!(player.level() instanceof ServerLevel level)) return;
 		HighlightSettings s = HighlightSettings.get(player);
+		PlayerState cur = STATES.get(player.getUUID());
+		if (s.show() == Show.OFF && !s.debug() && (cur == null || (cur.channels.isEmpty() && cur.sent.isEmpty()))) return;
 		if (s.show() != Show.OFF && !SOURCES.isEmpty()) {
 			List<Highlight> plan = new ArrayList<>();
 			for (PlanHighlightSource src : SOURCES) plan.addAll(src.collect(player, s));
 			List<Highlight> inRange = filterRange(plan, player.position(), s.range());
 			inRange.replaceAll(h -> h.withThroughWalls(s.throughWalls()));
-			set(player, PLAN, inRange);
+			put(player, PLAN, inRange);
 		} else {
 			STATES.computeIfPresent(player.getUUID(), (k, v) -> {
 				v.channels.remove(PLAN);
 				return v;
 			});
 		}
-		if (s.debug()) set(player, DEBUG, DebugHighlights.collect(level, player));
+		if (s.debug()) put(player, DEBUG, DebugHighlights.collect(level, player));
 		else STATES.computeIfPresent(player.getUUID(), (k, v) -> {
 			v.channels.remove(DEBUG);
 			return v;
@@ -220,27 +240,36 @@ public final class Highlights {
 		if (!(player.level() instanceof ServerLevel level)) return;
 		PlayerState st = state(player);
 		Diff<Highlight> d = diff(st.sent.keySet(), wanted(st, level.getGameTime(), player.position()));
+		List<Packet<? super ClientGamePacketListener>> packets = new ArrayList<>();
 		if (!d.remove().isEmpty()) {
 			IntArrayList ids = new IntArrayList();
 			for (Highlight h : d.remove()) ids.addAll(st.sent.remove(h));
-			send(player, new ClientboundRemoveEntitiesPacket(ids));
+			packets.add(new ClientboundRemoveEntitiesPacket(ids));
 		}
 		for (Highlight h : d.add()) {
 			IntArrayList ids = new IntArrayList();
-			for (FakeDisplays.Piece piece : FakeDisplays.build(level, h)) {
+			List<FakeDisplays.Piece> pieces = FakeDisplays.build(level, h);
+			for (FakeDisplays.Piece piece : pieces) {
 				ids.add(piece.id());
-				for (var packet : piece.add()) send(player, packet);
+				packets.addAll(piece.add());
 			}
-			st.sent.put(h, ids);
+			st.sent.put(h, ids); // recorded before sending, so nothing sent is ever forgotten
+		}
+		for (int i = 0; i < packets.size(); i += BUNDLE) {
+			send(player, new ClientboundBundlePacket(packets.subList(i, Math.min(packets.size(), i + BUNDLE))));
 		}
 	}
 
-	private static void send(ServerPlayer player, net.minecraft.network.protocol.Packet<? super net.minecraft.network.protocol.game.ClientGamePacketListener> packet) {
+	/** Packets per bundle (the protocol limit is 4096). */
+	private static final int BUNDLE = 4000;
+
+	/** Forgets a player's state without sending anything (tests, after the player is gone). */
+	public static void forget(ServerPlayer player) {
+		STATES.remove(player.getUUID());
+	}
+
+	private static void send(ServerPlayer player, Packet<? super ClientGamePacketListener> packet) {
 		if (player.connection != null) player.connection.send(packet);
 	}
 
-	/** Forgets all state without sending (tests). */
-	public static void reset() {
-		STATES.clear();
-	}
 }
