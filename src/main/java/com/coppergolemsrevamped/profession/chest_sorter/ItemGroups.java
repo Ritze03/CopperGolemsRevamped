@@ -87,13 +87,23 @@ public final class ItemGroups {
 
 	/** True when {@code a} and {@code b} share a group. Items in no group are never similar (callers use the exact rule). */
 	public static boolean similar(ItemStack a, ItemStack b) {
-		for (Group g : ALL) if (g.test().test(a) && g.test().test(b)) return true;
-		return false;
+		return (mask(a.getItem()) & mask(b.getItem())) != 0;
 	}
 
-	/** The item's first group in {@link #ALL} (its Auto sort group, deterministic when it is in several), or null. */
-	static Group primary(ItemStack s) {
-		for (Group g : ALL) if (g.test().test(s)) return g;
-		return null;
+	/** Per item: bit i set when the item is in group {@code ALL[i]} (at most 64 groups); cleared when tags reload. */
+	private static final java.util.Map<Item, Long> MASKS = new java.util.concurrent.ConcurrentHashMap<>();
+
+	static {
+		net.fabricmc.fabric.api.event.lifecycle.v1.CommonLifecycleEvents.TAGS_LOADED.register((registries, client) -> MASKS.clear());
+	}
+
+	/** The groups of {@code item} as a bit mask (cached): two items are similar when their masks share a bit. */
+	static long mask(Item item) {
+		return MASKS.computeIfAbsent(item, it -> {
+			ItemStack s = it.getDefaultInstance();
+			long m = 0;
+			for (int i = 0; i < ALL.size(); i++) if (ALL.get(i).test().test(s)) m |= 1L << i;
+			return m;
+		});
 	}
 }

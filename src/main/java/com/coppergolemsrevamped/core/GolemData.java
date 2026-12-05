@@ -39,22 +39,7 @@ public class GolemData {
 	 * unchanged.
 	 */
 	public static <A> Codec<A> tolerant(Codec<A> codec, A fallback, String what) {
-		return new Codec<>() {
-			@Override
-			public <T> DataResult<Pair<A, T>> decode(DynamicOps<T> ops, T input) {
-				DataResult<Pair<A, T>> r = codec.decode(ops, input);
-				if (r.isSuccess()) return r;
-				A kept = r.resultOrPartial().map(Pair::getFirst).orElse(fallback);
-				CopperGolemsRevamped.LOGGER.warn("Golem {} could not be read fully ({}), kept: {}",
-					what, r.error().map(e -> e.message()).orElse("?"), kept);
-				return DataResult.success(Pair.of(kept, input));
-			}
-
-			@Override
-			public <T> DataResult<T> encode(A value, DynamicOps<T> ops, T prefix) {
-				return codec.encode(value, ops, prefix);
-			}
-		};
+		return LenientCodecs.tolerant(codec, fallback, what);
 	}
 
 	/**
@@ -67,18 +52,27 @@ public class GolemData {
 
 	/**
 	 * The Chest Sorter's fields, merged into one slot of {@link #CODEC} (a record codec group holds at most 16 fields).
+	 * A record codec group holds at most 16 fields and {@link #CODEC} is at that limit: new per-golem state goes into a nested
+	 * codec (like {@link StoragePlanData}) added here, not as a 17th field of the main record.
 	 * Why a MapCodec and not a nested object: the keys stay flat ({@code seen_items}, {@code group_similar}), so old saves
 	 * keep loading and the format does not change.
 	 */
-	private record SorterFields(Map<Long, Set<Identifier>> seen, boolean group, boolean stack, boolean remember, boolean auto) {}
+	private record SorterFields(Map<Long, Set<Identifier>> seen, boolean group, boolean stack, Optional<Boolean> remember, boolean auto, Optional<StoragePlanData> plan) {}
 
 	private static final MapCodec<SorterFields> SORTER_FIELDS = RecordCodecBuilder.mapCodec(i -> i.group(
-		Codec.unboundedMap(Codec.STRING.xmap(Long::parseLong, l -> Long.toString(l)), Identifier.CODEC.listOf().xmap(l -> (Set<Identifier>) new HashSet<>(l), s -> List.copyOf(s)))
+		Codec.unboundedMap(Codec.STRING.comapFlatMap(k -> {
+			try {
+				return DataResult.success(Long.parseLong(k));
+			} catch (NumberFormatException e) {
+				return DataResult.<Long>error(() -> "bad seen_items key " + k);
+			}
+		}, l -> Long.toString(l)), Identifier.CODEC.listOf().xmap(l -> (Set<Identifier>) new HashSet<>(l), s -> List.copyOf(s)))
 			.lenientOptionalFieldOf("seen_items", Map.of()).forGetter(SorterFields::seen),
 		Codec.BOOL.lenientOptionalFieldOf("group_similar", false).forGetter(SorterFields::group),
 		Codec.BOOL.lenientOptionalFieldOf("stack_vertical", false).forGetter(SorterFields::stack),
-		Codec.BOOL.lenientOptionalFieldOf("remember_items", false).forGetter(SorterFields::remember),
-		Codec.BOOL.lenientOptionalFieldOf("auto_sort", false).forGetter(SorterFields::auto)
+		Codec.BOOL.lenientOptionalFieldOf("remember_items").forGetter(SorterFields::remember),
+		Codec.BOOL.lenientOptionalFieldOf("auto_sort", false).forGetter(SorterFields::auto),
+		StoragePlanData.CODEC.lenientOptionalFieldOf("storage_plan").forGetter(SorterFields::plan)
 	).apply(i, SorterFields::new));
 
 	/**
@@ -106,7 +100,7 @@ public class GolemData {
 		// Legacy key, read only as the fallback for old saves; never written (the forGetter returns empty).
 		Codec.BOOL.lenientOptionalFieldOf("keep_layout").forGetter(d -> Optional.empty()),
 		Codec.BOOL.lenientOptionalFieldOf("fill_in_order", false).forGetter(d -> d.fillInOrder),
-		RecordCodecBuilder.of((GolemData d) -> new SorterFields(d.seenItems, d.groupSimilar, d.stackVertically, d.rememberItems, d.autoSort), SORTER_FIELDS)
+		RecordCodecBuilder.of((GolemData d) -> new SorterFields(d.seenItems, d.groupSimilar, d.stackVertically, Optional.of(d.rememberItems), d.autoSort, Optional.of(d.storage)), SORTER_FIELDS)
 	).apply(i, (p, a, it, f, u, sc, an, fr, xp, fm, sl, klt, kls, kl, fio, sf) -> {
 		GolemData d = new GolemData();
 		d.profession = p.orElse(null);
@@ -126,8 +120,10 @@ public class GolemData {
 		sf.seen().forEach((k, v) -> d.seenItems.put(k, new HashSet<>(v)));
 		d.groupSimilar = sf.group();
 		d.stackVertically = sf.stack();
-		d.rememberItems = sf.remember();
+		// 0.2.2 and earlier always remembered: a save with remembered items but no setting keeps remembering
+		d.rememberItems = sf.remember().orElse(!d.seenItems.isEmpty());
 		d.autoSort = sf.auto();
+		d.storage = sf.plan().orElseGet(StoragePlanData::new);
 		d.fitItems();
 		return d;
 	}));
@@ -164,6 +160,8 @@ public class GolemData {
 	public boolean rememberItems;
 	/** Chest Sorter setting: an item no chest holds goes into an empty chest (see superdoc/features/chest-sorter.md, Auto sort). Default off. */
 	public boolean autoSort;
+	/** Chest Sorter: the storage hall plan, painted chests, plan settings and layout slots (see superdoc/features/storage-plan.md). */
+	public StoragePlanData storage = new StoragePlanData();
 	public @Nullable UUID followPlayer;
 
 	/** The chest the build pattern left where the copper block was; null for golems spawned any other way. */

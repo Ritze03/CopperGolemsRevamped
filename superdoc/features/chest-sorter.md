@@ -48,6 +48,13 @@ sorting with a higher visited-chest limit and no targets.
   target stays in the input chest and is never picked up, so the golem never holds something it cannot place.
   Why: vanilla's sorter picked up first and then carried the item around forever when no chest wanted it; the user wants
   it never to pick it up.
+  The room is **promised**: what the carry holds and what the call takes is booked per chest, so two item types (e.g. oak and
+  birch saplings under Group similar) never count the same free slot twice. Why: otherwise the golem could pick up more than
+  fits and carry it forever.
+- Speed of a decision: `destinations` precomputes per chest the set of held/remembered items and their group bit mask
+  (`Dest:known`, `Dest:groups`, `ItemGroups:mask`, cached per item and cleared on tag reload), so `matches` does no per-slot
+  work; `takePlaceable` memoizes the targets per item. A double chest whose other half is in an unloaded chunk is skipped.
+- A delivery target the golem cannot reach (900 ticks of walking) is skipped for 1200 ticks (`State:blocked`).
 - Delivery goes by trips: one target container per trip for the carried stacks that belong there; other carried types get
   their own trips. If nothing in the area takes the carry any more (chests changed meanwhile), the golem returns it to the
   input chest (Transporter's "return trip") instead of idling with it.
@@ -58,51 +65,24 @@ sorting with a higher visited-chest limit and no targets.
 
 A setting, **off by default**: Settings tab (4,6) "Auto sort" (`chest`, glint when on, Chest Sorter only,
 `GolemMenu:toggleAutoSort`, `GolemData:autoSort`, codec key `auto_sort` in `SorterFields`, lenient, absent = off). Off:
-everything above, unchanged. On, an item X goes to:
+everything above, unchanged. On, the golem **plans the whole hall** (categories, sub-categories, one per chest) and sorts by
+that plan: see [storage-plan.md](storage-plan.md) (categories table, block detection, plan algorithm, growth/shrink, placement,
+API). In short: an item goes to the planned chest of its sub-category with room, else spills into another chest of its
+category, else into an Overflow chest, else it stays in the input chest (never picked up; `takePlaceable` uses the same
+targets).
 
-1. **A chest that holds X** (the rules above: exact, remembered, Stack-vertically if enabled) with room; nearest to the
-   golem wins, as before. If none, **a chest holding an item of X's group** (as if Group-similar were on, whatever the
-   toggle) with room, nearest first. Exact holders are a tier of their own so a group chest never beats the item's own.
-2. Else an **empty chest** (`ChestSorterLogic:home`): nothing in it (or, with Stack vertically, in its stack) and nothing
-   remembered for it. It then holds one **group** (an `ItemGroups` entry, e.g. Dyes, Saplings, Music discs) or, for an
-   item in no group, one exact type; later items of the group go there by rule 1. A non-empty chest never receives an item
-   of another group (an item in several groups counts as its first group in `ItemGroups.ALL` for "one group per trip",
-   `ItemGroups:primary`; matching itself accepts any shared group).
-3. No empty chest left and no holding chest with room: X stays in the input chest (never picked up).
+The plan is made when Auto sort runs with no plan and the whole area is loaded (the first `destinations` call), or on
+`StoragePlan:replan`. Without a plan (no chests in the area, or part of the area not loaded yet) the exact-holder rules
+above apply, so nothing is placed blindly.
+The toggles Group similar items, Stack vertically and Remember items only matter with Auto sort off.
+Why replaced: the first Auto sort filled empty chests per item group in creative-menu order; with a plan the user gets
+categories he can read and paint, and growth/shrink handling. The `home` pred/succ rule, `ItemOrder` and the "one group per
+chest" / "one new type per trip" limits were removed with it.
 
-Which empty chest (`ChestSorterLogic:home`, `ItemOrder`): the chests are laid out so a player can read them like a
-bookshelf.
-- **Item order** = Minecraft's creative-menu order: (creative tab, position in the tab). `ItemOrder` builds it once per
-  server run from `CreativeModeTabs` (`tryRebuildTabContents` then each tab's `getDisplayItems`; search, hotbar,
-  inventory and operator tabs skipped, first occurrence wins); an item in no tab sorts last, by registry id. It is built
-  lazily by `destinations` when Auto sort is on. This keeps saplings, logs, ingots, armor and tools next to each other;
-  `ItemGroups` decides what shares a chest.
-- **Reading order** of the chests (`ChestSorterLogic:destinations` sorts its result by it; `readingKey`): the position
-  along the area's longer horizontal axis counted from the first assigned corner (`area_a`), then the other horizontal axis
-  from `area_a`, then **y top to bottom** (a 3-high stack reads top, middle, bottom before the next column). A double chest
-  sits at its smaller half's position. A mixed chest (several types) is compared by its lowest-ordered type.
-- **Overflow** (a chest holds X or an item of X's group but all are full): the first empty chest after the last such chest
-  in reading order, else the first empty chest.
-- **New type**: `pred` = last occupied chest whose type sorts before X, `succ` = first occupied chest whose type sorts after
-  X. The first empty chest strictly between them; none: the first empty chest after `pred` (i.e. after `succ`'s gap);
-  none: the last empty chest before `pred`. Empty area: the first chest in reading order.
-Why one group per chest: with one exact item per chest every rare item (one music disc, one sherd, 16 dye colours) took a
-whole chest, so a typical base needed 250-450 chests; user answer, "It should be grouped by types".
-Why: user request, "It would be really nice, if we can somehow make it take a big area and it just does all of the sorting
-by itself. No manual setup, it just does it." Why ordered: user request, "It would only be useful, if the sorting makes
-sense, so players can still get their items without a big hastle". An earlier draft (empty chest nearest similar items,
-else farthest from occupied chests) scattered categories unpredictably and was dropped for this order.
-
-Pick-up and delivery (lead's defaults): the carry is delivered one type per trip as before and the choice is re-evaluated on
-arrival. `takePlaceable` (via `targets`) picks up at most **one group (or ungrouped type) that needs an empty chest** per trip (plus
-anything with a holder; several items of the same new group come along together), so one empty chest is never promised to
-two groups; a type already in the carry without a holder counts. `deliver` also puts only one group (or one ungrouped type)
-into a chest that is empty on arrival (`ChestSorterLogic:sameKind`). **Keep layout (storing)** may fill
-an empty chest in Auto mode (`ChestSorterLogic:store`); it still protects non-empty chests. Lead's default: Store's purpose is
-not to wreck an existing layout.
-
-Not here: reorganising what is already in the chests ("tidy up", a later task; it will also restore the order when gaps
-run out, e.g. a new type with no empty chest left between its neighbours).
+Reading order of the chests (`ChestSorterLogic:destinations` sorts its result by it; `readingKey`): the position along the
+area's longer horizontal axis counted from the first assigned corner (`area_a`), then the other horizontal axis from
+`area_a`, then **y top to bottom** (a 3-high stack reads top, middle, bottom before the next column). A double chest sits at
+its smaller half's position. It is the tie-break of the plan's block order and the order of `destinations`.
 
 ### Large areas
 
@@ -124,9 +104,9 @@ clears it. Saves from before this setting load with it off.
 
 Per golem (`GolemData:seenItems`, codec key `seen_items`, absent = empty): destination chest position (`BlockPos.asLong`, a
 double chest keyed by its smaller half) to the item ids ever seen in it. `ChestSorterLogic:destinations` adds every item
-currently in each scanned chest, so a chest that ran empty still counts as holding the type. Under Keep layout (storing) a
-remembered-but-empty chest still takes nothing stackable (no empty slots). Entries are not pruned when a chest is removed
-(harmless: only positions that are destinations matter; skipped to keep the code small).
+currently in each scanned chest (and drops entries of positions outside the area box on every rescan), so a chest that ran empty still counts as holding the type. Under Keep layout (storing) a
+remembered-but-empty chest still takes nothing stackable (no empty slots). Entries for positions outside the area box are pruned on every rescan; changing away from the Chest Sorter profession clears the map
+(`GolemService:changeProfession`). A save from 0.2.2 or older (always remembering) with remembered items but no `remember_items` key loads with the setting on.
 Settings tab (4,5) "Clear remembered items" (sponge, Chest Sorter only, `GolemMenu:clearSeenItems`) clears the map; chests
 then count only by their current contents. See [gui.md](gui.md).
 Why (setting): user request, "The item saving/cache should be off by default. Add a setting for it."
@@ -241,7 +221,7 @@ list is padded to 9 slots by `GolemData:fitItems`. A real item still held in the
 
 ## Tests (`ChestSorterTest`, `KeepLayout` cases included)
 
-`carryHas27Slots`, `oldNineSlotSavePadsTo27`, `tallReachPredicate`, `deliversIntoChestFiveBlocksUp`, `movesAtDoubleTheTransporterLimit`, `areaLimit64` (sorter 64, the others 16), `scanFindsChestsAcrossChunkBorders`, `readingOrderIsLongAxisThenOtherAxisThenTopDown`, `autoSortEmptyAreaUsesTheFirstChest`, `autoSortOffNewTypeStays`, `autoSortNewTypeLandsBetweenItsNeighbours`, `autoSortOverflowGoesToTheNextEmptyChest`, `autoSortOneNewTypePerEmptyChest`, `unassignedSorterIdles`, `sortsOnlyIntoHoldingChests` (input with
+`carryHas27Slots`, `oldNineSlotSavePadsTo27`, `tallReachPredicate`, `deliversIntoChestFiveBlocksUp`, `movesAtDoubleTheTransporterLimit`, `areaLimit64` (sorter 64, the others 16), `scanFindsChestsAcrossChunkBorders`, `readingOrderIsLongAxisThenOtherAxisThenTopDown`, `autoSortOffNewTypeStays`, the plan tests are in `StoragePlanTest` (see storage-plan.md), `unassignedSorterIdles`, `sortsOnlyIntoHoldingChests` (input with
 cobblestone and dirt; chest A holds 1 cobblestone, B is empty: cobblestone goes to A, dirt stays in the input, B stays empty;
 the golem comes from a Transporter stint), `unplaceableItemsStayInTheInput` (checked every tick that the golem never carries it), `takesOnlyWhatFits`,
 `overflowStaysInTheInput`, `rememberedItemsKeepAnEmptiedChestATarget`, `clearedMemoryForgetsTheEmptiedChest`, `rememberOffRecordsAndUsesNothing`, `chestsOutsideTheAreaAreIgnored`, `keepsLayout`, `keepLayoutNeverFillsEmptyChest`,

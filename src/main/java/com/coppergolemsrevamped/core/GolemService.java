@@ -47,6 +47,10 @@ public final class GolemService {
 		releaseHand(level, golem, player);
 		drop(level, golem, data, player);
 		data.assignments.clear();
+		if (old != null && old.id().equals(com.coppergolemsrevamped.profession.chest_sorter.ChestSorterProfession.ID) && !java.util.Objects.equals(id, old.id())) {
+			data.seenItems.clear(); // the sorter's memory and plan belong to its area; saved layout slots are kept
+			data.storage.clearPlan();
+		}
 		data.frozen = false; // a new profession starts working (freeze.md)
 		data.filterMode = FilterMode.OFF; // the filter items are dropped with the other items
 		data.profession = id;

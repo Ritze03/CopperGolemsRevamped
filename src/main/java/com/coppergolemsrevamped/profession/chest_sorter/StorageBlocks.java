@@ -1,0 +1,129 @@
+package com.coppergolemsrevamped.profession.chest_sorter;
+
+import com.coppergolemsrevamped.core.StoragePlanData.FillOrder;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.jspecify.annotations.Nullable;
+
+import net.minecraft.core.BlockPos;
+
+/**
+ * Pure block detection for the storage plan (superdoc/features/storage-plan.md, Blocks): chests that touch by a face
+ * (6 neighbours, up and down included; both halves of a double chest count) form one block. Aisles, pillars and walls
+ * split blocks. Blocks are ordered by the distance from the input chest to their nearest chest, the chests inside a block
+ * by the fill order.
+ */
+public final class StorageBlocks {
+	private StorageBlocks() {}
+
+	/** One destination: its position (a double chest: the smaller half) and, for a double chest, the other half. */
+	public record Chest(BlockPos pos, @Nullable BlockPos other) {}
+
+	/**
+	 * A block: its chests in fill order, for each chest its row (columns order: column) number within the block
+	 * ({@code unit}, equal numbers share a row), and the bounding size: {@code w} along the longer horizontal axis,
+	 * {@code h} in y, {@code d} along the other horizontal axis.
+	 */
+	public record Block(List<BlockPos> chests, List<Integer> unit, int w, int h, int d) {}
+
+	private static int find(int[] parent, int i) {
+		while (parent[i] != i) {
+			parent[i] = parent[parent[i]];
+			i = parent[i];
+		}
+		return i;
+	}
+
+	/**
+	 * @param chests the destinations in reading order (ties of the block order are broken by it)
+	 * @param input the input chest (blocks nearest to it come first, chests nearer to it are filled first)
+	 */
+	public static List<Block> detect(List<Chest> chests, BlockPos input, FillOrder order) {
+		int n = chests.size();
+		Map<Long, Integer> cell = new HashMap<>();
+		for (int i = 0; i < n; i++) {
+			cell.put(chests.get(i).pos().asLong(), i);
+			if (chests.get(i).other() != null) cell.put(chests.get(i).other().asLong(), i);
+		}
+		int[] parent = new int[n];
+		for (int i = 0; i < n; i++) parent[i] = i;
+		for (int i = 0; i < n; i++) {
+			for (BlockPos c : cells(chests.get(i))) {
+				for (net.minecraft.core.Direction dir : net.minecraft.core.Direction.values()) {
+					Integer j = cell.get(c.relative(dir).asLong());
+					if (j != null) parent[find(parent, i)] = find(parent, j);
+				}
+			}
+		}
+		Map<Integer, List<Integer>> groups = new HashMap<>();
+		for (int i = 0; i < n; i++) groups.computeIfAbsent(find(parent, i), k -> new ArrayList<>()).add(i);
+		// block order: nearest chest to the input first, ties by reading order (the smallest chest index)
+		List<List<Integer>> sorted = new ArrayList<>(groups.values());
+		sorted.sort(Comparator.<List<Integer>, Double>comparing(g -> nearest(chests, g, input)).thenComparing(g -> g.get(0)));
+		List<Block> out = new ArrayList<>();
+		for (List<Integer> g : sorted) out.add(block(chests, g, input, order));
+		return out;
+	}
+
+	private static List<BlockPos> cells(Chest c) {
+		return c.other() == null ? List.of(c.pos()) : List.of(c.pos(), c.other());
+	}
+
+	private static double nearest(List<Chest> chests, List<Integer> g, BlockPos input) {
+		double best = Double.MAX_VALUE;
+		for (int i : g) best = Math.min(best, chests.get(i).pos().distSqr(input));
+		return best;
+	}
+
+	private static Block block(List<Chest> chests, List<Integer> g, BlockPos input, FillOrder order) {
+		int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE, minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
+		for (int i : g) {
+			for (BlockPos c : cells(chests.get(i))) {
+				minX = Math.min(minX, c.getX());
+				maxX = Math.max(maxX, c.getX());
+				minY = Math.min(minY, c.getY());
+				maxY = Math.max(maxY, c.getY());
+				minZ = Math.min(minZ, c.getZ());
+				maxZ = Math.max(maxZ, c.getZ());
+			}
+		}
+		boolean xLong = maxX - minX >= maxZ - minZ;
+		int longMin = xLong ? minX : minZ, longMax = xLong ? maxX : maxZ;
+		int otherMin = xLong ? minZ : minX, otherMax = xLong ? maxZ : maxX;
+		// start at the end of an axis that is nearer the input chest (ties: the low end)
+		int inLong = xLong ? input.getX() : input.getZ();
+		int inOther = xLong ? input.getZ() : input.getX();
+		int longSign = inLong * 2 <= longMin + longMax ? 1 : -1;
+		int otherSign = inOther * 2 <= otherMin + otherMax ? 1 : -1;
+		boolean rows = order == FillOrder.ROWS;
+		List<int[]> keyed = new ArrayList<>(); // {chest index, first key, second key, third key}
+		for (int i : g) {
+			BlockPos p = chests.get(i).pos();
+			int l = (xLong ? p.getX() : p.getZ()) * longSign;
+			int o = (xLong ? p.getZ() : p.getX()) * otherSign;
+			keyed.add(rows ? new int[] {i, -p.getY(), l, o} : new int[] {i, l, -p.getY(), o});
+		}
+		keyed.sort((a, b) -> {
+			for (int k = 1; k < 4; k++) if (a[k] != b[k]) return Integer.compare(a[k], b[k]);
+			return 0;
+		});
+		List<BlockPos> list = new ArrayList<>();
+		List<Integer> unit = new ArrayList<>();
+		int u = -1;
+		int last = Integer.MIN_VALUE;
+		for (int[] k : keyed) {
+			if (u < 0 || k[1] != last) {
+				u++;
+				last = k[1];
+			}
+			list.add(chests.get(k[0]).pos());
+			unit.add(u);
+		}
+		return new Block(List.copyOf(list), List.copyOf(unit), longMax - longMin + 1, maxY - minY + 1, otherMax - otherMin + 1);
+	}
+}
