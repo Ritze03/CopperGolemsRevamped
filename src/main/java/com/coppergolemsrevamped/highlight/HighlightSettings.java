@@ -12,7 +12,7 @@ import net.minecraft.util.StringRepresentable;
 
 /**
  * A player's highlight settings: one set for every storage hall and golem (see superdoc/features/highlights.md).
- * {@code category} is -1 for all categories (the dialog option list comes with the plan task).
+ * {@code category} is -1 for all categories.
  */
 public record HighlightSettings(Show show, int range, boolean throughWalls, boolean debug, int category) {
 	public enum Show implements StringRepresentable {
@@ -71,6 +71,10 @@ public record HighlightSettings(Show show, int range, boolean throughWalls, bool
 
 	public static void set(ServerPlayer player, HighlightSettings s) {
 		player.setAttached(ATTACHMENT, s);
+	}
+
+	public HighlightSettings withCategory(int category) {
+		return new HighlightSettings(show, range, throughWalls, debug, category);
 	}
 
 	public HighlightSettings with(Show show, int range, boolean walls, boolean debug) {

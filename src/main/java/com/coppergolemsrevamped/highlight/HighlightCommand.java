@@ -2,6 +2,7 @@ package com.coppergolemsrevamped.highlight;
 
 import com.coppergolemsrevamped.CopperGolemsRevamped;
 import com.coppergolemsrevamped.highlight.HighlightSettings.Show;
+import com.coppergolemsrevamped.profession.chest_sorter.StorageCategories;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -41,11 +42,13 @@ public final class HighlightCommand {
 				.then(single("range", HighlightCommand::setRange))
 				.then(single("walls", HighlightCommand::setWalls))
 				.then(single("debug", HighlightCommand::setDebug))
+				.then(single("category", HighlightCommand::setCategory))
 				.then(Commands.literal("all")
 					.then(arg("show_value").then(Commands.literal("range")
 						.then(arg("range_value").then(Commands.literal("walls")
 							.then(arg("walls_value").then(Commands.literal("debug")
-								.then(arg("debug_value").executes(HighlightCommand::setAll)))))))))));
+								.then(arg("debug_value").executes(c -> setAll(c, false))
+								.then(Commands.literal("category").then(arg("category_value").executes(c -> setAll(c, true))))))))))))));
 		d.register(Commands.literal("cg").executes(c -> open(c.getSource().getPlayerOrException())).redirect(node));
 	}
 
@@ -92,19 +95,45 @@ public final class HighlightCommand {
 		return "Through walls: " + (b ? "on" : "off") + ".";
 	}
 
+	private static String setCategory(HighlightSettings s, String v, ServerPlayer p) {
+		int cat = parseCategory(v);
+		HighlightSettings.set(p, s.withCategory(cat));
+		return "Category: " + categoryLabel(cat) + ".";
+	}
+
+	private static String categoryLabel(int cat) {
+		return cat < 0 ? "All" : StorageCategories.catName(cat);
+	}
+
+	/** "all" (or any negative number) is -1; otherwise an index into the 13 categories. Lenient: an old template without it keeps the setting. */
+	static int parseCategory(String v) {
+		if (v.equalsIgnoreCase("all")) return -1;
+		try {
+			int i = Integer.parseInt(v);
+			if (i < 0) return -1;
+			if (i < StorageCategories.ALL.size()) return i;
+		} catch (NumberFormatException e) {
+			// fall through
+		}
+		throw new IllegalArgumentException("Category must be all or a number from 0 to " + (StorageCategories.ALL.size() - 1) + ".");
+	}
+
 	private static String setDebug(HighlightSettings s, String v, ServerPlayer p) {
 		boolean b = parseBool(v);
 		HighlightSettings.set(p, s.with(s.show(), s.range(), s.throughWalls(), b));
 		return "Debug mode: " + (b ? "on" : "off") + ".";
 	}
 
-	private static int setAll(CommandContext<CommandSourceStack> c) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+	private static int setAll(CommandContext<CommandSourceStack> c, boolean withCategory) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
 		ServerPlayer p = c.getSource().getPlayerOrException();
 		try {
 			Show show = Show.byId(StringArgumentType.getString(c, "show_value"));
 			if (show == null) throw new IllegalArgumentException("Show must be off, categories or status.");
-			HighlightSettings n = HighlightSettings.get(p).with(show, parseRange(StringArgumentType.getString(c, "range_value")),
-				parseBool(StringArgumentType.getString(c, "walls_value")), parseBool(StringArgumentType.getString(c, "debug_value")));
+			HighlightSettings cur = HighlightSettings.get(p);
+			// an old template without the category keeps the stored one
+			int cat = withCategory ? parseCategory(StringArgumentType.getString(c, "category_value")) : cur.category();
+			HighlightSettings n = cur.with(show, parseRange(StringArgumentType.getString(c, "range_value")),
+				parseBool(StringArgumentType.getString(c, "walls_value")), parseBool(StringArgumentType.getString(c, "debug_value"))).withCategory(cat);
 			HighlightSettings.set(p, n);
 			p.sendSystemMessage(Component.literal("Saved: " + describe(n)));
 			return 1;
@@ -115,7 +144,7 @@ public final class HighlightCommand {
 	}
 
 	public static String describe(HighlightSettings n) {
-		return "show " + n.show().label.toLowerCase() + ", range " + n.range() + ", through walls " + (n.throughWalls() ? "on" : "off")
+		return "show " + n.show().label.toLowerCase() + ", category " + categoryLabel(n.category()).toLowerCase() + ", range " + n.range() + ", through walls " + (n.throughWalls() ? "on" : "off")
 			+ ", debug " + (n.debug() ? "on" : "off") + ".";
 	}
 
@@ -171,6 +200,17 @@ public final class HighlightCommand {
 		}
 		show.add("options", options);
 		inputs.add(show);
+		JsonObject cat = input("single_option", "category", "Category");
+		JsonArray catOptions = new JsonArray();
+		for (int i = -1; i < StorageCategories.ALL.size(); i++) {
+			JsonObject o = new JsonObject();
+			o.addProperty("id", i < 0 ? "all" : String.valueOf(i));
+			o.addProperty("display", categoryLabel(i));
+			o.addProperty("initial", i == s.category());
+			catOptions.add(o);
+		}
+		cat.add("options", catOptions);
+		inputs.add(cat);
 		JsonObject range = input("number_range", "range", "Range");
 		range.addProperty("start", HighlightSettings.MIN_RANGE);
 		range.addProperty("end", HighlightSettings.MAX_RANGE);
@@ -188,7 +228,7 @@ public final class HighlightCommand {
 		save.addProperty("label", "Save");
 		JsonObject action = new JsonObject();
 		action.addProperty("type", "minecraft:dynamic/run_command");
-		action.addProperty("template", "coppergolem set all $(show) range $(range) walls $(walls) debug $(debug)");
+		action.addProperty("template", "coppergolem set all $(show) range $(range) walls $(walls) debug $(debug) category $(category)");
 		save.add("action", action);
 		JsonArray actions = new JsonArray();
 		actions.add(save);
