@@ -30,7 +30,8 @@
 			"com.coppergolemsrevamped.test.OxidationTest",
 			"com.coppergolemsrevamped.test.HealthTest",
 			"com.coppergolemsrevamped.test.GolemSafetyTest",
-			"com.coppergolemsrevamped.test.HighlightTest"
+			"com.coppergolemsrevamped.test.HighlightTest",
+			"com.coppergolemsrevamped.test.ReachTest"
 		],
 		"fabric-client-gametest": [
 			"com.coppergolemsrevamped.test.GolemGuiClientTest",

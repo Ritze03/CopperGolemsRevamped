@@ -29,10 +29,16 @@ Standing on a chest is allowed (vanilla golems do too: its collision shape is no
 
 `approach(..., int vReach)` (the 5-argument form is `vReach = 0`, unchanged). With `vReach > 0` the normal spot search runs first;
 when it finds none, `Interact:tallPos` takes the best standable, path-reachable spot with feet within 1 block horizontally
-(Chebyshev) of the target and at most `vReach` above or below it (nearest in height first), and `Interact:tallReach`
-counts the golem as arrived from any such spot (`Approach.tall`). It replaces the 60-tick wait for the 2-block fallback.
+(Chebyshev) of the target and at most `vReach` above or below it (nearest in height first) **and with an open line**
+(`Interact:openLine`: no full collision block other than the target between the stand spot's eyes and the target centre,
+sampled every quarter block). `Interact:tallReach` (pure geometry) plus the same `openLine` from the golem's eyes counts the
+golem as arrived (`Approach.tall`). It replaces the 60-tick wait for the 2-block fallback.
 `openChest(..., closeDist)` lets such a golem keep the lid open at that distance (`TALL_CLOSE_DIST` 8, default 3). Only the Chest
 Sorter uses it (`ChestSorterProfession:REACH` = 6): [../features/chest-sorter.md](../features/chest-sorter.md).
+
+Why the line-of-sight rule: no reach through floors. Without it a chest above a slab (or in a sealed room below) got a
+stand spot on the other side of the solid block and the golem took/inserted through up to 5 blocks of floor. A chest with
+no open spot is given up like any unreachable target. Tests: `ReachTest`.
 
 ## API
 

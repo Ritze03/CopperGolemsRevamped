@@ -87,10 +87,11 @@ Per class, with the `@GameTest` method count. Detail of what each test checks is
 - `OxidationTest` (4): `golemsNeverOxidize`, `statueKeepsEverythingAndRevivalRestoresIt`, `minedStatueDropsEverything`, `plainGolemStatueStaysVanilla` ([oxidation.md](../features/oxidation.md)).
 
 - `HighlightTest` (20): settings codec/defaults/range snap/persistence, `diffIsAddsAndRemoves`, `capDropsTheFarthest`, range filter, `setSyncAndClearTrackWhatWasSent`, `flashExpires`, `fakeEntitiesCarryGlowAndColour` (glow flag and glow colour override in the data packet), `updateLoopFiltersByRangeAndAppliesWalls`, `commandSetUpdatesSettings`, `dialogBuildsForAnySettings`, both Show button flashes, debug collection, attachment registered at mod init, bare `/cg`, respawned player object resets state, flash channel reserved ([highlights.md](../features/highlights.md)). State-level: no packet is captured.
+- `ReachTest` (4): `sorterDoesNotReachThroughACeiling`, `reachesAChestFiveUpInAnOpenTower`, `approachWithoutReachNeverUsesTallSpot` (vReach 0), `perWindowLimitsStay` (sorter 32, others 16). See [interaction.md](interaction.md).
 - `HealthTest` (5): `suffocationDoesNothing`, `nonPlayerDamageIsIgnored`, `playerDamageHurts`, `voidAndKillStillKill`, `regeneratesOneHpPerThirtySeconds` ([health.md](../features/health.md)).
 
-Total: 377 `@GameTest` methods (`grep -c '@GameTest' src/gametest/java/com/coppergolemsrevamped/test/*.java` per file,
-`GolemGuiClientTest` and `ToolSwingClientTest` have none), so the log says `All 378 required tests passed` (see Gotchas). Update the numbers here when
+Total: 381 `@GameTest` methods (`grep -c '@GameTest' src/gametest/java/com/coppergolemsrevamped/test/*.java` per file,
+`GolemGuiClientTest` and `ToolSwingClientTest` have none), so the log says `All 382 required tests passed` (see Gotchas). Update the numbers here when
 you add or remove a test.
 
 **Register every new test class** in the `fabric-gametest` list of `src/gametest/resources/fabric.mod.json`. An

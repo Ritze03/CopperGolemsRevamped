@@ -105,12 +105,30 @@ public final class Interact {
 
 	/**
 	 * The vertical-reach rule (Chest Sorter): the golem's feet are within one block horizontally (Chebyshev, so the
-	 * normal adjacent spots and diagonals) of the target column and at most {@code vReach} blocks above or below it.
+	 * normal adjacent spots and diagonals) of the target column and at most {@code vReach} blocks above or below it. Pure
+	 * geometry; {@link #approach} also requires an {@link #openLine}.
 	 */
 	public static boolean tallReach(CopperGolem golem, BlockPos target, int vReach) {
 		BlockPos f = golem.blockPosition();
 		return Math.max(Math.abs(f.getX() - target.getX()), Math.abs(f.getZ() - target.getZ())) <= 1
 			&& Math.abs(f.getY() - target.getY()) <= vReach;
+	}
+
+	/**
+	 * No other full collision block between {@code from} (the golem's eyes) and the centre of {@code target}: sampled every
+	 * quarter block, the target's own block excluded. Why: no reach through floors or ceilings.
+	 */
+	static boolean openLine(Level level, Vec3 from, BlockPos target) {
+		Vec3 to = Vec3.atCenterOf(target);
+		int steps = Math.max(1, (int) Math.ceil(from.distanceTo(to) * 4));
+		BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+		for (int i = 0; i <= steps; i++) {
+			Vec3 p = from.lerp(to, (double) i / steps);
+			m.set(p.x, p.y, p.z);
+			if (m.equals(target) || !loaded(level, m)) continue;
+			if (level.getBlockState(m).isCollisionShapeFullBlock(level, m)) return false;
+		}
+		return true;
 	}
 
 	/**
@@ -126,6 +144,7 @@ public final class Interact {
 				for (int dy = -vReach; dy <= vReach; dy++) {
 					BlockPos p = target.offset(dx, dy, dz);
 					if (exclude.contains(p) || !canStand(level, golem, p)) continue;
+					if (dy != 0 && !openLine(level, Vec3.atBottomCenterOf(p).add(0, golem.getEyeHeight(), 0), target)) continue;
 					cands.add(new Cand(p, Math.abs(dy) * 1000.0 + golem.distanceToSqr(Vec3.atBottomCenterOf(p))));
 				}
 			}
@@ -306,7 +325,7 @@ public final class Interact {
 			st.reset();
 			st.target = target.immutable();
 		}
-		if (inReach(golem, target) || (st.legacy && nearReach(golem, target)) || (st.tall && tallReach(golem, target, vReach))) {
+		if (inReach(golem, target) || (st.legacy && nearReach(golem, target)) || (st.tall && tallReach(golem, target, vReach) && openLine(level, golem.getEyePosition(), target))) {
 			golem.getNavigation().stop();
 			st.repath = 0;
 			return true;

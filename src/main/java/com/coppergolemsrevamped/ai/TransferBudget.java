@@ -12,6 +12,7 @@ import net.minecraft.world.entity.animal.golem.CopperGolem;
 import net.minecraft.world.item.ItemStack;
 
 import com.coppergolemsrevamped.core.GolemData;
+import com.coppergolemsrevamped.core.ModAttachments;
 import com.coppergolemsrevamped.profession.chest_sorter.ChestSorterProfession;
 import com.coppergolemsrevamped.profession.transporter.TransporterLogic;
 
@@ -31,7 +32,9 @@ public final class TransferBudget {
 
 	/** Items per window for this golem: {@link #SORTER_ITEMS_PER_WINDOW} for a Chest Sorter, else {@link #ITEMS_PER_WINDOW}. */
 	public static int perWindow(CopperGolem golem) {
-		Identifier p = GolemData.get(golem).profession;
+		// read-only: GolemData.get runs fitItems, too heavy for this hot path (remaining/exhausted, every tick)
+		GolemData d = golem.getAttached(ModAttachments.GOLEM_DATA);
+		Identifier p = d == null ? null : d.profession;
 		return ChestSorterProfession.ID.equals(p) ? SORTER_ITEMS_PER_WINDOW : ITEMS_PER_WINDOW;
 	}
 

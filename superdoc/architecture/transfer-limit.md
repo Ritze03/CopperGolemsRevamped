@@ -10,7 +10,7 @@ instant; a 256-item haul takes seconds, like a hopper line.
 ## The budget
 
 - `TransferBudget.ITEMS_PER_WINDOW = 16`, `SORTER_ITEMS_PER_WINDOW = 32`, `WINDOW_TICKS = 5`; `perWindow(golem)` picks 32 for a
-  Chest Sorter, else 16 (read from the golem's profession). Why 32: user request, the sorter is "twice as fast as the
+  Chest Sorter, else 16 (read from the golem's profession; `getAttached` without `GolemData.get`'s `fitItems`, because `remaining`/`exhausted` run on every call; a golem without data gets 16). Why 32: user request, the sorter is "twice as fast as the
   transporter" because sorting is a big job. A window is `gameTime / 5`; the budget refills to the full size when a
   new window starts. One budget per golem, take and insert together (a golem that inserts 16 cannot also take in that window).
 - Transient: a `WeakHashMap` keyed by golem, never saved. A reload just starts with a full budget.
