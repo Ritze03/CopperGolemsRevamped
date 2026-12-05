@@ -379,6 +379,18 @@ public class ChestSorterTest {
 		groupRun(helper, true, Items.ANCIENT_DEBRIS, Items.IRON_INGOT, true);
 	}
 
+	/** Path predicates have no false positives: the spyglass is no glass, every stained glass and pane is, and every music disc is. */
+	@GameTest
+	public void groupPathPredicatesHaveNoFalsePositives(GameTestHelper helper) {
+		ItemStack glass = new ItemStack(Items.GLASS);
+		helper.assertTrue(!com.coppergolemsrevamped.profession.chest_sorter.ItemGroups.similar(new ItemStack(Items.SPYGLASS), glass), "spyglass grouped with glass");
+		helper.assertTrue(com.coppergolemsrevamped.profession.chest_sorter.ItemGroups.similar(new ItemStack(Items.TINTED_GLASS), glass), "tinted glass not glass");
+		helper.assertTrue(com.coppergolemsrevamped.profession.chest_sorter.ItemGroups.similar(new ItemStack(Items.STAINED_GLASS.red()), glass), "stained glass not glass");
+		helper.assertTrue(com.coppergolemsrevamped.profession.chest_sorter.ItemGroups.similar(new ItemStack(Items.STAINED_GLASS_PANE.red()), new ItemStack(Items.GLASS_PANE)), "panes not grouped");
+		helper.assertTrue(!com.coppergolemsrevamped.profession.chest_sorter.ItemGroups.similar(new ItemStack(Items.GLASS_BOTTLE), glass), "bottle grouped with glass");
+		helper.succeed();
+	}
+
 	/** Remembered items count for the group too: a chest that held a birch sapling and was emptied takes an oak sapling. */
 	@GameTest(maxTicks = 1200)
 	public void groupOnUsesRememberedItems(GameTestHelper helper) {

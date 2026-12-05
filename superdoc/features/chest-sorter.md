@@ -99,8 +99,8 @@ The groups are one fixed list (`ItemGroups:ALL`: name + predicate; no config fil
 | Seeds | wheat, beetroot, melon, pumpkin, torchflower seeds, pitcher pod (list) |
 | Music discs | registry path starts with `music_disc_` |
 | Stairs, Slabs, Walls | tags `stairs`, `slabs`, `walls` |
-| Glass | registry path ends with `glass` (glass, stained, tinted) |
-| Glass panes | registry path ends with `glass_pane` |
+| Glass | registry path `glass` or ends with `_glass` (stained, tinted; not spyglass) |
+| Glass panes | registry path `glass_pane` or ends with `_glass_pane` |
 | Stone | tag `stone_crafting_materials` + stone, cobblestone, mossy cobblestone, smooth stone, granite, diorite, andesite, deepslate, tuff, calcite, blackstone, basalt and their polished/cobbled variants (list) |
 | Stone bricks | tag `stone_bricks` |
 

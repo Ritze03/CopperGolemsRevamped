@@ -17,7 +17,7 @@ import net.minecraft.world.item.Items;
  * The Chest Sorter's "Group similar items" groups (see superdoc/features/chest-sorter.md, Item groups): one fixed list,
  * no config. An item may be in several groups; two items are similar when they share one.
  */
-final class ItemGroups {
+public final class ItemGroups {
 	private ItemGroups() {}
 
 	record Group(String name, Predicate<ItemStack> test) {}
@@ -76,8 +76,8 @@ final class ItemGroups {
 		add("Stairs", tags("stairs"));
 		add("Slabs", tags("slabs"));
 		add("Walls", tags("walls"));
-		add("Glass", s -> path(s).endsWith("glass"));
-		add("Glass panes", s -> path(s).endsWith("glass_pane"));
+		add("Glass", s -> path(s).equals("glass") || path(s).endsWith("_glass")); // not spyglass
+		add("Glass panes", s -> path(s).equals("glass_pane") || path(s).endsWith("_glass_pane"));
 		add("Stone", tags("stone_crafting_materials").or(items(Items.STONE, Items.COBBLESTONE, Items.MOSSY_COBBLESTONE, Items.SMOOTH_STONE,
 			Items.GRANITE, Items.DIORITE, Items.ANDESITE, Items.POLISHED_GRANITE, Items.POLISHED_DIORITE, Items.POLISHED_ANDESITE,
 			Items.DEEPSLATE, Items.COBBLED_DEEPSLATE, Items.POLISHED_DEEPSLATE, Items.TUFF, Items.POLISHED_TUFF, Items.CALCITE,
@@ -86,7 +86,7 @@ final class ItemGroups {
 	}
 
 	/** True when {@code a} and {@code b} share a group. Items in no group are never similar (callers use the exact rule). */
-	static boolean similar(ItemStack a, ItemStack b) {
+	public static boolean similar(ItemStack a, ItemStack b) {
 		for (Group g : ALL) if (g.test().test(a) && g.test().test(b)) return true;
 		return false;
 	}
