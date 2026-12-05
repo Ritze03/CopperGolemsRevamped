@@ -173,9 +173,12 @@ final class StorageMenu {
 		GolemData data = GolemData.get(m.golem());
 		if (!data.autoSort) {
 			back(cells);
+			boolean sup = data.role == com.coppergolemsrevamped.core.SorterRole.SUPPORTER;
 			set(cells, 3, 4, icon(item(Items.CHEST, name("Auto sort is off", ChatFormatting.GOLD),
-				lore("The storage plan belongs to Auto sort.", "Click to turn Auto sort on."), false, 1), (p, b) -> {
-					m.toggleAutoSort();
+				sup ? lore("The storage plan belongs to Auto sort.", "Set by the leader " + com.coppergolemsrevamped.profession.chest_sorter.SorterTeam.leaderName(m.golem()) + ".")
+					: lore("The storage plan belongs to Auto sort.", "Click to turn Auto sort on."), false, 1), (p, b) -> {
+					if (sup) m.lockedHint(p);
+					else m.toggleAutoSort();
 				}));
 			return;
 		}

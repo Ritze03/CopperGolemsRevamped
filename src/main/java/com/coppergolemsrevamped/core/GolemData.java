@@ -57,7 +57,7 @@ public class GolemData {
 	 * Why a MapCodec and not a nested object: the keys stay flat ({@code seen_items}, {@code group_similar}), so old saves
 	 * keep loading and the format does not change.
 	 */
-	private record SorterFields(Map<Long, Set<Identifier>> seen, boolean group, boolean stack, Optional<Boolean> remember, boolean auto, Optional<StoragePlanData> plan, String role, Optional<UUID> leader) {}
+	private record SorterFields(Map<Long, Set<Identifier>> seen, boolean group, boolean stack, Optional<Boolean> remember, boolean auto, Optional<StoragePlanData> plan, Optional<String> role, Optional<UUID> leader) {}
 
 	private static final MapCodec<SorterFields> SORTER_FIELDS = RecordCodecBuilder.mapCodec(i -> i.group(
 		Codec.unboundedMap(Codec.STRING.comapFlatMap(k -> {
@@ -73,7 +73,7 @@ public class GolemData {
 		Codec.BOOL.lenientOptionalFieldOf("remember_items").forGetter(SorterFields::remember),
 		Codec.BOOL.lenientOptionalFieldOf("auto_sort", false).forGetter(SorterFields::auto),
 		StoragePlanData.CODEC.lenientOptionalFieldOf("storage_plan").forGetter(SorterFields::plan),
-		Codec.STRING.lenientOptionalFieldOf("sorter_role", SorterRole.LEADER.id).forGetter(SorterFields::role),
+		Codec.STRING.lenientOptionalFieldOf("sorter_role").forGetter(SorterFields::role),
 		UUIDUtil.CODEC.lenientOptionalFieldOf("sorter_leader").forGetter(SorterFields::leader)
 	).apply(i, SorterFields::new));
 
@@ -102,7 +102,7 @@ public class GolemData {
 		// Legacy key, read only as the fallback for old saves; never written (the forGetter returns empty).
 		Codec.BOOL.lenientOptionalFieldOf("keep_layout").forGetter(d -> Optional.empty()),
 		Codec.BOOL.lenientOptionalFieldOf("fill_in_order", false).forGetter(d -> d.fillInOrder),
-		RecordCodecBuilder.of((GolemData d) -> new SorterFields(d.seenItems, d.groupSimilar, d.stackVertically, Optional.of(d.rememberItems), d.autoSort, Optional.of(d.storage), d.role.id, Optional.ofNullable(d.leader)), SORTER_FIELDS)
+		RecordCodecBuilder.of((GolemData d) -> new SorterFields(d.seenItems, d.groupSimilar, d.stackVertically, Optional.of(d.rememberItems), d.autoSort, Optional.of(d.storage), d.role == SorterRole.LEADER ? Optional.empty() : Optional.of(d.role.id), Optional.ofNullable(d.leader)), SORTER_FIELDS)
 	).apply(i, (p, a, it, f, u, sc, an, fr, xp, fm, sl, klt, kls, kl, fio, sf) -> {
 		GolemData d = new GolemData();
 		d.profession = p.orElse(null);
@@ -126,7 +126,7 @@ public class GolemData {
 		d.rememberItems = sf.remember().orElse(!d.seenItems.isEmpty());
 		d.autoSort = sf.auto();
 		d.storage = sf.plan().orElseGet(StoragePlanData::new);
-		d.role = SorterRole.parse(sf.role());
+		d.role = SorterRole.parse(sf.role().orElse(SorterRole.LEADER.id));
 		d.leader = sf.leader().orElse(null);
 		d.fitItems();
 		return d;

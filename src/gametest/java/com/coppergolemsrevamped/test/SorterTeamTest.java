@@ -662,4 +662,62 @@ public class SorterTeamTest {
 		helper.assertTrue(!StoragePlan.apply(helper.getLevel(), l, pv), "refused for another plan object");
 		helper.succeed();
 	}
+
+	/** An idle (unbound) supporter returns its carry to the input chest and drops the chunk tickets of its old area. */
+	@GameTest(maxTicks = 600)
+	public void idleSupporterReturnsItsCarryAndReleasesTickets(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT2);
+		CopperGolem s = supporter(helper, new BlockPos(5, 1, 5), 1, INPUT2);
+		GolemData d = GolemData.get(s);
+		d.items.set(0, new ItemStack(Items.STONE, 20));
+		GolemData.save(s, d);
+		GolemChunkLoader.keepArea(helper.getLevel(), s, Set.of(new net.minecraft.world.level.ChunkPos(helper.absolutePos(A).getX() >> 4, helper.absolutePos(A).getZ() >> 4)));
+		helper.succeedWhen(() -> {
+			helper.assertTrue(carried(s, Items.STONE) == 0 && count(input, Items.STONE) == 20, "carry went back: carry " + carried(s, Items.STONE) + ", input " + count(input, Items.STONE));
+			helper.assertTrue(GolemChunkLoader.areaChunks(s) == 0, "area tickets released: " + GolemChunkLoader.areaChunks(s));
+		});
+	}
+
+	/** A leader that cannot be found for a long time unbinds its supporters (private copy kept); while it is unloaded the hall still shows through the supporter. */
+	@GameTest(maxTicks = 400)
+	public void aVanishedLeaderUnbindsAfterAWhile(GameTestHelper helper) {
+		floor(helper);
+		chest(helper, INPUT);
+		chest(helper, A);
+		CopperGolem[] t = team(helper);
+		plan(helper, t[0], A, STONE);
+		refresh(helper, t[1]);
+		freeze(t[1], true);
+		t[0].discard();
+		helper.runAfterDelay(5, () -> {
+			refresh(helper, t[1]);
+			helper.assertTrue(SorterTeam.state(t[1], GolemData.get(t[1])) == SorterTeam.Bind.LEADER_ABSENT, "waiting for the leader");
+			var halls = AutoSorters.halls(helper.getLevel(), helper.getBounds().inflate(2), null).stream().filter(e -> e.input() != null && e.input().equals(helper.absolutePos(INPUT))).toList();
+			helper.assertTrue(halls.size() == 1 && halls.get(0).golem().equals(t[1].getUUID()), "the hall shows through the loaded supporter: " + halls.size());
+		});
+		helper.runAfterDelay(AutoSorters.EXPIRY + 40, () -> {
+			refresh(helper, t[1]);
+			helper.assertTrue(SorterTeam.state(t[1], GolemData.get(t[1])) == SorterTeam.Bind.LEADER_ABSENT, "still waiting after the registry entry expired");
+			SorterTeam.testAbsentSince(t[1], helper.getLevel().getGameTime() - SorterTeam.ABSENT_TICKS - 1);
+			refresh(helper, t[1]);
+			GolemData sd = GolemData.get(t[1]);
+			helper.assertTrue(SorterTeam.state(t[1], sd) == SorterTeam.Bind.UNBOUND && sd.leader == null, "unbound: " + SorterTeam.state(t[1], sd));
+			helper.assertTrue(sd.storage.plan.size() == 1, "private copy kept");
+			helper.succeed();
+		});
+	}
+
+	/** The role toggle's chat warns about the replaced or duplicated plan. */
+	@GameTest
+	public void roleToggleMessagesWarn(GameTestHelper helper) {
+		floor(helper);
+		chest(helper, INPUT);
+		CopperGolem[] t = team(helper);
+		String back = SorterTeam.toggleRole(helper.getLevel(), t[1], GolemData.get(t[1]));
+		helper.assertTrue(back.contains("give it a different area, or both will leave each other's chests alone"), back);
+		String again = SorterTeam.toggleRole(helper.getLevel(), t[1], GolemData.get(t[1]));
+		helper.assertTrue(again.contains("replaced by the leader's"), again);
+		helper.succeed();
+	}
 }

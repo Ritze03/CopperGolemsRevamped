@@ -108,11 +108,23 @@ public final class AutoSorters {
 		return best;
 	}
 
-	/** {@link #near} with each team collapsed to its leader (else its smallest UUID): one entry per hall (highlights, hall browser). */
+	/**
+	 * {@link #near} with each team collapsed to one entry: a loaded leader, else a loaded supporter (so a hall does not vanish
+	 * from highlights while its leader is unloaded), else the leader, else the smallest UUID.
+	 */
 	public static List<Entry> halls(ServerLevel level, AABB region, @Nullable UUID except) {
 		List<Entry> all = near(level, region, except);
 		Map<UUID, Entry> lead = new HashMap<>();
-		for (Entry e : all) lead.merge(e.team(), e, (x, y) -> x.isLeader() ? x : y.isLeader() ? y : x.golem().compareTo(y.golem()) <= 0 ? x : y);
+		Map<UUID, Integer> score = new HashMap<>();
+		for (Entry e : all) {
+			boolean loaded = level.getEntity(e.golem()) instanceof CopperGolem g && g.isAlive();
+			int sc = loaded ? (e.isLeader() ? 0 : 1) : (e.isLeader() ? 2 : 3);
+			Entry cur = lead.get(e.team());
+			if (cur == null || sc < score.get(e.team()) || (sc == score.get(e.team()) && e.golem().compareTo(cur.golem()) < 0)) {
+				lead.put(e.team(), e);
+				score.put(e.team(), sc);
+			}
+		}
 		List<Entry> out = new ArrayList<>();
 		for (Entry e : all) if (lead.get(e.team()).golem().equals(e.golem())) out.add(e);
 		return out;

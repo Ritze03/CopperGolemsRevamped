@@ -49,6 +49,15 @@ public final class SorterTeam {
 	private static final Map<CopperGolem, Bind> STATE = new WeakHashMap<>();
 	/** The leader's plan object a supporter shares right now: if it is still the golem's storage the plan is shared. */
 	private static final Map<CopperGolem, StoragePlanData> SHARED = new WeakHashMap<>();
+	/** Game time a supporter first missed its leader (transient). */
+	private static final Map<CopperGolem, Long> ABSENT_SINCE = new WeakHashMap<>();
+	/** A leader that cannot be found for this long (ticks, 5 minutes; a test hook) is treated as gone: the supporter unbinds. */
+	public static final long ABSENT_TICKS = 6000;
+
+	/** Test hook: pretends the golem has missed its leader since game time {@code since}. */
+	public static void testAbsentSince(CopperGolem golem, long since) {
+		ABSENT_SINCE.put(golem, since);
+	}
 	private static final Map<CopperGolem, String> LEADER_NAME = new WeakHashMap<>();
 
 	private record ClaimKey(ResourceKey<Level> dimension, long pos) {}
@@ -90,6 +99,17 @@ public final class SorterTeam {
 		} else {
 			r = Bind.UNBOUND;
 			data.leader = null;
+		}
+		if (r == Bind.LEADER_ABSENT) {
+			long now = level.getGameTime();
+			long since = ABSENT_SINCE.computeIfAbsent(golem, g -> now);
+			if (now - since > ABSENT_TICKS) { // killed or removed leader: stop waiting, keep the private copy
+				data.leader = null;
+				r = Bind.UNBOUND;
+				ABSENT_SINCE.remove(golem);
+			}
+		} else {
+			ABSENT_SINCE.remove(golem);
 		}
 		if (r != Bind.BOUND) unshare(golem, data);
 		STATE.put(golem, r);
@@ -230,12 +250,12 @@ public final class SorterTeam {
 			data.leader = null;
 			GolemData.save(golem, data);
 			AutoSorters.refresh(level, golem, data);
-			return supporterMessage(level, golem, data, "Now a supporter");
+			return supporterMessage(level, golem, data, "Now a supporter") + " Its own plan, painted chests and layout slots are replaced by the leader's.";
 		}
 		leave(golem, data);
 		GolemData.save(golem, data);
 		AutoSorters.refresh(level, golem, data);
-		return "Now a leader: it keeps a copy of the plan, area and settings of the hall it helped.";
+		return "Now a leader: it keeps a copy of the plan, area and settings of the hall it helped. This golem now has its own plan on the same area: give it a different area, or both will leave each other's chests alone.";
 	}
 
 	private static String supporterMessage(ServerLevel level, CopperGolem golem, GolemData data, String prefix) {

@@ -102,6 +102,20 @@ public final class ChestSorterLogic {
 		}
 		if (data.role == com.coppergolemsrevamped.core.SorterRole.SUPPORTER
 			&& (SorterTeam.state(golem, data) == SorterTeam.Bind.UNBOUND || !data.storage.hasPlan())) { // no leader yet, or the leader has not planned: nothing to do
+			com.coppergolemsrevamped.chunk.GolemChunkLoader.keepArea(level, golem, Set.of()); // no hall: the old area needs no tickets
+			BlockPos in0 = data.assignments.get(ChestSorterProfession.INPUT);
+			Container src0 = in0 == null ? null : TransporterLogic.containerAt(level, in0);
+			List<ItemStack> carry0 = carry(data);
+			if (src0 != null && !TransporterLogic.isEmpty(carry0)) { // what it carries goes back to the input first, nothing is lost
+				s.mode = Mode.BACK;
+				s.target = in0;
+				if (Interact.approach(level, golem, in0, s.walk, SPEED, REACH)) {
+					golem.getLookControl().setLookAt(Vec3.atCenterOf(in0));
+					insertBack(level, golem, s, src0, in0, carry0);
+					GolemData.save(golem, data);
+				}
+				return;
+			}
 			golem.getNavigation().stop();
 			s.target = null;
 			s.cooldown = 5;

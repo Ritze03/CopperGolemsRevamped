@@ -18,7 +18,7 @@ Code: `profession/chest_sorter/SorterTeam` (all team logic), `AutoSorters` (regi
 ## Role and binding
 
 - `GolemData.role` (`leader` default) and `GolemData.leader` (the bound leader's UUID) are saved in the sorter sub-codec
-  (`sorter_role`, `sorter_leader`, lenient: missing or garbage = leader, no leader). The team itself is derived at runtime.
+  (`sorter_role`, `sorter_leader`, lenient and written only for non-default values: missing or garbage = leader, no leader). The team itself is derived at runtime.
 - Settings tab, Chest Sorter only, cell (3,6) **Role** (`lead`, glint for Supporter; `GolemMenu:toggleRole`,
   `SorterTeam:toggleRole`).
 - **Binding is only by the input chest.** A supporter's leader is the registered Auto-sort leader (same dimension) whose input
@@ -28,6 +28,8 @@ Code: `profession/chest_sorter/SorterTeam` (all team logic), `AutoSorters` (regi
 - **Unbound supporter**: not registered (it is no hall), does nothing, status "Supporter: set the input chest of a leader".
   Switching a leader to Supporter whose input is not a leader's gives exactly that. A supporter also idles
   ("waiting for its plan") while the leader has no plan yet, so it never sorts by chest contents.
+- **Leaders switch silently**: because binding follows the input chest, a supporter moves to another leader (or unbinds) as soon as
+  the leader using its input changes, with no chat message; the Status tab and the team line show the current leader.
 - A **leader** assigned an input another leader uses stays independent; the chat says "This input feeds <name>'s hall. Switch
   this golem to Supporter to help it." (`SorterTeam:afterInputAssigned`, called from `AssignMode:click`). A supporter assigned
   such an input is bound at once (chat "Supporting <name> (N golems)").
@@ -52,14 +54,23 @@ Switching to Supporter throws away the golem's own plan and layout slots (the le
 
 ## When the leader goes away
 
+- An **idle supporter** (unbound, or the leader has no plan yet) first takes what it carries back to its input chest (nothing is
+  lost; what the input cannot take stays in the carry) and releases the chunk tickets of its old area.
+
 - **Leader not loaded** (registered but its entity absent, or expired while `GolemData.leader` is still set): the supporter
   keeps working with the last mirrored settings and area and a private copy of the plan (read-only, edits refused), status
   "Supporting <name> (leader not loaded)".
+- **Leader vanished** (killed, removed): the registry entry expires after 100 ticks and the entity is not found; after
+  `SorterTeam.ABSENT_TICKS` (6000, 5 minutes) of that the supporter clears `GolemData.leader` and is unbound (private copy kept).
+  `AutoSorters:halls` prefers a loaded leader's entry, then a loaded supporter's, so highlights stay while the leader is unloaded.
 - **Leader gone for good** (changed profession, switched to Supporter, assigned another input): the leader's entity is loaded
   but no longer a leader using the input, so the supporter is unbound and idles with its private copy, status "Supporter: set
   the input chest of a leader". It does not turn into a leader by itself.
 - A leader's profession change (`GolemService:changeProfession`) calls `SorterTeam:leave` first: the leader gets a private copy
   before its plan is cleared, so its supporters keep the plan. The same for a supporter's change (the leader's is untouched).
+- **Role chat**: leader to supporter says its own plan, painted chests and layout slots are replaced by the leader's; supporter
+  to leader warns that the golem now has its own plan on the same area (give it a different area, or both leave each other's
+  chests alone). The storage menu's "Auto sort is off" cell on a supporter shows the leader hint instead of "Click to turn on".
 - **Supporter back to Leader**: `SorterTeam:leave` gives it a private copy of the plan, settings and area and it is an
   independent hall. Its area overlaps the old leader's; `Reorder.Foreign` keeps the two halls apart (neither reorders the
   other's chests).
