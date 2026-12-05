@@ -94,7 +94,7 @@ targets". More than 4 specs are not shown (none exist; `everyProfessionHasHelp` 
 The slot groups of the profession, placed by explicit cells (see "Slot layout" below), each with an optional label icon
 (name + lore, non-interactive; a `\n` in the declared lore starts a new line). Lumber: label (1,3) "Axe" with the tool slot (2,3); label (1,5) "Supplies" with slots
 (2,5),(2,6); label (4,4) "Carry" with nine slots across row 5. Farmer: "Tool" (1,3) / slot (2,3), "Seeds" (1,5) / slot (2,5),
-"Carry" (4,4) / row 5. Transporter, Cleaner and Chest Sorter: "Carry" (2,4) with nine slots in row 3. Crafter: see below. None:
+"Carry" (4,4) / row 5. Transporter and Cleaner: "Carry" (2,4) with nine slots in row 3. Chest Sorter: "Carry" (2,4) with 27 slots in rows 3..5. Crafter: see below. None:
 (3,4) a book "No inventory". A recipe group (`SlotGroup:recipe`) is never shown here, only on the Recipe tab.
 
 ### Settings

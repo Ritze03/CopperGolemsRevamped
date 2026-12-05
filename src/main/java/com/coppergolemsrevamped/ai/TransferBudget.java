@@ -5,11 +5,14 @@ import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.function.Predicate;
 
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.animal.golem.CopperGolem;
 import net.minecraft.world.item.ItemStack;
 
+import com.coppergolemsrevamped.core.GolemData;
+import com.coppergolemsrevamped.profession.chest_sorter.ChestSorterProfession;
 import com.coppergolemsrevamped.profession.transporter.TransporterLogic;
 
 /**
@@ -22,7 +25,15 @@ public final class TransferBudget {
 	private TransferBudget() {}
 
 	public static final int ITEMS_PER_WINDOW = 16;
+	/** The Chest Sorter moves twice as much per window (user request: "twice as fast as the transporter"). */
+	public static final int SORTER_ITEMS_PER_WINDOW = 2 * ITEMS_PER_WINDOW;
 	public static final int WINDOW_TICKS = 5;
+
+	/** Items per window for this golem: {@link #SORTER_ITEMS_PER_WINDOW} for a Chest Sorter, else {@link #ITEMS_PER_WINDOW}. */
+	public static int perWindow(CopperGolem golem) {
+		Identifier p = GolemData.get(golem).profession;
+		return ChestSorterProfession.ID.equals(p) ? SORTER_ITEMS_PER_WINDOW : ITEMS_PER_WINDOW;
+	}
 
 	/** golem -> {window index, items used in it}. */
 	private static final Map<CopperGolem, long[]> USED = new WeakHashMap<>();
@@ -30,8 +41,9 @@ public final class TransferBudget {
 	/** Items the golem may still move in the current window. */
 	public static int remaining(ServerLevel level, CopperGolem golem) {
 		long[] u = USED.get(golem);
-		if (u == null || u[0] != level.getGameTime() / WINDOW_TICKS) return ITEMS_PER_WINDOW;
-		return (int) (ITEMS_PER_WINDOW - u[1]);
+		int max = perWindow(golem);
+		if (u == null || u[0] != level.getGameTime() / WINDOW_TICKS) return max;
+		return (int) (max - u[1]);
 	}
 
 	public static boolean exhausted(ServerLevel level, CopperGolem golem) {

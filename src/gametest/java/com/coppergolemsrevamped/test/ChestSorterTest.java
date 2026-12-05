@@ -1,5 +1,7 @@
 package com.coppergolemsrevamped.test;
 
+import com.coppergolemsrevamped.ai.Interact;
+import com.coppergolemsrevamped.ai.TransferBudget;
 import com.coppergolemsrevamped.assign.AssignMode;
 import com.coppergolemsrevamped.core.GolemData;
 import com.coppergolemsrevamped.core.GolemService;
@@ -113,16 +115,104 @@ public class ChestSorterTest {
 		});
 	}
 
-	/** The Transporter's carry group: same size, stack limit and position. */
+	/** The sorter's carry group is three rows of nine (27 slots, 64 each, from row 3, shown in hand); the Transporter keeps 9. */
 	@GameTest
-	public void sameInventoryAsTransporter(GameTestHelper helper) {
+	public void carryHas27Slots(GameTestHelper helper) {
 		Profession s = Professions.get(ChestSorterProfession.ID);
 		Profession t = Professions.get(TransporterProfession.ID);
 		Profession.SlotGroup sc = s.group("carry"), tc = t.group("carry");
 		helper.assertTrue(s.slots().size() == 1 && sc != null && tc != null, "sorter has just the carry group");
-		helper.assertTrue(sc.count() == tc.count() && sc.maxStack() == tc.maxStack() && sc.row() == tc.row() && sc.col() == tc.col() && sc.inHand(),
-			"carry group differs from the Transporter's");
+		helper.assertTrue(sc.count() == 27 && sc.maxStack() == 64 && sc.row() == 3 && sc.col() == 0 && sc.width() == 9 && sc.inHand(), "sorter carry group: " + sc);
+		helper.assertTrue(tc.count() == 9, "the Transporter keeps 9 carry slots");
+		helper.assertTrue(s.inventorySize() == 27, "sorter inventory size " + s.inventorySize());
 		helper.succeed();
+	}
+
+	/** An old save with 9 carry slots is padded to 27 on access; the stacks keep their slots. */
+	@GameTest
+	public void oldNineSlotSavePadsTo27(GameTestHelper helper) {
+		CopperGolem golem = helper.spawnWithNoFreeWill(EntityTypes.COPPER_GOLEM, new BlockPos(2, 1, 2));
+		GolemService.changeProfession(helper.getLevel(), golem, ChestSorterProfession.ID);
+		GolemData d = GolemData.get(golem);
+		d.items = net.minecraft.core.NonNullList.withSize(9, ItemStack.EMPTY);
+		d.items.set(4, new ItemStack(Items.DIRT, 33));
+		GolemData.save(golem, d);
+		GolemData again = GolemData.get(golem);
+		helper.assertTrue(again.items.size() == 27, "items size " + again.items.size());
+		helper.assertTrue(again.items.get(4).is(Items.DIRT) && again.items.get(4).getCount() == 33, "slot 4: " + again.items.get(4));
+		helper.succeed();
+	}
+
+	/** The reach predicate: adjacent (also diagonal) column, up to 6 above or below the feet; further out or higher is not reached. */
+	@GameTest
+	public void tallReachPredicate(GameTestHelper helper) {
+		floor(helper);
+		CopperGolem golem = helper.spawnWithNoFreeWill(EntityTypes.COPPER_GOLEM, new BlockPos(3, 1, 3));
+		BlockPos at = golem.blockPosition();
+		helper.assertTrue(Interact.tallReach(golem, at.offset(1, 6, 0), 6) && Interact.tallReach(golem, at.offset(0, 6, 1), 6), "6 above, adjacent");
+		helper.assertTrue(Interact.tallReach(golem, at.offset(-1, -6, 1), 6), "6 below, diagonal");
+		helper.assertTrue(!Interact.tallReach(golem, at.offset(1, 7, 0), 6), "7 above is out");
+		helper.assertTrue(!Interact.tallReach(golem, at.offset(2, 0, 0), 6), "2 blocks away is out");
+		helper.assertTrue(!Interact.tallReach(golem, at.offset(1, 2, 0), 1), "without the reach 2 above is out");
+		helper.succeed();
+	}
+
+	/** A tower of chests, golem on the floor: the sorter delivers into the chest 5 blocks above the floor (and fills nothing else). */
+	@GameTest(maxTicks = 1200)
+	public void deliversIntoChestFiveBlocksUp(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		input.setItem(0, new ItemStack(Items.COBBLESTONE, 30));
+		ChestBlockEntity[] tower = new ChestBlockEntity[6];
+		for (int y = 1; y <= 6; y++) tower[y - 1] = chest(helper, new BlockPos(6, y, 2));
+		tower[5].setItem(0, new ItemStack(Items.COBBLESTONE, 1));
+		CopperGolem golem = sorter(helper);
+		GolemData data = GolemData.get(golem);
+		data.assignments.put("area_b", helper.absolutePos(new BlockPos(7, 4, 3)));
+		GolemData.save(golem, data);
+		helper.succeedWhen(() -> {
+			helper.assertTrue(input.isEmpty(), "input still holds " + total(input));
+			helper.assertTrue(count(tower[5], Items.COBBLESTONE) == 31, "top chest holds " + count(tower[5], Items.COBBLESTONE));
+			for (int i = 0; i < 5; i++) helper.assertTrue(total(tower[i]) == 0, "lower chest " + i + " holds " + total(tower[i]));
+			helper.assertTrue(carried(golem, Items.COBBLESTONE) == 0, "carry not empty");
+			for (int y = 1; y <= 6; y++) helper.setBlock(new BlockPos(6, y, 2), Blocks.AIR); // the structure space is reused by later tests
+		});
+	}
+
+	/**
+	 * The sorter moves up to 32 items per 5-tick window (twice the Transporter): 256 items out of the input chest and into
+	 * the destination are counted per window at both possible tick offsets; none exceeds 32 and some exceeds 16.
+	 */
+	@GameTest(maxTicks = 1500)
+	public void movesAtDoubleTheTransporterLimit(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		for (int i = 0; i < 4; i++) input.setItem(i, new ItemStack(Items.COBBLESTONE, 64));
+		ChestBlockEntity dest = chest(helper, B);
+		dest.setItem(0, new ItemStack(Items.COBBLESTONE, 1));
+		sorter(helper);
+		java.util.List<long[]> moves = new java.util.ArrayList<>();
+		int[] prev = {256, 1};
+		helper.onEachTick(() -> {
+			int ti = total(input), td = total(dest);
+			int n = (prev[0] - ti) + (td - prev[1]);
+			prev[0] = ti;
+			prev[1] = td;
+			if (n > 0) moves.add(new long[] {helper.getLevel().getGameTime(), n});
+		});
+		helper.succeedWhen(() -> {
+			helper.assertTrue(total(input) == 0 && total(dest) == 257, "input " + total(input) + ", dest " + total(dest));
+			int worst = 999, best = 0;
+			for (int off = 0; off < 2; off++) {
+				java.util.Map<Long, Integer> perWindow = new java.util.HashMap<>();
+				for (long[] m : moves) perWindow.merge((m[0] - off) / TransferBudget.WINDOW_TICKS, (int) m[1], Integer::sum);
+				int max = perWindow.values().stream().max(Integer::compare).orElse(0);
+				worst = Math.min(worst, max);
+				best = Math.max(best, max);
+			}
+			helper.assertTrue(worst <= TransferBudget.SORTER_ITEMS_PER_WINDOW, "most items in one window: " + worst);
+			helper.assertTrue(best > TransferBudget.ITEMS_PER_WINDOW, "never above the Transporter's limit: " + best);
+		});
 	}
 
 	/** The sorter's area is capped to 64x64 (its declaration says 64); the other area professions keep 16. */
@@ -161,6 +251,8 @@ public class ChestSorterTest {
 	@GameTest
 	public void readingOrderIsLongAxisThenOtherAxisThenTopDown(GameTestHelper helper) {
 		BlockPos input = helper.absolutePos(new BlockPos(0, 1, 7));
+		// a chest left in this cell by an earlier test (cleanup is not perfect) would be counted: start from an empty area
+		for (int x = 0; x <= 7; x++) for (int y = 1; y <= 6; y++) for (int z = 0; z <= 4; z++) helper.setBlock(new BlockPos(x, y, z), Blocks.AIR);
 		BlockPos[] want = {new BlockPos(2, 1, 3), new BlockPos(3, 3, 1), new BlockPos(3, 2, 1), new BlockPos(3, 1, 1), new BlockPos(3, 1, 3), new BlockPos(6, 1, 1)};
 		for (BlockPos p : want) chest(helper, p);
 		GolemData data = new GolemData();
@@ -717,8 +809,8 @@ public class ChestSorterTest {
 	}
 
 	/**
-	 * Same transfer limit as the Transporter (16 items per 5 ticks, take and insert together): no tick moves more than 16
-	 * items in or out of a chest, nothing is lost, and 256 items (512 counted moves) take at least 150 ticks.
+	 * The sorter's transfer limit, twice the Transporter's (32 items per 5 ticks, take and insert together): no tick moves
+	 * more than 32 items in or out of a chest, nothing is lost, and 256 items (512 counted moves) take at least 75 ticks.
 	 */
 	@GameTest(maxTicks = 1500)
 	public void movesAtTheTransferLimit(GameTestHelper helper) {
@@ -732,14 +824,14 @@ public class ChestSorterTest {
 		int[] prev = {total(input), total(a)};
 		helper.onEachTick(() -> {
 			int ti = total(input), ta = total(a);
-			helper.assertTrue(prev[0] - ti <= 16 && ta - prev[1] <= 16, "a tick moved more than 16 items");
+			helper.assertTrue(prev[0] - ti <= 32 && ta - prev[1] <= 32, "a tick moved more than 32 items");
 			prev[0] = ti;
 			prev[1] = ta;
 			helper.assertTrue(ti + ta + carried(golem, Items.COBBLESTONE) == 257, "items lost or duplicated");
 		});
 		helper.succeedWhen(() -> {
 			helper.assertTrue(count(a, Items.COBBLESTONE) == 257, "A holds " + count(a, Items.COBBLESTONE));
-			helper.assertTrue(helper.getLevel().getGameTime() - start >= 150, "too fast: " + (helper.getLevel().getGameTime() - start));
+			helper.assertTrue(helper.getLevel().getGameTime() - start >= 75, "too fast: " + (helper.getLevel().getGameTime() - start));
 		});
 	}
 }

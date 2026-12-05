@@ -46,6 +46,8 @@ public final class ChestSorterLogic {
 
 	static final int RETRY_TICKS = 40;
 	static final double SPEED = 1.0;
+	/** Vertical reach in blocks (above or below): stacks of chests 5-6 high work from the floor. See chest-sorter.md, Reach. */
+	static final int REACH = ChestSorterProfession.REACH;
 
 	private enum Mode { TAKE, DELIVER, BACK }
 
@@ -73,6 +75,11 @@ public final class ChestSorterLogic {
 	 */
 	public record Dest(BlockPos pos, Container container, Set<Identifier> seen, List<Container> held) {}
 
+	/** The sorter's carry slots: a live view of the first {@link ChestSorterProfession#CARRY_SLOTS} items. */
+	public static List<ItemStack> carry(GolemData data) {
+		return data.items.subList(0, Math.min(ChestSorterProfession.CARRY_SLOTS, data.items.size()));
+	}
+
 	public static void tick(ServerLevel level, CopperGolem golem, GolemData data) {
 		State s = STATES.computeIfAbsent(golem, g -> new State());
 		if (s.cooldown > 0) {
@@ -88,7 +95,7 @@ public final class ChestSorterLogic {
 			s.cooldown = RETRY_TICKS;
 			return;
 		}
-		List<ItemStack> carry = TransporterLogic.carry(data);
+		List<ItemStack> carry = carry(data);
 		if (s.target == null) {
 			if (s.loading || TransporterLogic.isEmpty(carry)) {
 				s.mode = Mode.TAKE;
@@ -100,7 +107,7 @@ public final class ChestSorterLogic {
 			}
 		}
 		BlockPos target = s.target;
-		if (!Interact.approach(level, golem, target, s.walk, SPEED)) return;
+		if (!Interact.approach(level, golem, target, s.walk, SPEED, REACH)) return;
 		golem.getLookControl().setLookAt(Vec3.atCenterOf(target));
 		switch (s.mode) {
 			case TAKE -> take(level, golem, data, s, src, in, box, carry);
@@ -113,11 +120,11 @@ public final class ChestSorterLogic {
 	private static void take(ServerLevel level, CopperGolem golem, GolemData data, State s, Container src, BlockPos in, AABB box, List<ItemStack> carry) {
 		boolean loading = s.loading;
 		boolean moved = takePlaceable(level, golem, src, carry, destinations(level, box, in, data), data) > 0;
-		if (moved) Interact.openChest(level, golem, in, Interact.Action.TAKE);
+		if (moved) Interact.openChest(level, golem, in, Interact.Action.TAKE, Interact.TALL_CLOSE_DIST);
 		if (TransferBudget.exhausted(level, golem)) {
 			// budget used up, not "chest empty": stay, keep the lid open and go on next window
 			s.loading = true;
-			Interact.openChest(level, golem, in, Interact.Action.TAKE);
+			Interact.openChest(level, golem, in, Interact.Action.TAKE, Interact.TALL_CLOSE_DIST);
 			s.cooldown = TransferBudget.waitTicks(level);
 			return;
 		}
@@ -165,13 +172,13 @@ public final class ChestSorterLogic {
 		}
 		int moved = TransferBudget.insert(level, golem, sub, here.container(), store(data, here.container()));
 		for (int k = 0; k < idx.size(); k++) carry.set(idx.get(k), sub.get(k));
-		if (moved > 0) Interact.openChest(level, golem, pos, Interact.Action.INSERT);
+		if (moved > 0) Interact.openChest(level, golem, pos, Interact.Action.INSERT, Interact.TALL_CLOSE_DIST);
 		if (TransporterLogic.isEmpty(sub)) {
 			s.target = null;
 			s.walk.reset();
 			s.cooldown = Interact.OPEN_TICKS;
 		} else if (TransferBudget.exhausted(level, golem)) { // cut short, not "chest full": go on next window
-			Interact.openChest(level, golem, pos, Interact.Action.INSERT);
+			Interact.openChest(level, golem, pos, Interact.Action.INSERT, Interact.TALL_CLOSE_DIST);
 			s.cooldown = TransferBudget.waitTicks(level);
 		} else { // the chest filled up meanwhile: choose again
 			s.target = null;
@@ -181,13 +188,13 @@ public final class ChestSorterLogic {
 	}
 
 	private static void insertBack(ServerLevel level, CopperGolem golem, State s, Container src, BlockPos in, List<ItemStack> carry) {
-		if (TransferBudget.insert(level, golem, carry, src, false) > 0) Interact.openChest(level, golem, in, Interact.Action.INSERT);
+		if (TransferBudget.insert(level, golem, carry, src, false) > 0) Interact.openChest(level, golem, in, Interact.Action.INSERT, Interact.TALL_CLOSE_DIST);
 		if (TransporterLogic.isEmpty(carry)) {
 			s.target = null;
 			s.walk.reset();
 			s.cooldown = Interact.OPEN_TICKS;
 		} else if (TransferBudget.exhausted(level, golem)) {
-			Interact.openChest(level, golem, in, Interact.Action.INSERT);
+			Interact.openChest(level, golem, in, Interact.Action.INSERT, Interact.TALL_CLOSE_DIST);
 			s.cooldown = TransferBudget.waitTicks(level);
 		} else {
 			s.cooldown = RETRY_TICKS; // the input chest is full too: the stacks stay and are retried

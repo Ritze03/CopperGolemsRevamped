@@ -15,7 +15,7 @@ Agent-facing documentation for the project. Start at the overview.
 - [features/gui.md](features/gui.md): server-side tabbed chest menu, Recipe and Inventory tabs for the Crafter, hand display, CMD icons, resource pack.
 - [features/assign-mode.md](features/assign-mode.md): armed next-click target assignment.
 - [features/transporter.md](features/transporter.md): Transporter profession and follow mode.
-- [features/chest-sorter.md](features/chest-sorter.md): Chest Sorter profession: input chest to the chests of an area, only what can be placed (optional Auto sort: empty chests in creative order), area up to 64x64, Transporter speed and inventory.
+- [features/chest-sorter.md](features/chest-sorter.md): Chest Sorter profession: input chest to the chests of an area, only what can be placed (optional Auto sort: empty chests in creative order), area up to 64x64, 27 carry slots, 2x Transporter speed, 6-block vertical reach.
 - [features/cleaner.md](features/cleaner.md): Cleaner profession, picks up item entities in an area (max 16x16) into an output chest.
 - [features/crafter.md](features/crafter.md): Crafter profession, ghost 3x3 recipe, fetch from input, craft at a table, deliver to output.
 - [features/farmer.md](features/farmer.md): Farmer profession, farms a field (max 9x9): a hoe tills, plants and harvests, an axe harvests melons and pumpkins; seeds go to the seed chest.

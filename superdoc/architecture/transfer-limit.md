@@ -1,6 +1,7 @@
 # Transfer limit
 
-Every golem moves at most **16 items per 5 ticks** (64 per second) between itself and containers.
+Every golem moves at most **16 items per 5 ticks** (64 per second) between itself and containers; the **Chest Sorter** moves
+**32 per 5 ticks** (twice).
 Code: `ai/TransferBudget`. Index: [../README.md](../README.md).
 
 Why: user request ("all golems should have an item input/output limit of 16 per 5 ticks"). Chest visits are no longer
@@ -8,7 +9,9 @@ instant; a 256-item haul takes seconds, like a hopper line.
 
 ## The budget
 
-- `TransferBudget.ITEMS_PER_WINDOW = 16`, `WINDOW_TICKS = 5`. A window is `gameTime / 5`; the budget refills to 16 when a
+- `TransferBudget.ITEMS_PER_WINDOW = 16`, `SORTER_ITEMS_PER_WINDOW = 32`, `WINDOW_TICKS = 5`; `perWindow(golem)` picks 32 for a
+  Chest Sorter, else 16 (read from the golem's profession). Why 32: user request, the sorter is "twice as fast as the
+  transporter" because sorting is a big job. A window is `gameTime / 5`; the budget refills to the full size when a
   new window starts. One budget per golem, take and insert together (a golem that inserts 16 cannot also take in that window).
 - Transient: a `WeakHashMap` keyed by golem, never saved. A reload just starts with a full budget.
 - API: `remaining`, `exhausted`, `spend(n)`, `waitTicks(level)` (a profession cooldown that wakes the golem on the first
@@ -59,4 +62,5 @@ Per profession:
 
 `TransferLimitTest`: a Transporter moves 256 items A to B with at most 16 per 5-tick window (chest totals sampled every
 tick) and keeps A's lid open; a Smelter fetch of 64 ore for 8 furnaces completes with 8 per furnace. Other tests'
-tick budgets were raised where chest visits got slower, see [testing.md](testing.md).
+tick budgets were raised where chest visits got slower, see [testing.md](testing.md). The sorter's doubled limit is
+`ChestSorterTest:movesAtDoubleTheTransporterLimit` and `movesAtTheTransferLimit`.

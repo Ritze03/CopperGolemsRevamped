@@ -25,6 +25,15 @@ A spot is valid when `Interact:canStand` holds (bounding box free of collision, 
 the golem's real `getBbWidth/Height`) and navigation can finish a path to it (`createPath(spot, 0)`, `Path#canReach`).
 Standing on a chest is allowed (vanilla golems do too: its collision shape is not empty).
 
+### Vertical reach (Chest Sorter)
+
+`approach(..., int vReach)` (the 5-argument form is `vReach = 0`, unchanged). With `vReach > 0` the normal spot search runs first;
+when it finds none, `Interact:tallPos` takes the best standable, path-reachable spot with feet within 1 block horizontally
+(Chebyshev) of the target and at most `vReach` above or below it (nearest in height first), and `Interact:tallReach`
+counts the golem as arrived from any such spot (`Approach.tall`). It replaces the 60-tick wait for the 2-block fallback.
+`openChest(..., closeDist)` lets such a golem keep the lid open at that distance (`TALL_CLOSE_DIST` 8, default 3). Only the Chest
+Sorter uses it (`ChestSorterProfession:REACH` = 6): [../features/chest-sorter.md](../features/chest-sorter.md).
+
 ## API
 
 All static, `com.coppergolemsrevamped.ai.Interact`.

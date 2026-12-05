@@ -341,6 +341,10 @@ public class MenuTest {
 			GolemMenu t = new GolemMenu(3, player.getInventory(), g, Tab.INVENTORY);
 			helper.assertTrue(name(at(t, 2, 4)).equals("Carry"), id + " label");
 			for (int c = 0; c < 9; c++) helper.assertTrue(slot(t, 3, c).mayPlace(stick), id + " carry slot " + c);
+			if (id == SORTER) {
+				for (int r = 3; r <= 5; r++) for (int c = 0; c < 9; c++) helper.assertTrue(slot(t, r, c).mayPlace(stick), "sorter carry slot " + r + "," + c);
+				continue;
+			}
 			helper.assertTrue(!slot(t, 4, 0).mayPlace(stick), id + " has exactly nine slots");
 		}
 		CopperGolem none = helper.spawnWithNoFreeWill(EntityTypes.COPPER_GOLEM, new BlockPos(2, 1, 2));

@@ -52,6 +52,9 @@ public final class Interact {
 	static final int NEAR_DOWN = 2;
 	static final int NEAR_UP = 1;
 
+	/** Lid close distance for a golem with a vertical reach (Chest Sorter): a chest 6 blocks up is "near". */
+	public static final double TALL_CLOSE_DIST = 8.0;
+
 	/** What the golem does at the chest; picks its animation state. */
 	public enum Action {
 		TAKE(CopperGolemState.GETTING_ITEM),
@@ -98,6 +101,43 @@ public final class Interact {
 		if (dx * dx + dz * dz > NEAR_HORIZONTAL * NEAR_HORIZONTAL) return false;
 		int dy = target.getY() - golem.blockPosition().getY();
 		return dy >= -NEAR_DOWN && dy <= NEAR_UP;
+	}
+
+	/**
+	 * The vertical-reach rule (Chest Sorter): the golem's feet are within one block horizontally (Chebyshev, so the
+	 * normal adjacent spots and diagonals) of the target column and at most {@code vReach} blocks above or below it.
+	 */
+	public static boolean tallReach(CopperGolem golem, BlockPos target, int vReach) {
+		BlockPos f = golem.blockPosition();
+		return Math.max(Math.abs(f.getX() - target.getX()), Math.abs(f.getZ() - target.getZ())) <= 1
+			&& Math.abs(f.getY() - target.getY()) <= vReach;
+	}
+
+	/**
+	 * The fallback stand spot for a tall reach: standable, within {@link #tallReach} and with a path the golem can
+	 * finish; the spot nearest in height to the target first (as close as possible), then nearest to the golem. Null when none.
+	 */
+	static @Nullable BlockPos tallPos(ServerLevel level, CopperGolem golem, BlockPos target, int vReach, Set<BlockPos> exclude) {
+		record Cand(BlockPos pos, double score) {}
+		List<Cand> cands = new ArrayList<>();
+		for (int dx = -1; dx <= 1; dx++) {
+			for (int dz = -1; dz <= 1; dz++) {
+				if (dx == 0 && dz == 0) continue;
+				for (int dy = -vReach; dy <= vReach; dy++) {
+					BlockPos p = target.offset(dx, dy, dz);
+					if (exclude.contains(p) || !canStand(level, golem, p)) continue;
+					cands.add(new Cand(p, Math.abs(dy) * 1000.0 + golem.distanceToSqr(Vec3.atBottomCenterOf(p))));
+				}
+			}
+		}
+		if (cands.isEmpty()) return null;
+		cands.sort((a, b) -> Double.compare(a.score, b.score));
+		if (!anyReachable(golem, cands.stream().map(Cand::pos).toList())) return null;
+		for (Cand c : cands) {
+			Path path = golem.getNavigation().createPath(c.pos, 0);
+			if (path != null && path.canReach()) return c.pos;
+		}
+		return null;
 	}
 
 	/**
@@ -189,6 +229,8 @@ public final class Interact {
 		@Nullable BlockPos target;
 		@Nullable BlockPos goal;
 		boolean legacy;
+		/** Vertical-reach fallback active: no 1-block spot exists, {@link #tallReach} counts as arrived. */
+		boolean tall;
 		/** Legacy walk: closest squared distance to the target so far, and ticks without beating it. */
 		double legacyBest = Double.MAX_VALUE;
 		int legacyStuck;
@@ -202,6 +244,7 @@ public final class Interact {
 			target = null;
 			goal = null;
 			legacy = false;
+			tall = false;
 			legacyBest = Double.MAX_VALUE;
 			legacyStuck = 0;
 			repath = 0;
@@ -230,11 +273,20 @@ public final class Interact {
 	 * ({@link #walkTowards}) and the spot search starts once it is loaded. It never sets a look target, callers do that.
 	 */
 	public static boolean approach(ServerLevel level, CopperGolem golem, BlockPos target, Approach st, double speed) {
+		return approach(level, golem, target, st, speed, 0);
+	}
+
+	/**
+	 * {@link #approach} with a vertical reach of {@code vReach} blocks (0 = off, the normal rule). The golem still looks
+	 * for the closest 1-block spot first; only when none exists (a chest high in a stack or on a wall) it takes the best
+	 * reachable spot within {@link #tallReach} ({@link #tallPos}) and counts as arrived from any spot in that reach.
+	 */
+	public static boolean approach(ServerLevel level, CopperGolem golem, BlockPos target, Approach st, double speed, int vReach) {
 		if (!target.equals(st.target)) {
 			st.reset();
 			st.target = target.immutable();
 		}
-		if (inReach(golem, target) || (st.legacy && nearReach(golem, target))) {
+		if (inReach(golem, target) || (st.legacy && nearReach(golem, target)) || (st.tall && tallReach(golem, target, vReach))) {
 			golem.getNavigation().stop();
 			st.repath = 0;
 			return true;
@@ -281,6 +333,11 @@ public final class Interact {
 			if (--st.repath > 0) return false;
 			st.repath = REPATH_TICKS;
 			goal = standPos(level, golem, target, st.bad);
+			st.tall = false;
+			if (goal == null && vReach > 0) {
+				goal = tallPos(level, golem, target, vReach, st.bad);
+				st.tall = goal != null;
+			}
 			if (goal == null) {
 				// A null can be transient (spawn tick, mid-air), so only a few in a row mean "walled off".
 				if (++st.noSpot >= NO_SPOT_LIMIT) {
@@ -311,8 +368,10 @@ public final class Interact {
 		final ServerLevel level;
 		final BlockPos pos;
 		long closeAt;
+		double closeDist;
 
-		Open(ServerLevel level, BlockPos pos, long closeAt) {
+		Open(ServerLevel level, BlockPos pos, long closeAt, double closeDist) {
+			this.closeDist = closeDist;
 			this.level = level;
 			this.pos = pos;
 			this.closeAt = closeAt;
@@ -330,12 +389,18 @@ public final class Interact {
 	 * Call it right when the golem takes or inserts items. No-op when {@code chest} is not a container.
 	 */
 	public static void openChest(ServerLevel level, CopperGolem golem, BlockPos chest, Action action) {
+		openChest(level, golem, chest, action, CLOSE_DIST);
+	}
+
+	/** {@link #openChest(ServerLevel, CopperGolem, BlockPos, Action)} with its own "walked away" distance (see {@link #TALL_CLOSE_DIST}). */
+	public static void openChest(ServerLevel level, CopperGolem golem, BlockPos chest, Action action, double closeDist) {
 		hook();
 		long closeAt = level.getGameTime() + OPEN_TICKS;
 		Open cur = OPEN.get(golem);
 		if (cur != null) {
 			if (cur.pos.equals(chest) && cur.level == level) {
 				cur.closeAt = closeAt;
+				cur.closeDist = closeDist;
 				golem.setState(action.state);
 				return;
 			}
@@ -346,7 +411,7 @@ public final class Interact {
 		golem.setOpenedChestPos(pos);
 		c.startOpen(golem);
 		golem.setState(action.state);
-		OPEN.put(golem, new Open(level, pos, closeAt));
+		OPEN.put(golem, new Open(level, pos, closeAt, closeDist));
 	}
 
 	/** Closes the lid this golem holds open now (idempotent; also what the automatic close calls). */
@@ -381,7 +446,7 @@ public final class Interact {
 				Map.Entry<CopperGolem, Open> e = it.next();
 				CopperGolem g = e.getKey();
 				Open o = e.getValue();
-				boolean far = g.distanceToSqr(Vec3.atCenterOf(o.pos)) > CLOSE_DIST * CLOSE_DIST;
+				boolean far = g.distanceToSqr(Vec3.atCenterOf(o.pos)) > o.closeDist * o.closeDist;
 				if (g.isRemoved() || !g.isAlive() || g.level() != o.level || far || o.level.getGameTime() >= o.closeAt) {
 					it.remove();
 					release(g, o);

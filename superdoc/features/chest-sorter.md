@@ -185,13 +185,30 @@ position, so only that position links it to the chests above/below (the other ha
 Why: user request, "Also add an option, to group boxes together vertically. So if a box is full, it can use the one
 above/below aswell."
 
-## Same speed and inventory as the Transporter
+## Inventory, speed and reach (bigger than the Transporter)
 
-- Inventory: the same carry group (9 slots, 64 each, same cells and hand display). Test `sameInventoryAsTransporter`.
-- Speed: `Interact:approach` at speed 1.0, lid open/close via `Interact:openChest`, and every move through the
-  `TransferBudget` (16 items per 5 ticks; see [../architecture/transfer-limit.md](../architecture/transfer-limit.md)). A take
-  cut short by the budget stays at the chest (`State.loading`) and continues next window, exactly like the Transporter's.
-- Reused from `TransporterLogic`: `carry`, `containerAt`, `takeable`, `takeAll`, `insertAll` (via `TransferBudget`),
+Why: user request: "Since sorting is a big job, The sorting golem should have three inventory rows and B. Its item transfers
+should be twice as fast as the transporter currently has. Also, to make some layouts just a little bit easier to build, the
+golem should have a higher block reach. It should still try to get as close as possible, but it should be able to access
+chests that are like five or six blocks high."
+
+- Inventory: 27 carry slots (three rows of 9, 64 each), Inventory tab rows 3..5 (`ChestSorterProfession:CARRY_SLOTS`), hand
+  display unchanged (`shownInHand`). The sorter has its own `ChestSorterLogic:carry` (the Transporter's helper is 9 slots). An
+  old save with 9 slots is padded to 27 by `GolemData:fitItems`, nothing is lost. Tests `carryHas27Slots`, `oldNineSlotSavePadsTo27`,
+  `MenuTest:lumberAndFarmerLayouts`.
+- Speed: twice the Transporter's, 32 items per 5 ticks. Every move goes through the `TransferBudget`, which picks the per-golem
+  window size (`TransferBudget:perWindow`: 32 for a Chest Sorter, 16 for all else; see
+  [../architecture/transfer-limit.md](../architecture/transfer-limit.md)). A take cut short by the budget stays at the chest
+  (`State.loading`) and continues next window, like the Transporter's. Walking is `Interact:approach` at speed 1.0 (unchanged).
+  Tests `movesAtTheTransferLimit`, `movesAtDoubleTheTransporterLimit`.
+- Reach: vertical reach of 6 blocks (`ChestSorterProfession:REACH`), so stacks of chests 5 to 6 high work with the golem on the
+  floor. `Interact:approach(..., vReach)` still looks for the closest normal 1-block stand spot first. Only when none exists
+  (a chest high in a tower or on a wall) it picks the best reachable spot in `Interact:tallReach` (feet within 1 block
+  horizontally, Chebyshev, and at most 6 above or below the target; the spot nearest in height first, `Interact:tallPos`) and counts as
+  arrived from any spot in that reach. Other professions pass 0 (rule unchanged, see
+  [../architecture/interaction.md](../architecture/interaction.md)). The lid stays open at up to 8 blocks
+  (`Interact:TALL_CLOSE_DIST`) instead of 3. Tests `tallReachPredicate`, `deliversIntoChestFiveBlocksUp`.
+- Reused from `TransporterLogic`: `containerAt`, `takeable`, `takeAll`, `insertAll` (via `TransferBudget`),
   `isEmpty`, plus `roomFor` (new, how many items a container can take under Keep layout; next to `canInsert`). Not copied.
 - Not carried over: the Transporter's far-walk give-up for chests in unloaded chunks. The sorter treats an unloaded input
   chest as "missing" and retries in 40 ticks; the area is at most 64x64 and assigned near the golem (see Auto sort, Large areas, for chunks).
@@ -224,7 +241,7 @@ list is padded to 9 slots by `GolemData:fitItems`. A real item still held in the
 
 ## Tests (`ChestSorterTest`, `KeepLayout` cases included)
 
-`sameInventoryAsTransporter`, `areaLimit64` (sorter 64, the others 16), `scanFindsChestsAcrossChunkBorders`, `readingOrderIsLongAxisThenOtherAxisThenTopDown`, `autoSortEmptyAreaUsesTheFirstChest`, `autoSortOffNewTypeStays`, `autoSortNewTypeLandsBetweenItsNeighbours`, `autoSortOverflowGoesToTheNextEmptyChest`, `autoSortOneNewTypePerEmptyChest`, `unassignedSorterIdles`, `sortsOnlyIntoHoldingChests` (input with
+`carryHas27Slots`, `oldNineSlotSavePadsTo27`, `tallReachPredicate`, `deliversIntoChestFiveBlocksUp`, `movesAtDoubleTheTransporterLimit`, `areaLimit64` (sorter 64, the others 16), `scanFindsChestsAcrossChunkBorders`, `readingOrderIsLongAxisThenOtherAxisThenTopDown`, `autoSortEmptyAreaUsesTheFirstChest`, `autoSortOffNewTypeStays`, `autoSortNewTypeLandsBetweenItsNeighbours`, `autoSortOverflowGoesToTheNextEmptyChest`, `autoSortOneNewTypePerEmptyChest`, `unassignedSorterIdles`, `sortsOnlyIntoHoldingChests` (input with
 cobblestone and dirt; chest A holds 1 cobblestone, B is empty: cobblestone goes to A, dirt stays in the input, B stays empty;
 the golem comes from a Transporter stint), `unplaceableItemsStayInTheInput` (checked every tick that the golem never carries it), `takesOnlyWhatFits`,
 `overflowStaysInTheInput`, `rememberedItemsKeepAnEmptiedChestATarget`, `clearedMemoryForgetsTheEmptiedChest`, `rememberOffRecordsAndUsesNothing`, `chestsOutsideTheAreaAreIgnored`, `keepsLayout`, `keepLayoutNeverFillsEmptyChest`,
