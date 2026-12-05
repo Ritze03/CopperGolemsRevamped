@@ -81,14 +81,15 @@ public final class PlanHighlights implements PlanHighlightSource {
 				List<ChestView> shown = new ArrayList<>();
 				for (ChestView c : b.chests()) {
 					if (s.category() >= 0 && c.cat() != s.category()) continue;
-					shown.add(c);
+					shown.add(c); // labels are decided per run over all chests, empty ones included
+					if (s.hideEmpty() && c.status() == StoragePlan.Status.EMPTY) continue;
 					int color = colorOf(c, s.show());
 					add(out, seen, Highlight.block(c.pos(), color, true));
 					BlockPos other = otherHalf(level, c.pos());
 					if (other != null) add(out, seen, Highlight.block(other, color, true));
 				}
 				if (s.labels()) {
-					for (Highlight l : labels(shown, s.show(), p -> otherHalf(level, p))) {
+					for (Highlight l : labels(shown, s.show(), p -> otherHalf(level, p), s.hideEmpty())) {
 						if (!labelSeen.add(l)) continue; // overlapping halls: the same label once
 						Vec3 at = l.at();
 						while (at != null && !labelSpots.add(Math.round(at.x * 4) * 73856093L ^ Math.round(at.y * 4) * 19349663L ^ Math.round(at.z * 4) * 83492791L)) {
@@ -113,6 +114,11 @@ public final class PlanHighlights implements PlanHighlightSource {
 	 * "New — Overflow"; the Sorting status mode appends " · N wrong" when the run holds chests with misplaced items.
 	 */
 	public static List<Highlight> labels(List<ChestView> chests, Show show, java.util.function.Function<BlockPos, BlockPos> otherHalf) {
+		return labels(chests, show, otherHalf, false);
+	}
+
+	/** As above; with {@code hideEmpty} a run made only of empty chests gets no label (runs are still computed over all chests, so hidden empties never split a label). */
+	public static List<Highlight> labels(List<ChestView> chests, Show show, java.util.function.Function<BlockPos, BlockPos> otherHalf, boolean hideEmpty) {
 		int n = chests.size();
 		Map<BlockPos, Integer> cell = new HashMap<>();
 		List<List<BlockPos>> cells = new ArrayList<>();
@@ -141,6 +147,7 @@ public final class PlanHighlights implements PlanHighlightSource {
 		for (int i = 0; i < n; i++) runs.computeIfAbsent(find(parent, i), k -> new ArrayList<>()).add(i);
 		List<Highlight> out = new ArrayList<>();
 		for (List<Integer> run : runs.values()) {
+			if (hideEmpty && run.stream().allMatch(i -> chests.get(i).status() == StoragePlan.Status.EMPTY)) continue;
 			ChestView first = chests.get(run.get(0));
 			int x0 = Integer.MAX_VALUE, y1 = Integer.MIN_VALUE, z0 = Integer.MAX_VALUE, x1 = Integer.MIN_VALUE, z1 = Integer.MIN_VALUE;
 			int wrong = 0;

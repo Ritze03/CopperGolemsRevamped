@@ -279,6 +279,85 @@ public class PlanHighlightTest {
 		helper.succeed();
 	}
 
+	private static List<Highlight> collectHide(ServerPlayer p, Show show, boolean labels, boolean hide) {
+		HighlightSettings s = new HighlightSettings(show, 16, true, false, -1, labels, hide);
+		HighlightSettings.set(p, s);
+		return new PlanHighlights().collect(p, s);
+	}
+
+	/** Off (default): empty and fresh-empty chests are outlined; on: only chests with items, in both Show modes. */
+	@GameTest
+	public void hideEmptyDropsEmptyChestsInBothModes(GameTestHelper helper) {
+		hall(helper);
+		ServerPlayer p = player(helper, new Vec3(4, 1, 3));
+		helper.assertTrue(!HighlightSettings.DEFAULT.hideEmpty(), "off by default");
+		for (Show m : new Show[] {Show.CATEGORIES, Show.STATUS}) {
+			List<Highlight> off = collectHide(p, m, false, false);
+			helper.assertTrue(colorAt(off, helper, EMPTY_CHEST) != 0 && colorAt(off, helper, FRESH_CHEST) != 0, m + " off: empty chests outlined");
+			List<Highlight> on = collectHide(p, m, false, true);
+			helper.assertTrue(colorAt(on, helper, EMPTY_CHEST) == 0 && colorAt(on, helper, FRESH_CHEST) == 0, m + " on: empty chests hidden");
+			helper.assertTrue(colorAt(on, helper, STONE_CHEST) != 0 && colorAt(on, helper, DIRT_CHEST) != 0, m + " on: chests with items stay");
+		}
+		helper.succeed();
+	}
+
+	/** A run made only of empty chests loses its label; runs with an item keep theirs. */
+	@GameTest
+	public void hideEmptyDropsLabelsOfAllEmptyRuns(GameTestHelper helper) {
+		hall(helper);
+		ServerPlayer p = player(helper, new Vec3(4, 1, 3));
+		java.util.function.Predicate<Highlight> mine = h -> h.kind() == Highlight.Kind.TEXT && helper.getBounds().inflate(1).contains(h.a().getX(), h.a().getY(), h.a().getZ());
+		helper.assertTrue(collectHide(p, Show.CATEGORIES, true, false).stream().filter(mine).count() == 4, "off: four labels");
+		List<Highlight> on = collectHide(p, Show.CATEGORIES, true, true).stream().filter(mine).toList();
+		helper.assertTrue(on.size() == 2 && textAt(on, helper, STONE_CHEST) != null && textAt(on, helper, DIRT_CHEST) != null, "on: only the two runs with items: " + on);
+		// runs are computed over all chests: a hidden empty chest between two filled ones does not split the label
+		java.util.function.BiFunction<Integer, com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.Status, com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.ChestView> c = (x, st) ->
+			new com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.ChestView(new BlockPos(x, 1, 0), 0, 0, false, st, false, 1);
+		var S = com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.Status.SORTED;
+		var E = com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.Status.EMPTY;
+		List<Highlight> run = PlanHighlights.labels(List.of(c.apply(0, S), c.apply(1, E), c.apply(2, S)), Show.CATEGORIES, null, true);
+		helper.assertTrue(run.size() == 1 && run.get(0).at().equals(new Vec3(1.5, 2.5, 0.5)), "one label over the whole run: " + run);
+		helper.assertTrue(PlanHighlights.labels(List.of(c.apply(0, E), c.apply(1, E)), Show.CATEGORIES, null, true).isEmpty(), "all-empty run: no label");
+		helper.succeed();
+	}
+
+	/** A double chest is empty only if both halves are. */
+	@GameTest
+	public void hideEmptyDoubleChestNeedsBothHalvesEmpty(GameTestHelper helper) {
+		hall(helper);
+		for (int i = 0; i < 2; i++) {
+			helper.setBlock(new BlockPos(4 + i, 1, 3), Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.NORTH)
+				.setValue(ChestBlock.TYPE, i == 0 ? ChestType.LEFT : ChestType.RIGHT));
+		}
+		ServerPlayer p = player(helper, new Vec3(4, 1, 3));
+		List<Highlight> both = collectHide(p, Show.CATEGORIES, false, true);
+		helper.assertTrue(colorAt(both, helper, new BlockPos(4, 1, 3)) == 0 && colorAt(both, helper, new BlockPos(5, 1, 3)) == 0, "both halves empty: hidden");
+		helper.getBlockEntity(new BlockPos(5, 1, 3), ChestBlockEntity.class).setItem(0, new ItemStack(Items.STONE, 3));
+		for (CopperGolem g : helper.getLevel().getEntitiesOfClass(CopperGolem.class, helper.getBounds().inflate(2))) com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.invalidate(g); // the view is cached for 10 ticks
+		List<Highlight> one = collectHide(p, Show.CATEGORIES, false, true);
+		helper.assertTrue(colorAt(one, helper, new BlockPos(4, 1, 3)) != 0 && colorAt(one, helper, new BlockPos(5, 1, 3)) != 0, "one half filled: both halves shown");
+		helper.succeed();
+	}
+
+	@GameTest
+	public void hideEmptyDialogCommandAndOldTemplates(GameTestHelper helper) {
+		Dialog dialog = HighlightCommand.dialog(new HighlightSettings(Show.CATEGORIES, 8, true, false, 2, true, true));
+		String text = Dialog.DIRECT_CODEC.encodeStart(JsonOps.INSTANCE, dialog).getOrThrow().toString();
+		helper.assertTrue(text.contains("Hide empty chests") && text.contains("hideempty $(hide_empty)"), "dialog has the input and the template key");
+		helper.assertTrue(HighlightCommand.describe(new HighlightSettings(Show.STATUS, 8, true, false, 2, true, true)).contains("hide empty chests on"), "describe");
+		ServerPlayer p = player(helper, new Vec3(4, 1, 3));
+		var server = helper.getLevel().getServer();
+		server.getCommands().performPrefixedCommand(p.createCommandSourceStack(), "coppergolem set hideempty on");
+		helper.assertTrue(HighlightSettings.get(p).hideEmpty(), "set hideempty on");
+		server.getCommands().performPrefixedCommand(p.createCommandSourceStack(), "coppergolem set all off range 6 walls true debug false category 7 labels false");
+		helper.assertTrue(HighlightSettings.get(p).hideEmpty(), "a template without hideempty keeps it");
+		server.getCommands().performPrefixedCommand(p.createCommandSourceStack(), "coppergolem set all off range 6 walls true debug false category 7 labels false hideempty off");
+		helper.assertTrue(!HighlightSettings.get(p).hideEmpty(), "full template sets it");
+		server.getCommands().performPrefixedCommand(p.createCommandSourceStack(), "coppergolem set hideempty off");
+		helper.assertTrue(!HighlightSettings.get(p).hideEmpty(), "set hideempty off");
+		helper.succeed();
+	}
+
 	@GameTest
 	public void labelsAreDroppedBeforeOutlinesWhenTheBudgetIsFull(GameTestHelper helper) {
 		List<Highlight> all = List.of(Highlight.text(new BlockPos(0, 0, 0), "near label", 0xFFFFFFFF), Highlight.block(new BlockPos(9, 0, 0), 0xFFFF0000, true));

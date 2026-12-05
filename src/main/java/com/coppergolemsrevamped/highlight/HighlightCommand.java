@@ -44,13 +44,15 @@ public final class HighlightCommand {
 				.then(single("debug", HighlightCommand::setDebug))
 				.then(single("category", HighlightCommand::setCategory))
 				.then(single("labels", HighlightCommand::setLabels))
+				.then(single("hideempty", HighlightCommand::setHideEmpty))
 				.then(Commands.literal("all")
 					.then(arg("show_value").then(Commands.literal("range")
 						.then(arg("range_value").then(Commands.literal("walls")
 							.then(arg("walls_value").then(Commands.literal("debug")
 								.then(arg("debug_value").executes(c -> setAll(c, false))
 								.then(Commands.literal("category").then(arg("category_value").executes(c -> setAll(c, true))
-									.then(Commands.literal("labels").then(arg("labels_value").executes(c -> setAll(c, true))))))))))))))));
+									.then(Commands.literal("labels").then(arg("labels_value").executes(c -> setAll(c, true))
+										.then(Commands.literal("hideempty").then(arg("hideempty_value").executes(c -> setAll(c, true))))))))))))))))));
 		d.register(Commands.literal("cg").executes(c -> open(c.getSource().getPlayerOrException())).redirect(node));
 	}
 
@@ -109,6 +111,12 @@ public final class HighlightCommand {
 		return "Labels: " + (b ? "on" : "off") + ".";
 	}
 
+	private static String setHideEmpty(HighlightSettings s, String v, ServerPlayer p) {
+		boolean b = parseBool(v);
+		HighlightSettings.set(p, s.withHideEmpty(b));
+		return "Hide empty chests: " + (b ? "on" : "off") + ".";
+	}
+
 	private static String categoryLabel(int cat) {
 		return cat < 0 || cat >= StorageCategories.ALL.size() ? "All" : StorageCategories.catName(cat);
 	}
@@ -142,7 +150,8 @@ public final class HighlightCommand {
 			int cat = withCategory ? parseCategory(StringArgumentType.getString(c, "category_value")) : cur.category();
 			HighlightSettings n = cur.with(show, parseRange(StringArgumentType.getString(c, "range_value")),
 				parseBool(StringArgumentType.getString(c, "walls_value")), parseBool(StringArgumentType.getString(c, "debug_value"))).withCategory(cat)
-				.withLabels(optionalBool(c, "labels_value", cur.labels())); // an old template without labels keeps the stored one
+				.withLabels(optionalBool(c, "labels_value", cur.labels()))
+				.withHideEmpty(optionalBool(c, "hideempty_value", cur.hideEmpty())); // an old template without labels keeps the stored one
 			HighlightSettings.set(p, n);
 			p.sendSystemMessage(Component.literal("Saved: " + describe(n)));
 			return 1;
@@ -163,7 +172,7 @@ public final class HighlightCommand {
 
 	public static String describe(HighlightSettings n) {
 		return "show " + n.show().label.toLowerCase() + ", category " + categoryLabel(n.category()).toLowerCase() + ", range " + n.range() + ", through walls " + (n.throughWalls() ? "on" : "off")
-			+ ", debug " + (n.debug() ? "on" : "off") + ", labels " + (n.labels() ? "on" : "off") + ".";
+			+ ", debug " + (n.debug() ? "on" : "off") + ", labels " + (n.labels() ? "on" : "off") + ", hide empty chests " + (n.hideEmpty() ? "on" : "off") + ".";
 	}
 
 	/** The dialog sends the slider as a number ("8" or "8.0"); a hand-typed value is clamped and snapped like it. */
@@ -244,12 +253,15 @@ public final class HighlightCommand {
 		JsonObject labels = input("boolean", "labels", "Labels");
 		labels.addProperty("initial", s.labels());
 		inputs.add(labels);
+		JsonObject hideEmpty = input("boolean", "hide_empty", "Hide empty chests");
+		hideEmpty.addProperty("initial", s.hideEmpty());
+		inputs.add(hideEmpty);
 		root.add("inputs", inputs);
 		JsonObject save = new JsonObject();
 		save.addProperty("label", "Save");
 		JsonObject action = new JsonObject();
 		action.addProperty("type", "minecraft:dynamic/run_command");
-		action.addProperty("template", "coppergolem set all $(show) range $(range) walls $(walls) debug $(debug) category $(category) labels $(labels)");
+		action.addProperty("template", "coppergolem set all $(show) range $(range) walls $(walls) debug $(debug) category $(category) labels $(labels) hideempty $(hide_empty)");
 		save.add("action", action);
 		JsonArray actions = new JsonArray();
 		actions.add(save);

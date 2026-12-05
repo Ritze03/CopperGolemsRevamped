@@ -14,10 +14,15 @@ import net.minecraft.util.StringRepresentable;
  * A player's highlight settings: one set for every storage hall and golem (see superdoc/features/highlights.md).
  * {@code category} is -1 for all categories.
  */
-public record HighlightSettings(Show show, int range, boolean throughWalls, boolean debug, int category, boolean labels) {
-	/** Labels on (the default). */
+public record HighlightSettings(Show show, int range, boolean throughWalls, boolean debug, int category, boolean labels, boolean hideEmpty) {
+	/** Labels on, empty chests shown (the defaults). */
 	public HighlightSettings(Show show, int range, boolean throughWalls, boolean debug, int category) {
-		this(show, range, throughWalls, debug, category, true);
+		this(show, range, throughWalls, debug, category, true, false);
+	}
+
+	/** Empty chests shown (the default). */
+	public HighlightSettings(Show show, int range, boolean throughWalls, boolean debug, int category, boolean labels) {
+		this(show, range, throughWalls, debug, category, labels, false);
 	}
 
 	public enum Show implements StringRepresentable {
@@ -45,7 +50,7 @@ public record HighlightSettings(Show show, int range, boolean throughWalls, bool
 	}
 
 	public static final int MIN_RANGE = 4, MAX_RANGE = 32, STEP = 2, DEFAULT_RANGE = 8;
-	public static final HighlightSettings DEFAULT = new HighlightSettings(Show.OFF, DEFAULT_RANGE, true, false, -1, true);
+	public static final HighlightSettings DEFAULT = new HighlightSettings(Show.OFF, DEFAULT_RANGE, true, false, -1, true, false);
 
 	public static final Codec<HighlightSettings> CODEC = RecordCodecBuilder.create(i -> i.group(
 		Show.CODEC.lenientOptionalFieldOf("show", Show.OFF).forGetter(HighlightSettings::show),
@@ -53,8 +58,9 @@ public record HighlightSettings(Show show, int range, boolean throughWalls, bool
 		Codec.BOOL.lenientOptionalFieldOf("through_walls", true).forGetter(HighlightSettings::throughWalls),
 		Codec.BOOL.lenientOptionalFieldOf("debug", false).forGetter(HighlightSettings::debug),
 		Codec.INT.lenientOptionalFieldOf("category", -1).forGetter(HighlightSettings::category),
-		Codec.BOOL.lenientOptionalFieldOf("labels", true).forGetter(HighlightSettings::labels)
-	).apply(i, (s, r, w, d, c, l) -> new HighlightSettings(s, snap(r), w, d, c >= 0 && c < com.coppergolemsrevamped.profession.chest_sorter.StorageCategories.ALL.size() ? c : -1, l)));
+		Codec.BOOL.lenientOptionalFieldOf("labels", true).forGetter(HighlightSettings::labels),
+		Codec.BOOL.lenientOptionalFieldOf("hide_empty", false).forGetter(HighlightSettings::hideEmpty)
+	).apply(i, (s, r, w, d, c, l, h) -> new HighlightSettings(s, snap(r), w, d, c >= 0 && c < com.coppergolemsrevamped.profession.chest_sorter.StorageCategories.ALL.size() ? c : -1, l, h)));
 
 	/** Persistent on the player, copied on respawn. */
 	public static final AttachmentType<HighlightSettings> ATTACHMENT = AttachmentRegistry.create(
@@ -80,14 +86,18 @@ public record HighlightSettings(Show show, int range, boolean throughWalls, bool
 	}
 
 	public HighlightSettings withCategory(int category) {
-		return new HighlightSettings(show, range, throughWalls, debug, category, labels);
+		return new HighlightSettings(show, range, throughWalls, debug, category, labels, hideEmpty);
+	}
+
+	public HighlightSettings withHideEmpty(boolean hideEmpty) {
+		return new HighlightSettings(show, range, throughWalls, debug, category, labels, hideEmpty);
 	}
 
 	public HighlightSettings withLabels(boolean labels) {
-		return new HighlightSettings(show, range, throughWalls, debug, category, labels);
+		return new HighlightSettings(show, range, throughWalls, debug, category, labels, hideEmpty);
 	}
 
 	public HighlightSettings with(Show show, int range, boolean walls, boolean debug) {
-		return new HighlightSettings(show, snap(range), walls, debug, category, labels);
+		return new HighlightSettings(show, snap(range), walls, debug, category, labels, hideEmpty);
 	}
 }

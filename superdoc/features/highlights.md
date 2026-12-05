@@ -58,15 +58,15 @@ entity budget, `Highlights:wanted`, and its pieces' view range grows with the di
 ## Settings (`highlight/HighlightSettings`)
 
 One set per player, global for all halls and golems: `show` (`OFF` default / `CATEGORIES` / `STATUS`), `range`
-(4..32 step 2, default 8), `throughWalls` (default true), `debug` (default false), `labels` (default true, missing in old saves/templates = on), `category` (int, -1 = all, else an index into `StorageCategories.ALL`). Stored as a persistent Fabric data attachment on the player, copied on
+(4..32 step 2, default 8), `throughWalls` (default true), `debug` (default false), `labels` (default true, missing in old saves/templates = on), `hideEmpty` (default false, saved as `hide_empty`, missing = off), `category` (int, -1 = all, else an index into `StorageCategories.ALL`). Stored as a persistent Fabric data attachment on the player, copied on
 respawn (`HighlightSettings.ATTACHMENT`); the codec is lenient and snaps the range.
 
 ## Command and dialog (`highlight/HighlightCommand`)
 
 `/coppergolem` (alias `/cg`, permission level 0) opens a vanilla dialog (`ServerPlayer#openDialog`), built from dialog
-JSON: single option Show, single option Category (All + the 13 category names), number range "Range (distance to a storage area)" 4-32 step 2, booleans Through walls, Debug mode and Labels, buttons Save / Cancel.
+JSON: single option Show, single option Category (All + the 13 category names), number range "Range (distance to a storage area)" 4-32 step 2, booleans Through walls, Debug mode, Labels and Hide empty chests, buttons Save / Cancel.
 Initial values are the current settings.
-Save is `dynamic/run_command` with the template `coppergolem set all $(show) range $(range) walls $(walls) debug $(debug) category $(category) labels $(labels)` (a template without the trailing `category <v>` and/or `labels <v>` still works and keeps the stored values);
+Save is `dynamic/run_command` with the template `coppergolem set all $(show) range $(range) walls $(walls) debug $(debug) category $(category) labels $(labels) hideempty $(hide_empty)` (a template without the trailing `category <v>`, `labels <v>` and/or `hideempty <v>` still works and keeps the stored values);
 the command runs as the player, so no custom payload or mixin is needed. By hand: `/coppergolem set show|range|walls|debug|category|labels <value>`
 (show: off/categories/status; category: `all` or index 0..12; booleans true/false/on/off; range is clamped and snapped).
 Why run_command and not `dynamic/custom`: `MinecraftServer#handleCustomClickAction` has no player. The vanilla client
@@ -82,6 +82,13 @@ its hall; dropped after `AutoSorters.EXPIRY` ticks without a refresh) whose area
 range (`PlanHighlights:distanceTo`, 0 inside), looks the golem up by UUID (`ServerLevel#getEntity`: loaded chunks only, so it
 never loads one), reads `StoragePlan.get` (cached 10 ticks) and outlines ALL chests of the hall, always
 as a BLOCK highlight (the service applies the through-walls setting). The category setting (not -1) keeps only that category's chests (and labels).
+
+### Hide empty chests
+
+With `hideEmpty` on, chests whose `ChestView.status` is EMPTY get no outline in either Show mode (fresh, never-planned empty chests too).
+A double chest is one container, so it is empty only if both halves are; when shown, both halves are outlined. Labels: runs are computed over
+ALL chests of the category filter (hidden empties never split a run, the label stays where it was), and a run with no non-empty chest gets no label.
+Why: user request, "Add a toggle that allows not highlighting empty chests, so only chests with any item in them are highlighted (off by default)".
 
 ### Labels
 
