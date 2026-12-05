@@ -56,6 +56,12 @@ sorting with a higher visited-chest limit and no targets.
 
 ## Remembered items
 
+A setting, **off by default**: Settings tab (4,2) "Remember items" (name tag, glint when on, Chest Sorter only,
+`GolemMenu:toggleRememberItems`, `GolemData:rememberItems`, codec key `remember_items`, absent = off). Off,
+`ChestSorterLogic:destinations` records nothing and hands every `Dest` an empty `seen`, so `matches`, the group rule and the
+vertical-stack union only look at current contents; stored data is kept (not wiped on toggle off) but unused, and Clear still
+clears it. Saves from before this setting load with it off.
+
 Per golem (`GolemData:seenItems`, codec key `seen_items`, absent = empty): destination chest position (`BlockPos.asLong`, a
 double chest keyed by its smaller half) to the item ids ever seen in it. `ChestSorterLogic:destinations` adds every item
 currently in each scanned chest, so a chest that ran empty still counts as holding the type. Under Keep layout (storing) a
@@ -63,6 +69,7 @@ remembered-but-empty chest still takes nothing stackable (no empty slots). Entri
 (harmless: only positions that are destinations matter; skipped to keep the code small).
 Settings tab (4,5) "Clear remembered items" (sponge, Chest Sorter only, `GolemMenu:clearSeenItems`) clears the map; chests
 then count only by their current contents. See [gui.md](gui.md).
+Why (setting): user request, "The item saving/cache should be off by default. Add a setting for it."
 Why: user request, "they can keep track of which items they ever found in chests, so empty stacks don't stop them; this
 list should be clearable through their settings".
 
@@ -160,7 +167,7 @@ list is padded to 9 slots by `GolemData:fitItems`. A real item still held in the
 `sameInventoryAsTransporter`, `areaLimit16`, `unassignedSorterIdles`, `sortsOnlyIntoHoldingChests` (input with
 cobblestone and dirt; chest A holds 1 cobblestone, B is empty: cobblestone goes to A, dirt stays in the input, B stays empty;
 the golem comes from a Transporter stint), `unplaceableItemsStayInTheInput` (checked every tick that the golem never carries it), `takesOnlyWhatFits`,
-`overflowStaysInTheInput`, `rememberedItemsKeepAnEmptiedChestATarget`, `clearedMemoryForgetsTheEmptiedChest`, `chestsOutsideTheAreaAreIgnored`, `keepsLayout`, `keepLayoutNeverFillsEmptyChest`,
+`overflowStaysInTheInput`, `rememberedItemsKeepAnEmptiedChestATarget`, `clearedMemoryForgetsTheEmptiedChest`, `rememberOffRecordsAndUsesNothing`, `chestsOutsideTheAreaAreIgnored`, `keepsLayout`, `keepLayoutNeverFillsEmptyChest`,
 `unstackableGoesToChestHoldingIt`, `movesAtTheTransferLimit`,
 `onlyChestsAndBarrelsAreDestinations` (hopper and furnace holding the item are never filled; barrel, trapped and copper chest are). Elsewhere: `FreezeTest:frozenChestSorterDoesNotSort`,
-`MenuTest` (carry group like the Transporter's; `settingsClearRememberedItemsIsChestSorterOnly`), `GolemDataTest` (`seen_items` round trip).
+`MenuTest` (carry group like the Transporter's; `settingsRememberItemsToggleIsChestSorterOnly`, `settingsClearRememberedItemsIsChestSorterOnly`), `GolemDataTest` (`seen_items`, `remember_items` round trip and default).

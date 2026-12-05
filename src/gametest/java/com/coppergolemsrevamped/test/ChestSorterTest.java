@@ -269,6 +269,9 @@ public class ChestSorterTest {
 		ChestBlockEntity a = chest(helper, A);
 		a.setItem(0, new ItemStack(Items.COBBLESTONE, 1));
 		CopperGolem golem = sorter(helper);
+		GolemData on = GolemData.get(golem);
+		on.rememberItems = true;
+		GolemData.save(golem, on);
 		helper.runAfterDelay(60, () -> {
 			a.clearContent();
 			if (clear) {
@@ -286,6 +289,25 @@ public class ChestSorterTest {
 		} else {
 			helper.succeedWhen(() -> helper.assertTrue(input.isEmpty() && count(a, Items.COBBLESTONE) == 10, "input " + total(input) + ", A " + count(a, Items.COBBLESTONE)));
 		}
+	}
+
+	/** Remember items off (the default): an emptied chest is not a target and nothing is recorded. */
+	@GameTest(maxTicks = 600)
+	public void rememberOffRecordsAndUsesNothing(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		ChestBlockEntity a = chest(helper, A);
+		a.setItem(0, new ItemStack(Items.COBBLESTONE, 1));
+		CopperGolem golem = sorter(helper);
+		helper.runAfterDelay(60, () -> {
+			a.clearContent();
+			input.setItem(0, new ItemStack(Items.COBBLESTONE, 10));
+		});
+		helper.runAfterDelay(300, () -> {
+			helper.assertTrue(count(input, Items.COBBLESTONE) == 10 && a.isEmpty(), "input " + count(input, Items.COBBLESTONE) + ", A " + total(a));
+			helper.assertTrue(GolemData.get(golem).seenItems.isEmpty(), "recorded " + GolemData.get(golem).seenItems);
+			helper.succeed();
+		});
 	}
 
 	/** Chests outside the area are never used, even when they already hold the item. */
@@ -401,6 +423,7 @@ public class ChestSorterTest {
 		CopperGolem golem = sorter(helper);
 		GolemData data = GolemData.get(golem);
 		data.groupSimilar = true;
+		data.rememberItems = true;
 		GolemData.save(golem, data);
 		helper.runAfterDelay(60, () -> {
 			a.clearContent();
@@ -469,6 +492,7 @@ public class ChestSorterTest {
 		CopperGolem golem = sorter(helper);
 		GolemData data = GolemData.get(golem);
 		data.stackVertically = true;
+		data.rememberItems = true;
 		GolemData.save(golem, data);
 		helper.runAfterDelay(60, () -> {
 			low.clearContent(); // cobblestone is only remembered now

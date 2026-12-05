@@ -296,8 +296,11 @@ public final class ChestSorterLogic {
 					if (other != null && other.asLong() < p.asLong() && box.contains(other.getX() + 0.5, other.getY() + 0.5, other.getZ() + 0.5)) continue;
 					Container c = TransporterLogic.containerAt(level, p);
 					if (c == null) continue;
-					Set<Identifier> seen = data.seenItems.computeIfAbsent(p.asLong(), k -> new HashSet<>());
-					for (int i = 0; i < c.getContainerSize(); i++) if (!c.getItem(i).isEmpty()) seen.add(id(c.getItem(i)));
+					Set<Identifier> seen = Set.of();
+					if (data.rememberItems) {
+						seen = data.seenItems.computeIfAbsent(p.asLong(), k -> new HashSet<>());
+						for (int i = 0; i < c.getContainerSize(); i++) if (!c.getItem(i).isEmpty()) seen.add(id(c.getItem(i)));
+					}
 					raw.add(new Dest(p.immutable(), c, seen, List.of(c)));
 				}
 			}

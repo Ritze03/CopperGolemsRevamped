@@ -367,6 +367,10 @@ final class GolemViews {
 			set(cells, 4, 5, icon(GolemIcon.plain(Items.SPONGE, Component.literal("Clear remembered items"),
 				lore("Forgets which items it saw in each chest", "Only items in the chests now count again"), false),
 				(p, b) -> m.clearSeenItems()));
+			boolean remember = data.rememberItems;
+			set(cells, 4, 2, icon(GolemIcon.plain(Items.NAME_TAG, Component.literal("Remember items: " + (remember ? "on" : "off")),
+				lore("Remembers which items each chest held", "so an emptied chest stays a target"), remember),
+				(p, b) -> m.toggleRememberItems()));
 			boolean group = data.groupSimilar;
 			set(cells, 4, 4, icon(GolemIcon.plain(Items.BARREL, Component.literal("Group similar items: " + (group ? "on" : "off")),
 				lore("A chest with one item also takes similar ones", "e.g. any sapling, ingot, armor piece or tool"), group),

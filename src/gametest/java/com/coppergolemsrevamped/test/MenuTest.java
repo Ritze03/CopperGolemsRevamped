@@ -481,6 +481,25 @@ public class MenuTest {
 		helper.succeed();
 	}
 
+	/** "Remember items" (Settings 4,2) is Chest Sorter only, off by default, flips and persists. */
+	@GameTest
+	public void settingsRememberItemsToggleIsChestSorterOnly(GameTestHelper helper) {
+		for (Identifier id : new Identifier[] {null, TRANSPORTER, LUMBER, DistributorProfession.ID}) {
+			CopperGolem g = golem(helper, id);
+			GolemMenu menu = new GolemMenu(1, player(helper, g).getInventory(), g, Tab.SETTINGS);
+			for (int col = 0; col < 9; col++) helper.assertTrue(!name(at(menu, 4, col)).startsWith("Remember items"), id + " must not offer Remember items");
+		}
+		CopperGolem g = golem(helper, SORTER);
+		ServerPlayer player = player(helper, g);
+		GolemMenu menu = new GolemMenu(1, player.getInventory(), g, Tab.SETTINGS);
+		helper.assertTrue(at(menu, 4, 2).is(Items.NAME_TAG) && !glint(at(menu, 4, 2)) && name(at(menu, 4, 2)).equals("Remember items: off") && !GolemData.get(g).rememberItems, "default " + name(at(menu, 4, 2)));
+		click(menu, player, 4, 2);
+		helper.assertTrue(GolemData.get(g).rememberItems && glint(at(menu, 4, 2)) && name(at(menu, 4, 2)).equals("Remember items: on"), "on " + name(at(menu, 4, 2)));
+		click(menu, player, 4, 2);
+		helper.assertTrue(!GolemData.get(g).rememberItems, "off again");
+		helper.succeed();
+	}
+
 	/** "Stack vertically" (Settings 4,3) is Chest Sorter only, off by default, flips and persists. */
 	@GameTest
 	public void settingsStackVerticallyToggleIsChestSorterOnly(GameTestHelper helper) {

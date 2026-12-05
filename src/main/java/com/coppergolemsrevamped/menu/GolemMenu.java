@@ -236,6 +236,14 @@ public class GolemMenu extends AbstractContainerMenu {
 		rebuild();
 	}
 
+	/** Settings tab "Remember items" (Chest Sorter only, see chest-sorter.md, Remembered items). */
+	void toggleRememberItems() {
+		GolemData data = GolemData.get(golem);
+		data.rememberItems = !data.rememberItems;
+		GolemData.save(golem, data);
+		rebuild();
+	}
+
 	/** Settings tab "Clear remembered items" (Chest Sorter only, see chest-sorter.md, Remembered items). */
 	void clearSeenItems() {
 		GolemData data = GolemData.get(golem);
