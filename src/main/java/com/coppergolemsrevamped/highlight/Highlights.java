@@ -152,10 +152,13 @@ public final class Highlights {
 		sorted.sort(Comparator.comparingDouble(h -> h.distanceSqr(from.x, from.y, from.z)));
 		List<Highlight> kept = new ArrayList<>();
 		int used = 0;
-		for (Highlight h : sorted) {
-			if (used + h.entityCount() > maxEntities) continue;
-			used += h.entityCount();
-			kept.add(h);
+		for (int pass = 0; pass < 2; pass++) { // outlines first, text labels after: a full budget drops labels before outlines
+			for (Highlight h : sorted) {
+				if ((h.kind() == Highlight.Kind.TEXT) != (pass == 1)) continue;
+				if (used + h.entityCount() > maxEntities) continue;
+				used += h.entityCount();
+				kept.add(h);
+			}
 		}
 		return kept;
 	}

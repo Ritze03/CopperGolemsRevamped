@@ -55,16 +55,16 @@ Range: spherical, distance to the NEAREST point of the highlighted blocks (Show 
 ## Settings (`highlight/HighlightSettings`)
 
 One set per player, global for all halls and golems: `show` (`OFF` default / `CATEGORIES` / `STATUS`), `range`
-(4..32 step 2, default 8), `throughWalls` (default true), `debug` (default false), `category` (int, -1 = all, else an index into `StorageCategories.ALL`). Stored as a persistent Fabric data attachment on the player, copied on
+(4..32 step 2, default 8), `throughWalls` (default true), `debug` (default false), `labels` (default true, missing in old saves/templates = on), `category` (int, -1 = all, else an index into `StorageCategories.ALL`). Stored as a persistent Fabric data attachment on the player, copied on
 respawn (`HighlightSettings.ATTACHMENT`); the codec is lenient and snaps the range.
 
 ## Command and dialog (`highlight/HighlightCommand`)
 
 `/coppergolem` (alias `/cg`, permission level 0) opens a vanilla dialog (`ServerPlayer#openDialog`), built from dialog
-JSON: single option Show, single option Category (All + the 13 category names), number range "Range (distance to a storage area)" 4-32 step 2, booleans Through walls and Debug mode, buttons Save / Cancel.
+JSON: single option Show, single option Category (All + the 13 category names), number range "Range (distance to a storage area)" 4-32 step 2, booleans Through walls, Debug mode and Labels, buttons Save / Cancel.
 Initial values are the current settings.
-Save is `dynamic/run_command` with the template `coppergolem set all $(show) range $(range) walls $(walls) debug $(debug) category $(category)` (a template without the trailing `category <v>` still works and keeps the stored category);
-the command runs as the player, so no custom payload or mixin is needed. By hand: `/coppergolem set show|range|walls|debug|category <value>`
+Save is `dynamic/run_command` with the template `coppergolem set all $(show) range $(range) walls $(walls) debug $(debug) category $(category) labels $(labels)` (a template without the trailing `category <v>` and/or `labels <v>` still works and keeps the stored values);
+the command runs as the player, so no custom payload or mixin is needed. By hand: `/coppergolem set show|range|walls|debug|category|labels <value>`
 (show: off/categories/status; category: `all` or index 0..12; booleans true/false/on/off; range is clamped and snapped).
 Why run_command and not `dynamic/custom`: `MinecraftServer#handleCustomClickAction` has no player. The vanilla client
 shows a confirmation screen for a command from a click event only when it fails to parse or is a restricted command
@@ -77,7 +77,16 @@ Sorter hall from the registry `profession/chest_sorter/AutoSorters` (golem UUID 
 `ChestSorterLogic:tick`, dropped after `AutoSorters.EXPIRY` ticks without a refresh) whose area box is within the player's
 range (`PlanHighlights:distanceTo`, 0 inside), looks the golem up by UUID (`ServerLevel#getEntity`: loaded chunks only, so it
 never loads one), reads `StoragePlan.get` (cached 10 ticks) and outlines ALL chests of the hall, always
-as a BLOCK highlight (the service applies the through-walls setting). The category setting (not -1) keeps only that category's chests.
+as a BLOCK highlight (the service applies the through-walls setting). The category setting (not -1) keeps only that category's chests (and labels).
+
+### Labels
+
+With the Labels setting on, `PlanHighlights:labels` adds one floating text per contiguous run (chests within 2 blocks of each other, so
+double-chest halves join) of one sub-category in one block, one block above the run's bounding-box centre, in the category colour:
+"Category › Sub-category", "Overflow", "New — Overflow" for never-planned chests; Sorting status appends " · N wrong" when
+the run holds WRONG chests. Why runs, not chests: user request, "Can it show text on that area, so it says what is in those chests?";
+a label per chest of a 250-chest hall would be unreadable. Budget: `Highlights:cap` keeps outlines first, labels fill what is
+left, so a full 1024 budget drops labels before outlines.
 A golem whose area (plus margin) is not fully loaded is skipped before `get` is called, because `get` goes through
 `ChestSorterLogic:destinations`, which syncs (creates or repairs) the plan when Auto sort is on; with the area loaded that
 is the same thing the golem does itself. A golem with no plan shows nothing.
@@ -107,5 +116,5 @@ above the golem with `ProfessionStatus:doing`.
 
 ## Targets tab "Show"
 
-`GolemMenu:show` keeps the walk (`WalkTo`) and also flashes the target to the clicking player for 10 s: gold block
+`GolemMenu:show` flashes the target (both halves of a double chest; the golem does not move, see [assign-mode.md](assign-mode.md)) to the clicking player for 10 s: gold block
 outline or box edges, always through walls regardless of the settings.

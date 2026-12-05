@@ -22,7 +22,7 @@ A golem with no profession stands still. A golem with a profession keeps its chu
    `menu/GolemMenu:clicked`: a profession button -> `GolemMenu:choose` (None switches at once, otherwise a confirm screen)
    -> `core/GolemService:changeProfession` (takes the player: stored items go to the player; then the menu reopens),
    follow and Freeze toggles -> flip the `GolemData` fields (see [freeze.md](../features/freeze.md)), assign button -> `assign/AssignMode:arm` (see
-   [assign-mode.md](../features/assign-mode.md)), Show / Clear -> `ai/WalkTo` / the assignments, Help ->
+   [assign-mode.md](../features/assign-mode.md)), Show (flash only) / Clear -> highlights / the assignments, Help ->
    `menu/GolemMenu:sendHelp` (chat text from `menu/Tab` and `profession/ProfessionHelp`).
 3. All per-golem state is one persistent attachment, `core/GolemData` (`core/ModAttachments:GOLEM_DATA`):
    profession, assignments, carried items, follow and freeze state.
@@ -66,7 +66,7 @@ Package root: `src/main/java/com/coppergolemsrevamped` (there is no client sourc
 | `profession/distributor/` | Distributor declaration and fetch/distribute/return loop, see [distributor.md](../features/distributor.md) |
 | `profession/collector/` | Collector declaration and collect/deliver loop (area inventories to one output chest), see [collector.md](../features/collector.md) |
 | `profession/lumber/` | Lumber declaration and fell/replant/deliver loop, see [lumber.md](../features/lumber.md) |
-| `ai/` | `FollowMode`; `WalkTo` (walk to an assigned block or area outline); `Interact`: stand position / reach and chest lids, see [interaction.md](interaction.md); `TransferBudget`: the 16 items per 5 ticks golem transfer limit, see [transfer-limit.md](transfer-limit.md); `ToolSwing`: visible chopping/hoeing motion for Lumber and Farmer, see [lumber.md](../features/lumber.md) |
+| `ai/` | `FollowMode`; `WalkTo` (confirmation walk to a just-assigned block); `Interact`: stand position / reach and chest lids, see [interaction.md](interaction.md); `TransferBudget`: the 16 items per 5 ticks golem transfer limit, see [transfer-limit.md](transfer-limit.md); `ToolSwing`: visible chopping/hoeing motion for Lumber and Farmer, see [lumber.md](../features/lumber.md) |
 | `highlight/` | `Highlights` (per-player diffed fake display entities, API), `Highlight`, `FakeDisplays`, `HighlightSettings` (player attachment), `HighlightCommand` (`/coppergolem` + dialog), `DebugHighlights`, `PlanHighlightSource`; mixins `DisplayAccess`, `BlockDisplayAccess`, `TextDisplayAccess`; see [highlights.md](../features/highlights.md) |
 | `assign/` | `AssignMode`: armed next-click target assignment, area capping (`clampCorner`), walk-to trigger |
 | `menu/` | `GolemMenu` (6-row tabbed menu, fixed slots routed to cells, click handling), `GolemViews` (cells per tab), `StorageMenu` (Chest Sorter storage plan pages), `Cell`, `Tab`, `GolemIcon` (icon stacks), `GolemItemsContainer` over `GolemData`, `GolemMenuOpener` |

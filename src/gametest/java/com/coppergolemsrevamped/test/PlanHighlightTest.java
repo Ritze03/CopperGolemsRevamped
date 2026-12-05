@@ -84,7 +84,7 @@ public class PlanHighlightTest {
 	}
 
 	private static List<Highlight> collect(ServerPlayer p, Show show, int range, int category) {
-		HighlightSettings s = new HighlightSettings(show, range, true, false, category);
+		HighlightSettings s = new HighlightSettings(show, range, true, false, category, false); // labels have their own tests
 		HighlightSettings.set(p, s);
 		return new PlanHighlights().collect(p, s);
 	}
@@ -226,6 +226,58 @@ public class PlanHighlightTest {
 		helper.assertTrue(collect(p, Show.CATEGORIES, 16, -1).isEmpty(), "a removed entry gives nothing");
 		AutoSorters.refresh(helper.getLevel(), golem, GolemData.get(golem));
 		helper.assertTrue(AutoSorters.near(helper.getLevel(), helper.getBounds().inflate(2), null).size() >= 1, "re-registered");
+		helper.succeed();
+	}
+
+	private static List<Highlight> collectLabels(GameTestHelper helper, ServerPlayer p, Show show, int category, boolean labels) {
+		HighlightSettings s = new HighlightSettings(show, 16, true, false, category, labels);
+		HighlightSettings.set(p, s);
+		return new PlanHighlights().collect(p, s).stream().filter(h -> h.kind() == Highlight.Kind.TEXT && helper.getBounds().inflate(1).contains(h.a().getX(), h.a().getY(), h.a().getZ())).toList(); // own hall only: finished neighbours stay registered a while
+	}
+
+	private static String textAt(List<Highlight> ls, GameTestHelper helper, BlockPos chestRel) {
+		BlockPos above = helper.absolutePos(chestRel).above();
+		for (Highlight h : ls) if (h.a().equals(above)) return h.text();
+		return null;
+	}
+
+	/** One label per sub-category run above the chests, in the category name and colour; fresh chests say New; status adds the wrong count. */
+	@GameTest
+	public void labelsNameEachRunAndStatusAddsTheWrongCount(GameTestHelper helper) {
+		hall(helper);
+		ServerPlayer p = player(helper, new Vec3(4, 1, 3));
+		List<Highlight> ls = collectLabels(helper, p, Show.CATEGORIES, -1, true);
+		helper.assertTrue(ls.size() == 4, "four runs, four labels: " + ls);
+		String earth = textAt(ls, helper, DIRT_CHEST);
+		helper.assertTrue(earth != null && earth.startsWith(com.coppergolemsrevamped.profession.chest_sorter.StorageCategories.catName(3) + " \u203a "), "category > sub: " + earth);
+		helper.assertTrue("New \u2014 Overflow".equals(textAt(ls, helper, FRESH_CHEST)), "fresh: " + textAt(ls, helper, FRESH_CHEST));
+		helper.assertTrue(ls.stream().anyMatch(h -> h.argb() == dye(3)), "category colour");
+		List<Highlight> st = collectLabels(helper, p, Show.STATUS, -1, true);
+		String wrong = textAt(st, helper, DIRT_CHEST);
+		helper.assertTrue(wrong != null && wrong.endsWith(" \u00b7 1 wrong"), "status suffix: " + wrong);
+		helper.assertTrue(!textAt(st, helper, STONE_CHEST).contains("wrong"), "sorted run has no suffix");
+		helper.assertTrue(collectLabels(helper, p, Show.CATEGORIES, 3, true).size() == 1, "category filter applies to labels");
+		helper.assertTrue(collectLabels(helper, p, Show.CATEGORIES, -1, false).isEmpty(), "labels off: none");
+		helper.succeed();
+	}
+
+	/** Contiguous chests of one sub-category share a label; a gap starts a new one; other sub-categories are separate. */
+	@GameTest
+	public void labelRunsAreContiguous(GameTestHelper helper) {
+		java.util.function.BiFunction<Integer, Integer, com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.ChestView> c = (x, sub) ->
+			new com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.ChestView(new BlockPos(x, 1, 0), 0, sub, false,
+				com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.Status.SORTED, false, 1);
+		List<Highlight> ls = PlanHighlights.labels(List.of(c.apply(0, 0), c.apply(1, 0), c.apply(2, 0), c.apply(3, 1), c.apply(8, 0)), Show.CATEGORIES);
+		helper.assertTrue(ls.size() == 3, "run of three, another sub, a far one: " + ls);
+		helper.assertTrue(ls.get(0).a().equals(new BlockPos(1, 2, 0)), "centre of the run, one above: " + ls.get(0).a());
+		helper.succeed();
+	}
+
+	@GameTest
+	public void labelsAreDroppedBeforeOutlinesWhenTheBudgetIsFull(GameTestHelper helper) {
+		List<Highlight> all = List.of(Highlight.text(new BlockPos(0, 0, 0), "near label", 0xFFFFFFFF), Highlight.block(new BlockPos(9, 0, 0), 0xFFFF0000, true));
+		List<Highlight> kept = Highlights.cap(all, 1, Vec3.ZERO);
+		helper.assertTrue(kept.size() == 1 && kept.get(0).kind() == Highlight.Kind.BLOCK, "the outline wins: " + kept);
 		helper.succeed();
 	}
 }

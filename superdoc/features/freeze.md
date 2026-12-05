@@ -25,7 +25,7 @@ and its hand display), `GolemTicker:tick` does `getNavigation().stop()`, `ai/Int
 - phase and transient state are kept: profession loops are stateless or keep their counters in transient maps that simply
   stop being advanced, and a pending `WalkTo` stays queued, so unfreezing resumes where it stopped.
 
-Why return before `WalkTo`: a "Show" walk is also movement, and the user wants the golem still.
+Why return before `WalkTo`: any walk is movement, and the user wants the golem still.
 
 ## Rules chosen (simple, one each)
 

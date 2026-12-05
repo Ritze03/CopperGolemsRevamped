@@ -33,23 +33,18 @@ for the golem API.
 
 ## Walk-to (visual confirmation)
 
-After a successful assignment `AssignMode:click` starts `ai/WalkTo` on the golem: a queue of stand positions run by
-`GolemTicker:tick` before follow mode and the profession tick, until done. Chest/table/block (`WalkTo:toBlock`, also
-the menu's Show button): driven by `Interact:approach`, the same walk the professions use (1-block stand position,
-2-block fallback, see [../architecture/interaction.md](../architecture/interaction.md)); it ends only when `Interact`
-counts the golem in reach, or after `WalkTo.BLOCK_TIMEOUT_TICKS` (600). Why: the old "within 1 block of a stand
-position" check stopped the golem too early (user: "it stops too early", should be the transporter's algorithm).
-Area assigns start no walk. `WalkTo:outline` (4 corners of the rectangle in order and back
-to the first, each on the highest standable position near the clicked Y range) is kept only for the menu's Targets-tab
-"Show" button. Outline arrived = within 1 block
-horizontally. Each waypoint has its own timeout (`WalkTo.TIMEOUT_TICKS` = 200) and is skipped when `moveTo` finds no
-path, so an unreachable corner never blocks. After the final arrival (block in reach, or the outline's last corner) the golem stands still for
-`WalkTo.HOLD_TICKS` (60 = 3 s): navigation stopped, looking at the block centre, and only then does the walk end and the
-profession resume. A walk that gives up or times out does not hold. Freeze still wins (`GolemTicker` returns early).
-Why hold: the user asked for it ("he should stay there for 3 seconds") so the shown target is clear.
-Transient (weak map, not saved); a profession change cancels it.
-Why: the user wanted the golem to show what it was just given ("walks right in front of it"). The automatic area
-outline walk was removed at the user's request ("remove the walking around the marked area thingy again").
+After a successful BLOCK assignment within `AssignMode.CONFIRM_WALK_MAX` (32) blocks of the golem, `AssignMode:click` starts
+`ai/WalkTo:toBlock`, run by `GolemTicker:tick` before follow mode and the profession tick: driven by `Interact:approach`, the
+same walk the professions use (1-block stand position, 2-block fallback, see
+[../architecture/interaction.md](../architecture/interaction.md)); it ends when `Interact` counts the golem in reach or after
+`WalkTo.BLOCK_TIMEOUT_TICKS` (600). Why: the old "within 1 block of a stand position" check stopped the golem too early
+(user: "it stops too early", should be the transporter's algorithm). After arriving the golem stands still for
+`WalkTo.HOLD_TICKS` (60 = 3 s), looking at the block, then the profession resumes (a walk that times out does not hold). Why
+hold: user request ("he should stay there for 3 seconds"). Freeze still wins. Transient (weak map), a profession change
+cancels it.
+Area assigns and far blocks start no walk (areas: user request "remove the walking around the marked area thingy again").
+The Targets-tab Show button does NOT walk either, at any distance: user request, "It shouldnt walk anywhere anymore for the
+Show button. It should just highlight the area." It only flashes the target ([highlights.md](highlights.md)).
 
 ## Cancel / timeout / range
 

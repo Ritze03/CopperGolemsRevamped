@@ -278,8 +278,7 @@ public class MenuTest {
 		click(menu, player, 3, 4); // Show an unset target
 		helper.assertTrue(!WalkTo.active(g), "an unset target starts no walk");
 		click(menu, player, 3, 2);
-		helper.assertTrue(WalkTo.active(g), "Show must start a WalkTo");
-		WalkTo.cancel(g);
+		helper.assertTrue(!WalkTo.active(g), "Show must not start a walk");
 		click(menu, player, 4, 2); // Clear
 		helper.assertTrue(!GolemData.get(g).assignments.containsKey("tree"), "assignment cleared");
 		helper.assertTrue(lore(at(menu, 2, 2)).contains("Not set"), "the view is refreshed: " + lore(at(menu, 2, 2)));
@@ -298,8 +297,7 @@ public class MenuTest {
 		for (int col : new int[] {1, 3, 5, 7}) helper.assertTrue(at(menu, 2, col).getCount() == 1 && !orange(at(menu, 2, col)), "4 specs use columns 1,3,5,7: " + col);
 		helper.assertTrue(lore(at(menu, 2, 1)).contains("Max 9x9") && lore(at(menu, 2, 1)).contains("(4x3)"), "area lore " + lore(at(menu, 2, 1)));
 		click(menu, player, 3, 1);
-		helper.assertTrue(WalkTo.active(g), "Show on an area walks its outline");
-		WalkTo.cancel(g);
+		helper.assertTrue(!WalkTo.active(g), "Show on an area starts no walk");
 		click(menu, player, 4, 1);
 		helper.assertTrue(!GolemData.get(g).assignments.containsKey("field_a") && !GolemData.get(g).assignments.containsKey("field_b"), "both corners cleared");
 		// no specs
@@ -921,5 +919,33 @@ public class MenuTest {
 		if (n < 9) helper.assertTrue(orange(at(menu, 3, start + n)), "a pane after the last entry");
 		helper.assertTrue(n >= 8 && start == 0 || n < 8, "8 or 9 entries start at column 0: " + n);
 		helper.succeed();
+	}
+
+	/** Show only flashes: the golem stays where it is, for a near and a 100-block-far block target and for an area. */
+	@GameTest(maxTicks = 100)
+	public void showNeverMovesTheGolem(GameTestHelper helper) {
+		CopperGolem g = golem(helper, LUMBER);
+		BlockPos far = helper.absolutePos(new BlockPos(100, 1, 5));
+		helper.setBlock(new BlockPos(5, 1, 5), Blocks.OAK_LOG);
+		GolemData data = GolemData.get(g);
+		data.assignments.put("tree", helper.absolutePos(new BlockPos(5, 1, 5)));
+		GolemData.save(g, data);
+		ServerPlayer player = player(helper, g);
+		GolemMenu menu = new GolemMenu(1, player.getInventory(), g, Tab.TARGETS);
+		net.minecraft.world.phys.Vec3 start = g.position();
+		com.coppergolemsrevamped.highlight.Highlights.forget(player);
+		click(menu, player, 3, 2);
+		com.coppergolemsrevamped.highlight.Highlights.sync(player);
+		helper.assertTrue(com.coppergolemsrevamped.highlight.Highlights.wanted(player).stream().anyMatch(h -> h.a().equals(helper.absolutePos(new BlockPos(5, 1, 5)))), "near target flashed");
+		data.assignments.put("tree", far);
+		GolemData.save(g, data);
+		click(menu, player, 3, 2);
+		com.coppergolemsrevamped.highlight.Highlights.sync(player);
+		helper.assertTrue(com.coppergolemsrevamped.highlight.Highlights.wanted(player).stream().anyMatch(h -> h.a().equals(far)), "far target flashed");
+		helper.assertTrue(!WalkTo.active(g), "no walk");
+		helper.runAfterDelay(40, () -> {
+			helper.assertTrue(g.position().distanceTo(start) < 0.5, "the golem stayed: " + start + " -> " + g.position());
+			helper.succeed();
+		});
 	}
 }

@@ -1,6 +1,5 @@
 package com.coppergolemsrevamped.menu;
 
-import com.coppergolemsrevamped.ai.WalkTo;
 import com.coppergolemsrevamped.highlight.Highlight;
 import com.coppergolemsrevamped.highlight.Highlights;
 import com.coppergolemsrevamped.core.GolemData;
@@ -299,9 +298,8 @@ public class GolemMenu extends AbstractContainerMenu {
 	/** Show highlight: gold, 10 s, always through walls (user request), whatever the player's highlight setting. */
 	static final int SHOW_COLOR = 0xFFFFAA00, SHOW_TICKS = 200;
 
-	/** Targets tab "Show": the golem walks to the target (block: next to it, area: along its outline). */
+	/** Targets tab "Show": only flashes the target (block, or the area box) to the clicking player; the golem does not move. */
 	void show(ServerPlayer player, AssignSpec spec) {
-		if (!(golem.level() instanceof ServerLevel level)) return;
 		GolemData data = GolemData.get(golem);
 		String name = GolemViews.targetName(spec);
 		if (spec.kind() == Profession.Kind.AREA) {
@@ -311,7 +309,6 @@ public class GolemMenu extends AbstractContainerMenu {
 				player.sendSystemMessage(Component.literal(name + " is not set."));
 				return;
 			}
-			WalkTo.outline(level, golem, a, b);
 			Highlights.flash(player, List.of(Highlight.box(a, b, SHOW_COLOR, true)), SHOW_TICKS);
 		} else {
 			BlockPos p = data.assignments.get(spec.key());
@@ -319,11 +316,15 @@ public class GolemMenu extends AbstractContainerMenu {
 				player.sendSystemMessage(Component.literal(name + " is not set."));
 				return;
 			}
-			WalkTo.toBlock(level, golem, p);
-			Highlights.flash(player, List.of(Highlight.block(p, SHOW_COLOR, true, 0.01)), SHOW_TICKS);
+			List<Highlight> hs = new java.util.ArrayList<>(List.of(Highlight.block(p, SHOW_COLOR, true, 0.01)));
+			net.minecraft.world.level.block.state.BlockState st = golem.level().getBlockState(p);
+			if (st.getBlock() instanceof net.minecraft.world.level.block.ChestBlock
+				&& st.getValue(net.minecraft.world.level.block.ChestBlock.TYPE) != net.minecraft.world.level.block.state.properties.ChestType.SINGLE) {
+				hs.add(Highlight.block(p.relative(net.minecraft.world.level.block.ChestBlock.getConnectedDirection(st)), SHOW_COLOR, true, 0.01)); // both halves of a double chest
+			}
+			Highlights.flash(player, hs, SHOW_TICKS);
 		}
-		player.sendSystemMessage(Component.literal(WalkTo.active(golem)
-			? "Golem walks to " + name + "." : "No place to stand next to " + name + "."));
+		player.sendSystemMessage(Component.literal("Showing " + name + "."));
 	}
 
 	/** Targets tab "Clear": removes the assignment (both corners of an area) and saves. */

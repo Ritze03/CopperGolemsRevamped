@@ -263,24 +263,6 @@ public class CoreFeedbackTest {
 		helper.succeed();
 	}
 
-	@GameTest(maxTicks = 600)
-	public void unreachableWaypointIsSkipped(GameTestHelper helper) {
-		floor(helper);
-		// a corner walled in by obstacles: stand positions are computed on the floor, the walk must still finish
-		BlockPos a = helper.absolutePos(new BlockPos(1, 0, 1));
-		BlockPos b = helper.absolutePos(new BlockPos(5, 0, 5));
-		for (int y = 1; y <= 3; y++) {
-			for (int x = 4; x <= 6; x++) for (int z = 4; z <= 6; z++) {
-				boolean ring = x == 4 || x == 6 || z == 4 || z == 6;
-				if (ring) helper.setBlock(new BlockPos(x, y, z), Blocks.STONE);
-			}
-		}
-		CopperGolem golem = helper.spawn(EntityTypes.COPPER_GOLEM, new BlockPos(1, 1, 3));
-		GolemService.changeProfession(helper.getLevel(), golem, TRANSPORTER);
-		WalkTo.outline(helper.getLevel(), golem, a, b);
-		helper.succeedWhen(() -> helper.assertTrue(!WalkTo.active(golem), "walk must end despite an unreachable corner"));
-	}
-
 	// ---- area clamp and help ----
 
 	@GameTest

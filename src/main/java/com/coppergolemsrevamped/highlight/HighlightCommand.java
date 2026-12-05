@@ -43,12 +43,14 @@ public final class HighlightCommand {
 				.then(single("walls", HighlightCommand::setWalls))
 				.then(single("debug", HighlightCommand::setDebug))
 				.then(single("category", HighlightCommand::setCategory))
+				.then(single("labels", HighlightCommand::setLabels))
 				.then(Commands.literal("all")
 					.then(arg("show_value").then(Commands.literal("range")
 						.then(arg("range_value").then(Commands.literal("walls")
 							.then(arg("walls_value").then(Commands.literal("debug")
 								.then(arg("debug_value").executes(c -> setAll(c, false))
-								.then(Commands.literal("category").then(arg("category_value").executes(c -> setAll(c, true))))))))))))));
+								.then(Commands.literal("category").then(arg("category_value").executes(c -> setAll(c, true))
+									.then(Commands.literal("labels").then(arg("labels_value").executes(c -> setAll(c, true))))))))))))))));
 		d.register(Commands.literal("cg").executes(c -> open(c.getSource().getPlayerOrException())).redirect(node));
 	}
 
@@ -101,6 +103,12 @@ public final class HighlightCommand {
 		return "Category: " + categoryLabel(cat) + ".";
 	}
 
+	private static String setLabels(HighlightSettings s, String v, ServerPlayer p) {
+		boolean b = parseBool(v);
+		HighlightSettings.set(p, s.withLabels(b));
+		return "Labels: " + (b ? "on" : "off") + ".";
+	}
+
 	private static String categoryLabel(int cat) {
 		return cat < 0 || cat >= StorageCategories.ALL.size() ? "All" : StorageCategories.catName(cat);
 	}
@@ -133,7 +141,8 @@ public final class HighlightCommand {
 			// an old template without the category keeps the stored one
 			int cat = withCategory ? parseCategory(StringArgumentType.getString(c, "category_value")) : cur.category();
 			HighlightSettings n = cur.with(show, parseRange(StringArgumentType.getString(c, "range_value")),
-				parseBool(StringArgumentType.getString(c, "walls_value")), parseBool(StringArgumentType.getString(c, "debug_value"))).withCategory(cat);
+				parseBool(StringArgumentType.getString(c, "walls_value")), parseBool(StringArgumentType.getString(c, "debug_value"))).withCategory(cat)
+				.withLabels(optionalBool(c, "labels_value", cur.labels())); // an old template without labels keeps the stored one
 			HighlightSettings.set(p, n);
 			p.sendSystemMessage(Component.literal("Saved: " + describe(n)));
 			return 1;
@@ -143,9 +152,18 @@ public final class HighlightCommand {
 		}
 	}
 
+	private static boolean optionalBool(CommandContext<CommandSourceStack> c, String name, boolean fallback) {
+		try {
+			return parseBool(StringArgumentType.getString(c, name));
+		} catch (IllegalArgumentException e) {
+			if (e.getMessage() != null && e.getMessage().startsWith("No such argument")) return fallback;
+			throw e;
+		}
+	}
+
 	public static String describe(HighlightSettings n) {
 		return "show " + n.show().label.toLowerCase() + ", category " + categoryLabel(n.category()).toLowerCase() + ", range " + n.range() + ", through walls " + (n.throughWalls() ? "on" : "off")
-			+ ", debug " + (n.debug() ? "on" : "off") + ".";
+			+ ", debug " + (n.debug() ? "on" : "off") + ", labels " + (n.labels() ? "on" : "off") + ".";
 	}
 
 	/** The dialog sends the slider as a number ("8" or "8.0"); a hand-typed value is clamped and snapped like it. */
@@ -223,12 +241,15 @@ public final class HighlightCommand {
 		JsonObject debug = input("boolean", "debug", "Debug mode");
 		debug.addProperty("initial", s.debug());
 		inputs.add(debug);
+		JsonObject labels = input("boolean", "labels", "Labels");
+		labels.addProperty("initial", s.labels());
+		inputs.add(labels);
 		root.add("inputs", inputs);
 		JsonObject save = new JsonObject();
 		save.addProperty("label", "Save");
 		JsonObject action = new JsonObject();
 		action.addProperty("type", "minecraft:dynamic/run_command");
-		action.addProperty("template", "coppergolem set all $(show) range $(range) walls $(walls) debug $(debug) category $(category)");
+		action.addProperty("template", "coppergolem set all $(show) range $(range) walls $(walls) debug $(debug) category $(category) labels $(labels)");
 		save.add("action", action);
 		JsonArray actions = new JsonArray();
 		actions.add(save);

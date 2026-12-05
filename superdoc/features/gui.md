@@ -84,8 +84,8 @@ a value cheaply: Lumber's `LumberLogic:phaseOf`, the Crafter's recipe; "Waiting 
 
 One column per `AssignSpec`: 1 spec col 4, 2 cols [3,5], 3 cols [2,4,6], 4 cols [1,3,5,7]. Row 2 the assign button
 (lore: how to click, `Max NxN` for areas, then `Current: x, y, z` / `a to b (WxD)` or `Not set`); clicking closes the menu
-and arms `AssignMode` (see [assign-mode.md](assign-mode.md)). Row 3 **Show** (spyglass): `WalkTo:toBlock` (block) or
-`WalkTo:outline` (area) and flashes a gold through-walls highlight of the target to the clicking player for 10 s
+and arms `AssignMode` (see [assign-mode.md](assign-mode.md)). Row 3 **Show** (spyglass): never moves the golem (user: "It shouldnt walk anywhere anymore for the Show button. It should just
+highlight the area."), only flashes a gold through-walls highlight of the target to the clicking player for 10 s
 (`GolemMenu:show`, `Highlights:flash`: a block outline or box edges, always through walls whatever the player's setting, see
 [highlights.md](highlights.md)), or a chat line "<target> is not set." Row 4 **Clear** (barrier): removes `key` (areas:
 `key_a` and `key_b`), saves, confirms in chat. No specs (None): (3,4) a book "This profession needs no
