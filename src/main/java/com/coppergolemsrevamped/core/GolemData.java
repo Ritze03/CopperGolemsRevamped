@@ -7,6 +7,7 @@ import com.mojang.datafixers.util.Pair;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.DynamicOps;
+import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 import java.util.HashMap;
@@ -65,6 +66,19 @@ public class GolemData {
 	public static final Codec<ItemStack> LENIENT_STACK = tolerant(ItemStack.OPTIONAL_CODEC, ItemStack.EMPTY, "item");
 
 	/**
+	 * The Chest Sorter's fields, merged into one slot of {@link #CODEC} (a record codec group holds at most 16 fields).
+	 * Why a MapCodec and not a nested object: the keys stay flat ({@code seen_items}, {@code group_similar}), so old saves
+	 * keep loading and the format does not change.
+	 */
+	private record SorterFields(Map<Long, Set<Identifier>> seen, boolean group) {}
+
+	private static final MapCodec<SorterFields> SORTER_FIELDS = RecordCodecBuilder.mapCodec(i -> i.group(
+		Codec.unboundedMap(Codec.STRING.xmap(Long::parseLong, l -> Long.toString(l)), Identifier.CODEC.listOf().xmap(l -> (Set<Identifier>) new HashSet<>(l), s -> List.copyOf(s)))
+			.lenientOptionalFieldOf("seen_items", Map.of()).forGetter(SorterFields::seen),
+		Codec.BOOL.lenientOptionalFieldOf("group_similar", false).forGetter(SorterFields::group)
+	).apply(i, SorterFields::new));
+
+	/**
 	 * Every field is lenient: missing (an old save) or malformed, it falls back to its default ({@code
 	 * lenientOptionalFieldOf}, or {@link #tolerant} where a partial result is worth keeping: the good assignments, the
 	 * good stacks). The items list is {@link #LENIENT_STACK} per element, so a bad stack never shifts the other slots.
@@ -89,9 +103,8 @@ public class GolemData {
 		// Legacy key, read only as the fallback for old saves; never written (the forGetter returns empty).
 		Codec.BOOL.lenientOptionalFieldOf("keep_layout").forGetter(d -> Optional.empty()),
 		Codec.BOOL.lenientOptionalFieldOf("fill_in_order", false).forGetter(d -> d.fillInOrder),
-		Codec.unboundedMap(Codec.STRING.xmap(Long::parseLong, l -> Long.toString(l)), Identifier.CODEC.listOf().xmap(l -> (Set<Identifier>) new HashSet<>(l), s -> List.copyOf(s)))
-			.lenientOptionalFieldOf("seen_items", Map.of()).forGetter(d -> d.seenItems)
-	).apply(i, (p, a, it, f, u, sc, an, fr, xp, fm, sl, klt, kls, kl, fio, seen) -> {
+		RecordCodecBuilder.of((GolemData d) -> new SorterFields(d.seenItems, d.groupSimilar), SORTER_FIELDS)
+	).apply(i, (p, a, it, f, u, sc, an, fr, xp, fm, sl, klt, kls, kl, fio, sf) -> {
 		GolemData d = new GolemData();
 		d.profession = p.orElse(null);
 		d.assignments.putAll(a);
@@ -107,7 +120,8 @@ public class GolemData {
 		d.keepLayoutTake = klt.orElse(kl.orElse(false));
 		d.keepLayoutStore = kls.orElse(kl.orElse(false));
 		d.fillInOrder = fio;
-		seen.forEach((k, v) -> d.seenItems.put(k, new HashSet<>(v)));
+		sf.seen().forEach((k, v) -> d.seenItems.put(k, new HashSet<>(v)));
+		d.groupSimilar = sf.group();
 		d.fitItems();
 		return d;
 	}));
@@ -135,6 +149,8 @@ public class GolemData {
 	public boolean fillInOrder;
 	/** Chest Sorter memory: destination chest position (BlockPos.asLong) to the item ids ever seen in it; cleared in Settings (see superdoc/features/chest-sorter.md, Remembered items). */
 	public Map<Long, Set<Identifier>> seenItems = new HashMap<>();
+	/** Chest Sorter setting: a chest holding or remembering any item of the same group also takes the item (see superdoc/features/chest-sorter.md, Item groups). Default off. */
+	public boolean groupSimilar;
 	public @Nullable UUID followPlayer;
 
 	/** The chest the build pattern left where the copper block was; null for golems spawned any other way. */

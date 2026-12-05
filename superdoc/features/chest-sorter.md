@@ -66,6 +66,44 @@ then count only by their current contents. See [gui.md](gui.md).
 Why: user request, "they can keep track of which items they ever found in chests, so empty stacks don't stop them; this
 list should be clearable through their settings".
 
+## Item groups
+
+Settings tab (4,4) "Group similar items" (`barrel`, Chest Sorter only, `GolemMenu:toggleGroupSimilar`), per golem
+`GolemData:groupSimilar` (codec key `group_similar`, lenient optional, default **off**). Off: the exact-item rule above, unchanged.
+On: a chest is also a target for item X when it holds or remembers (`seenItems`) any item that shares a group with X
+(`ChestSorterLogic:matches`, `ItemGroups:similar`), and has room under the usual rules (Keep layout included). Items in no
+group keep the exact rule; an item may be in several groups and any shared group counts. `takePlaceable` goes through
+`targets`, so pick-up follows. Why: user request, "if there is one sapling, it is fine to place other saplings in the same
+chest as well (should be a setting, off by default); this is for ingots (including ancient debris), armor, tools, upgrade
+templates and so on".
+
+The groups are one fixed list (`ItemGroups:ALL`: name + predicate; no config file, no datapack tags). Tag names are vanilla
+`minecraft:` item tags.
+
+| Group | Source |
+|---|---|
+| Saplings, Logs, Planks, Leaves | tags `saplings`, `logs`, `planks`, `leaves` |
+| Ingots & raw metals | iron/gold/copper/netherite ingot, netherite scrap, ancient debris, raw iron/gold/copper (list) |
+| Nuggets | tag `metal_nuggets` |
+| Gems & minerals | diamond, emerald, lapis lazuli, quartz, amethyst shard, redstone (list) |
+| Fuel | tag `coals` (coal, charcoal; separate from Ores by user choice) |
+| Ores | tag `ores` |
+| Armor | tags `head_armor`, `chest_armor`, `leg_armor`, `foot_armor` + turtle helmet, wolf armor, horse armors |
+| Tools | tags `pickaxes`, `axes`, `shovels`, `hoes` + shears, fishing rod, flint and steel, brush |
+| Weapons | tags `swords`, `spears` + bow, crossbow, trident, mace (separate from Tools by user choice) |
+| Upgrade templates | registry path ends with `_smithing_template` |
+| Pottery sherds | tag `decorated_pot_sherds` |
+| Wool, Carpets, Dyes | tags `wool`, `wool_carpets`, `dyes` |
+| Concrete, Concrete powder, Terracotta, Glazed terracotta | tags `concrete`, `concrete_powders`, `terracotta`, `glazed_terracotta` |
+| Flowers | tag `flowers` |
+| Seeds | wheat, beetroot, melon, pumpkin, torchflower seeds, pitcher pod (list) |
+| Music discs | registry path starts with `music_disc_` |
+| Stairs, Slabs, Walls | tags `stairs`, `slabs`, `walls` |
+| Glass | registry path ends with `glass` (glass, stained, tinted) |
+| Glass panes | registry path ends with `glass_pane` |
+| Stone | tag `stone_crafting_materials` + stone, cobblestone, mossy cobblestone, smooth stone, granite, diorite, andesite, deepslate, tuff, calcite, blackstone, basalt and their polished/cobbled variants (list) |
+| Stone bricks | tag `stone_bricks` |
+
 ## Same speed and inventory as the Transporter
 
 - Inventory: the same carry group (9 slots, 64 each, same cells and hand display). Test `sameInventoryAsTransporter`.

@@ -88,7 +88,7 @@ public final class ChestSorterLogic {
 				s.mode = Mode.TAKE;
 				s.target = in;
 			} else {
-				Dest d = pick(golem, carry, destinations(level, box, in, data), data.keepLayoutStore);
+				Dest d = pick(golem, carry, destinations(level, box, in, data), data);
 				s.mode = d == null ? Mode.BACK : Mode.DELIVER; // nothing in the area takes the carry any more: back to the input
 				s.target = d == null ? in : d.pos();
 			}
@@ -133,7 +133,7 @@ public final class ChestSorterLogic {
 			for (int i = 0; i < carry.size(); i++) {
 				ItemStack st = carry.get(i);
 				if (st.isEmpty()) continue;
-				for (Dest t : targets(dests, st, data.keepLayoutStore)) {
+				for (Dest t : targets(dests, st, data)) {
 					if (t.pos().equals(pos)) {
 						idx.add(i);
 						sub.add(st);
@@ -189,7 +189,7 @@ public final class ChestSorterLogic {
 			ItemStack in = src.getItem(i);
 			if (in.isEmpty()) continue;
 			int avail = TransporterLogic.takeable(src, in, data.keepLayoutTake);
-			int fit = room(dests, in, data.keepLayoutStore) - carried(carry, in);
+			int fit = room(dests, in, data) - carried(carry, in);
 			int n = Math.min(Math.min(avail, fit), TransferBudget.remaining(level, golem));
 			if (n <= 0) continue;
 			SimpleContainer tmp = new SimpleContainer(1);
@@ -224,26 +224,38 @@ public final class ChestSorterLogic {
 	}
 
 	/** The containers {@code stack} may go to: those that hold the item type now or were seen holding it, and have room. */
-	static List<Dest> targets(List<Dest> dests, ItemStack stack, boolean keepLayoutStore) {
+	static List<Dest> targets(List<Dest> dests, ItemStack stack, GolemData data) {
 		List<Dest> same = new ArrayList<>();
-		for (Dest d : dests) if ((holds(d.container(), stack) || d.seen().contains(id(stack))) && TransporterLogic.roomFor(d.container(), stack, keepLayoutStore) > 0) same.add(d);
+		for (Dest d : dests) if (matches(d, stack, data.groupSimilar) && TransporterLogic.roomFor(d.container(), stack, data.keepLayoutStore) > 0) same.add(d);
 		return same;
 	}
 
+	/** The exact item is held or remembered; with {@code grouped} also any item of a shared {@link ItemGroups group}. */
+	private static boolean matches(Dest d, ItemStack stack, boolean grouped) {
+		if (holds(d.container(), stack) || d.seen().contains(id(stack))) return true;
+		if (!grouped) return false;
+		for (int i = 0; i < d.container().getContainerSize(); i++) {
+			ItemStack cur = d.container().getItem(i);
+			if (!cur.isEmpty() && ItemGroups.similar(cur, stack)) return true;
+		}
+		for (Identifier seen : d.seen()) if (ItemGroups.similar(BuiltInRegistries.ITEM.getValue(seen).getDefaultInstance(), stack)) return true;
+		return false;
+	}
+
 	/** Total room for {@code stack} in its {@link #targets}. */
-	static int room(List<Dest> dests, ItemStack stack, boolean keepLayoutStore) {
+	static int room(List<Dest> dests, ItemStack stack, GolemData data) {
 		int n = 0;
-		for (Dest d : targets(dests, stack, keepLayoutStore)) n += TransporterLogic.roomFor(d.container(), stack, keepLayoutStore);
+		for (Dest d : targets(dests, stack, data)) n += TransporterLogic.roomFor(d.container(), stack, data.keepLayoutStore);
 		return n;
 	}
 
 	/** The nearest target of the first carried stack that has one, or null when none of the carry can be placed. */
-	private static @Nullable Dest pick(CopperGolem golem, List<ItemStack> carry, List<Dest> dests, boolean keepLayoutStore) {
+	private static @Nullable Dest pick(CopperGolem golem, List<ItemStack> carry, List<Dest> dests, GolemData data) {
 		for (ItemStack st : carry) {
 			if (st.isEmpty()) continue;
 			Dest best = null;
 			double bd = Double.MAX_VALUE;
-			for (Dest d : targets(dests, st, keepLayoutStore)) {
+			for (Dest d : targets(dests, st, data)) {
 				double dd = golem.distanceToSqr(Vec3.atCenterOf(d.pos()));
 				if (dd < bd) {
 					bd = dd;

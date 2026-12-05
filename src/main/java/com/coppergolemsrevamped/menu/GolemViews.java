@@ -367,6 +367,10 @@ final class GolemViews {
 			set(cells, 4, 5, icon(GolemIcon.plain(Items.SPONGE, Component.literal("Clear remembered items"),
 				lore("Forgets which items it saw in each chest", "Only items in the chests now count again"), false),
 				(p, b) -> m.clearSeenItems()));
+			boolean group = data.groupSimilar;
+			set(cells, 4, 4, icon(GolemIcon.plain(Items.BARREL, Component.literal("Group similar items: " + (group ? "on" : "off")),
+				lore("A chest with one item also takes similar ones", "e.g. any sapling, ingot, armor piece or tool"), group),
+				(p, b) -> m.toggleGroupSimilar()));
 		}
 		if (DistributorProfession.ID.equals(m.currentId())) {
 			boolean order = data.fillInOrder;

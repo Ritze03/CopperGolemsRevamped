@@ -462,6 +462,25 @@ public class MenuTest {
 		helper.succeed();
 	}
 
+	/** "Group similar items" (Settings 4,4) is Chest Sorter only, off by default, flips and persists. */
+	@GameTest
+	public void settingsGroupSimilarToggleIsChestSorterOnly(GameTestHelper helper) {
+		for (Identifier id : new Identifier[] {null, TRANSPORTER, LUMBER, DistributorProfession.ID}) {
+			CopperGolem g = golem(helper, id);
+			GolemMenu menu = new GolemMenu(1, player(helper, g).getInventory(), g, Tab.SETTINGS);
+			for (int col = 0; col < 9; col++) helper.assertTrue(!name(at(menu, 4, col)).startsWith("Group similar"), id + " must not offer Group similar items");
+		}
+		CopperGolem g = golem(helper, SORTER);
+		ServerPlayer player = player(helper, g);
+		GolemMenu menu = new GolemMenu(1, player.getInventory(), g, Tab.SETTINGS);
+		helper.assertTrue(at(menu, 4, 4).is(Items.BARREL) && !glint(at(menu, 4, 4)) && name(at(menu, 4, 4)).equals("Group similar items: off") && !GolemData.get(g).groupSimilar, "default " + name(at(menu, 4, 4)));
+		click(menu, player, 4, 4);
+		helper.assertTrue(GolemData.get(g).groupSimilar && glint(at(menu, 4, 4)) && name(at(menu, 4, 4)).equals("Group similar items: on"), "on " + name(at(menu, 4, 4)));
+		click(menu, player, 4, 4);
+		helper.assertTrue(!GolemData.get(g).groupSimilar, "off again");
+		helper.succeed();
+	}
+
 	/** The Distributor mode toggle (Settings 4,5): Split evenly by default, flips to Fill in order, other professions show none. */
 	@GameTest
 	public void settingsDistributionToggleIsDistributorOnly(GameTestHelper helper) {

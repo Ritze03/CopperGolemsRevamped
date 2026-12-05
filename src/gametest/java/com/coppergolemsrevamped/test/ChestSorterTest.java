@@ -334,6 +334,69 @@ public class ChestSorterTest {
 		});
 	}
 
+	/** One input slot, chest A holding {@code held}; runs the sorter with grouping {@code group}. */
+	private static void groupRun(GameTestHelper helper, boolean group, Item moved, Item held, boolean expectMoved) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		ChestBlockEntity a = chest(helper, A);
+		input.setItem(0, new ItemStack(moved, 10));
+		a.setItem(0, new ItemStack(held, 1));
+		CopperGolem golem = sorter(helper);
+		GolemData data = GolemData.get(golem);
+		data.groupSimilar = group;
+		GolemData.save(golem, data);
+		if (expectMoved) {
+			helper.succeedWhen(() -> helper.assertTrue(input.isEmpty() && count(a, moved) == 10, "input " + total(input) + ", A " + count(a, moved)));
+		} else {
+			helper.runAfterDelay(300, () -> {
+				helper.assertTrue(count(input, moved) == 10 && count(a, moved) == 0, "input " + count(input, moved) + ", A " + count(a, moved));
+				helper.succeed();
+			});
+		}
+	}
+
+	/** Group similar items off (default): an oak sapling does not go into a chest holding only a birch sapling. */
+	@GameTest(maxTicks = 600)
+	public void groupOffKeepsTheExactItemRule(GameTestHelper helper) {
+		groupRun(helper, false, Items.OAK_SAPLING, Items.BIRCH_SAPLING, false);
+	}
+
+	/** Group similar items on: the oak sapling goes into the chest holding a birch sapling. */
+	@GameTest(maxTicks = 1200)
+	public void groupOnPlacesSimilarItems(GameTestHelper helper) {
+		groupRun(helper, true, Items.OAK_SAPLING, Items.BIRCH_SAPLING, true);
+	}
+
+	/** Grouping on, but dirt is in no group: the exact rule still applies (no move into a chest holding cobblestone). */
+	@GameTest(maxTicks = 600)
+	public void groupOnItemWithoutGroupUsesTheExactRule(GameTestHelper helper) {
+		groupRun(helper, true, Items.DIRT, Items.COBBLESTONE, false);
+	}
+
+	/** A hand-list group: ancient debris goes into a chest holding an iron ingot. */
+	@GameTest(maxTicks = 1200)
+	public void groupOnHandListAncientDebrisWithIronIngot(GameTestHelper helper) {
+		groupRun(helper, true, Items.ANCIENT_DEBRIS, Items.IRON_INGOT, true);
+	}
+
+	/** Remembered items count for the group too: a chest that held a birch sapling and was emptied takes an oak sapling. */
+	@GameTest(maxTicks = 1200)
+	public void groupOnUsesRememberedItems(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		ChestBlockEntity a = chest(helper, A);
+		a.setItem(0, new ItemStack(Items.BIRCH_SAPLING, 1));
+		CopperGolem golem = sorter(helper);
+		GolemData data = GolemData.get(golem);
+		data.groupSimilar = true;
+		GolemData.save(golem, data);
+		helper.runAfterDelay(60, () -> {
+			a.clearContent();
+			input.setItem(0, new ItemStack(Items.OAK_SAPLING, 10));
+		});
+		helper.succeedWhen(() -> helper.assertTrue(input.isEmpty() && count(a, Items.OAK_SAPLING) == 10, "input " + total(input) + ", A " + count(a, Items.OAK_SAPLING)));
+	}
+
 	/** Unstackable items keep the "holds the same item" rule under Keep layout: the axe goes to the chest with an axe, not the nearer one with free slots. */
 	@GameTest(maxTicks = 1200)
 	public void unstackableGoesToChestHoldingIt(GameTestHelper helper) {

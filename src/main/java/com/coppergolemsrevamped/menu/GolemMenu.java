@@ -220,6 +220,14 @@ public class GolemMenu extends AbstractContainerMenu {
 		rebuild();
 	}
 
+	/** Settings tab "Group similar items" (Chest Sorter only, see chest-sorter.md, Item groups). */
+	void toggleGroupSimilar() {
+		GolemData data = GolemData.get(golem);
+		data.groupSimilar = !data.groupSimilar;
+		GolemData.save(golem, data);
+		rebuild();
+	}
+
 	/** Settings tab "Clear remembered items" (Chest Sorter only, see chest-sorter.md, Remembered items). */
 	void clearSeenItems() {
 		GolemData data = GolemData.get(golem);
