@@ -375,6 +375,10 @@ final class GolemViews {
 			set(cells, 4, 4, icon(GolemIcon.plain(Items.BARREL, Component.literal("Group similar items: " + (group ? "on" : "off")),
 				lore("A chest with one item also takes similar ones", "e.g. any sapling, ingot, armor piece or tool"), group),
 				(p, b) -> m.toggleGroupSimilar()));
+			boolean auto = data.autoSort;
+			set(cells, 4, 6, icon(GolemIcon.plain(Items.CHEST, Component.literal("Auto sort: " + (auto ? "on" : "off")),
+				lore("An item no chest holds goes into an empty chest", "next to similar items, else far from the others"), auto),
+				(p, b) -> m.toggleAutoSort()));
 			boolean stack = data.stackVertically;
 			set(cells, 4, 3, icon(GolemIcon.plain(Items.LADDER, Component.literal("Stack vertically: " + (stack ? "on" : "off")),
 				lore("Chests directly above or below each other count as one", "A full chest's neighbour above/below takes the overflow"), stack),

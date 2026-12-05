@@ -60,6 +60,7 @@ public class GolemDataTest {
 		data.groupSimilar = true;
 		data.stackVertically = true;
 		data.rememberItems = true;
+		data.autoSort = true;
 		data.seenItems.put(5L, new java.util.HashSet<>(java.util.List.of(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(Items.DIRT))));
 		data.keepLayoutTake = true;
 		data.keepLayoutStore = false;
@@ -93,6 +94,7 @@ public class GolemDataTest {
 		helper.assertTrue(d.groupSimilar, "group_similar lost");
 		helper.assertTrue(d.stackVertically, "stack_vertical lost");
 		helper.assertTrue(d.rememberItems, "remember_items lost");
+		helper.assertTrue(d.autoSort, "auto_sort lost");
 		helper.assertTrue(d.seenItems.containsKey(5L) && d.seenItems.get(5L).contains(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(Items.DIRT)), "seen_items lost: " + d.seenItems);
 		helper.assertTrue(d.keepLayoutTake && !d.keepLayoutStore, "keep_layout_take lost or keep_layout_store set");
 		helper.succeed();
@@ -143,6 +145,7 @@ public class GolemDataTest {
 		helper.assertTrue(!d.groupSimilar, "group_similar default off");
 		helper.assertTrue(!d.stackVertically, "stack_vertical default off");
 		helper.assertTrue(!d.rememberItems, "remember_items default off");
+		helper.assertTrue(!d.autoSort, "auto_sort default off");
 		helper.assertTrue(!d.keepLayoutTake && !d.keepLayoutStore, "keep_layout defaults");
 		helper.assertTrue(d.autoName == null && d.spawnChest == null && d.followPlayer == null, "nullable defaults");
 		helper.succeed();

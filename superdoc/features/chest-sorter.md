@@ -1,10 +1,10 @@
 # Chest Sorter profession
 
-Takes items from an **input chest** and puts them into the chests inside an assigned **area** (up to 16x16), but only items
-that some chest in the area can take. It moves at the Transporter's speed and has the Transporter's inventory. Id
+Takes items from an **input chest** and puts them into the chests inside an assigned **area** (up to 64x64), but only items
+that some chest in the area can take (with the optional Auto sort setting also into empty chests, in a readable order). It moves at the Transporter's speed and has the Transporter's inventory. Id
 `coppergolemsrevamped:chest_sorter`.
 
-Why: user request, "takes an area of up to 16x16 and places items into the chests inside it; takes from an input chest and
+Why: user request, "takes an area of up to 16x16 (since raised to 64x64, see Auto sort) and places items into the chests inside it; takes from an input chest and
 only takes items it can actually place; same speed and inventory as the Transporter". The earlier version was vanilla
 sorting with a higher visited-chest limit and no targets.
 
@@ -12,15 +12,15 @@ sorting with a higher visited-chest limit and no targets.
 
 - `profession/chest_sorter/ChestSorterProfession:init` declares it: slot group `carry` (the Transporter's:
   `TransporterProfession:CARRY_SLOTS` = 9 slots, max 64, same GUI cells, shown in the hand; no filter group); assigns `input`
-  (`Kind.CHEST`, "Assign Input Chest") and `area` (`Kind.AREA`, "Assign Area", max 16); tick `ChestSorterLogic::tick`.
+  (`Kind.CHEST`, "Assign Input Chest") and `area` (`Kind.AREA`, "Assign Area", max 64 = `ChestSorterProfession:MAX_AREA`; the other area professions keep 16; the prompt and the Targets lore read the number from the spec, so they say 64x64); tick `ChestSorterLogic::tick`.
 - `profession/chest_sorter/ChestSorterLogic:tick` is the work loop; `ChestSorterLogic:status` feeds the Status tab.
 
 ## Setup
 
 - **Assign Input Chest**: any container the Transporter accepts as a source (`TransporterLogic:containerAt`), not only
   copper chests. A golem built next to a chest gets it prefilled (the first CHEST assign, `GolemService:prefillSpawnChest`).
-- **Assign Area**: two opposite corners, footprint at most 16x16 (see [assign-mode.md](assign-mode.md): a larger request is
-  capped to 16x16 at assign time, not refused; `AssignMode:areaFits` / `clampCorner`). The box is the Cleaner's
+- **Assign Area**: two opposite corners, footprint at most 64x64 (see [assign-mode.md](assign-mode.md): a larger request is
+  capped to 64x64 at assign time, not refused; `AssignMode:areaFits` / `clampCorner`). The box is the Cleaner's
   (`CleanerLogic:box`, key `area_a` / `area_b`): x/z inclusive, y from the lower click to the higher click +2.
   Why shared: same mechanism the user named, and chests sit on the clicked floor blocks, so the Y rule has to include the
   blocks above the click.
@@ -35,7 +35,7 @@ sorting with a higher visited-chest limit and no targets.
   `ChestBlockEntity` (regular, trapped and every copper chest, any oxidation, waxed or not) and `BarrelBlockEntity`, except
   the input chest. A double chest counts once. Hoppers, furnaces, shulker boxes, droppers and any other container are ignored.
   Why: user decision: hoppers would drain items and a furnace's input slot would count as "holding" the item.
-- An area larger than 16x16 is clamped to 16x16 (`AssignMode:clampCorner`), not refused. Why: the user confirmed clamping is
+- An area larger than 64x64 is clamped to 64x64 (`AssignMode:clampCorner`), not refused. Why: the user confirmed clamping is
   fine, in line with the other area professions.
 - An item goes only to a chest that **already holds the same item type** (`ItemStack.isSameItem`, components ignored, as
   vanilla's sorter does) or **was seen holding it** (see Remembered items) and has room (`ChestSorterLogic:targets`). There is
@@ -53,6 +53,61 @@ sorting with a higher visited-chest limit and no targets.
   input chest (Transporter's "return trip") instead of idling with it.
 - The area chests are rescanned for every decision (take, choosing a target, arrival), not cached: chests filling up or
   changing mid-trip are handled by re-choosing.
+
+## Auto sort
+
+A setting, **off by default**: Settings tab (4,6) "Auto sort" (`chest`, glint when on, Chest Sorter only,
+`GolemMenu:toggleAutoSort`, `GolemData:autoSort`, codec key `auto_sort` in `SorterFields`, lenient, absent = off). Off:
+everything above, unchanged. On, an item X goes to:
+
+1. **A chest that holds X** (the rules above: exact, remembered, Group-similar and Stack-vertically if enabled) with room;
+   nearest to the golem wins, as before.
+2. Else an **empty chest** (`ChestSorterLogic:home`): nothing in it (or, with Stack vertically, in its stack) and nothing
+   remembered for it. It then holds only X's type; later X goes there by rule 1. Rule 1's exact rule is what keeps a chest
+   to one type (a non-empty chest never receives a new type). With the Group-similar toggle on, similar items may still
+   share a chest as before.
+3. No empty chest left and no holding chest with room: X stays in the input chest (never picked up).
+
+Which empty chest (`ChestSorterLogic:home`, `ItemOrder`): the chests are laid out so a player can read them like a
+bookshelf.
+- **Item order** = Minecraft's creative-menu order: (creative tab, position in the tab). `ItemOrder` builds it once per
+  server run from `CreativeModeTabs` (`tryRebuildTabContents` then each tab's `getDisplayItems`; search, hotbar,
+  inventory and operator tabs skipped, first occurrence wins); an item in no tab sorts last, by registry id. It is built
+  lazily by `destinations` when Auto sort is on. This keeps saplings, logs, ingots, armor and tools next to each other
+  without a grouping rule, so Auto sort ignores `ItemGroups`.
+- **Reading order** of the chests (`ChestSorterLogic:destinations` sorts its result by it; `readingKey`): the position
+  along the area's longer horizontal axis counted from the first assigned corner (`area_a`), then the other horizontal axis
+  from `area_a`, then **y top to bottom** (a 3-high stack reads top, middle, bottom before the next column). A double chest
+  sits at its smaller half's position. A mixed chest (several types) is compared by its lowest-ordered type.
+- **Overflow** (a chest holds X but all are full): the first empty chest after X's last chest in reading order, else the
+  first empty chest.
+- **New type**: `pred` = last occupied chest whose type sorts before X, `succ` = first occupied chest whose type sorts after
+  X. The first empty chest strictly between them; none: the first empty chest after `pred` (i.e. after `succ`'s gap);
+  none: the last empty chest before `pred`. Empty area: the first chest in reading order.
+Why: user request, "It would be really nice, if we can somehow make it take a big area and it just does all of the sorting
+by itself. No manual setup, it just does it." Why ordered: user request, "It would only be useful, if the sorting makes
+sense, so players can still get their items without a big hastle". An earlier draft (empty chest nearest similar items,
+else farthest from occupied chests) scattered categories unpredictably and was dropped for this order.
+
+Pick-up and delivery (lead's defaults): the carry is delivered one type per trip as before and the choice is re-evaluated on
+arrival. `takePlaceable` (via `targets`) picks up at most **one type that needs an empty chest** per trip (plus any types
+with a holder), so one empty chest is never promised to two types; a type already in the carry without a holder counts as
+that type. `deliver` also puts only one item type into a chest that is empty on arrival. **Keep layout (storing)** may fill
+an empty chest in Auto mode (`ChestSorterLogic:store`); it still protects non-empty chests. Lead's default: Store's purpose is
+not to wreck an existing layout.
+
+Not here: reorganising what is already in the chests ("tidy up", a later task; it will also restore the order when gaps
+run out, e.g. a new type with no empty chest left between its neighbours).
+
+### Large areas
+
+`destinations` does not scan blocks: it walks the block entities of the loaded chunks overlapping the box
+(`LevelChunk:getBlockEntities`, chunks via `getChunkNow`, which never loads) and keeps chests and barrels inside the box,
+so a 64x64 box costs a few block-entity maps per decision. The golem's ticket keeps a 7x7 chunk square (112x112 blocks)
+around the golem loaded ([chunk-loading.md](chunk-loading.md)). A 64-wide area spans up to 5 chunk columns, so it is fully
+loaded when the golem is within 3 chunks of every part of it (near the middle, or any golem for an area up to 4 chunks wide);
+a golem at one end of a 64-wide area can have the far chunk column unloaded. Chests in a chunk that is not loaded are simply
+skipped (not remembered, not an error) and count again once the chunk loads; no extra chunk loading was added.
 
 ## Remembered items
 
@@ -134,7 +189,7 @@ above/below aswell."
 - Reused from `TransporterLogic`: `carry`, `containerAt`, `takeable`, `takeAll`, `insertAll` (via `TransferBudget`),
   `isEmpty`, plus `roomFor` (new, how many items a container can take under Keep layout; next to `canInsert`). Not copied.
 - Not carried over: the Transporter's far-walk give-up for chests in unloaded chunks. The sorter treats an unloaded input
-  chest as "missing" and retries in 40 ticks; the area is at most 16x16 and assigned near the golem.
+  chest as "missing" and retries in 40 ticks; the area is at most 64x64 and assigned near the golem (see Auto sort, Large areas, for chunks).
 
 ## Keep layout
 
@@ -164,10 +219,10 @@ list is padded to 9 slots by `GolemData:fitItems`. A real item still held in the
 
 ## Tests (`ChestSorterTest`, `KeepLayout` cases included)
 
-`sameInventoryAsTransporter`, `areaLimit16`, `unassignedSorterIdles`, `sortsOnlyIntoHoldingChests` (input with
+`sameInventoryAsTransporter`, `areaLimit64` (sorter 64, the others 16), `scanFindsChestsAcrossChunkBorders`, `readingOrderIsLongAxisThenOtherAxisThenTopDown`, `autoSortEmptyAreaUsesTheFirstChest`, `autoSortOffNewTypeStays`, `autoSortNewTypeLandsBetweenItsNeighbours`, `autoSortOverflowGoesToTheNextEmptyChest`, `autoSortOneNewTypePerEmptyChest`, `unassignedSorterIdles`, `sortsOnlyIntoHoldingChests` (input with
 cobblestone and dirt; chest A holds 1 cobblestone, B is empty: cobblestone goes to A, dirt stays in the input, B stays empty;
 the golem comes from a Transporter stint), `unplaceableItemsStayInTheInput` (checked every tick that the golem never carries it), `takesOnlyWhatFits`,
 `overflowStaysInTheInput`, `rememberedItemsKeepAnEmptiedChestATarget`, `clearedMemoryForgetsTheEmptiedChest`, `rememberOffRecordsAndUsesNothing`, `chestsOutsideTheAreaAreIgnored`, `keepsLayout`, `keepLayoutNeverFillsEmptyChest`,
 `unstackableGoesToChestHoldingIt`, `movesAtTheTransferLimit`,
 `onlyChestsAndBarrelsAreDestinations` (hopper and furnace holding the item are never filled; barrel, trapped and copper chest are). Elsewhere: `FreezeTest:frozenChestSorterDoesNotSort`,
-`MenuTest` (carry group like the Transporter's; `settingsRememberItemsToggleIsChestSorterOnly`, `settingsClearRememberedItemsIsChestSorterOnly`), `GolemDataTest` (`seen_items`, `remember_items` round trip and default).
+`MenuTest` (carry group like the Transporter's; `settingsRememberItemsToggleIsChestSorterOnly`, `settingsAutoSortToggleIsChestSorterOnly`, `settingsClearRememberedItemsIsChestSorterOnly`), `GolemDataTest` (`seen_items`, `remember_items`, `auto_sort` round trip and default).

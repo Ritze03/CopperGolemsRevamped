@@ -6,6 +6,7 @@ import com.coppergolemsrevamped.core.GolemService;
 import com.coppergolemsrevamped.profession.Profession;
 import com.coppergolemsrevamped.profession.ProfessionStatus;
 import com.coppergolemsrevamped.profession.Professions;
+import com.coppergolemsrevamped.profession.chest_sorter.ChestSorterLogic;
 import com.coppergolemsrevamped.profession.chest_sorter.ChestSorterProfession;
 import com.coppergolemsrevamped.profession.transporter.TransporterProfession;
 
@@ -124,18 +125,151 @@ public class ChestSorterTest {
 		helper.succeed();
 	}
 
-	/** The area is capped to 16x16 like the Cleaner's: the declaration says 16 and the shared footprint check refuses 17. */
+	/** The sorter's area is capped to 64x64 (its declaration says 64); the other area professions keep 16. */
 	@GameTest
-	public void areaLimit16(GameTestHelper helper) {
+	public void areaLimit64(GameTestHelper helper) {
 		Profession p = Professions.get(ChestSorterProfession.ID);
 		Profession.AssignSpec area = p.assigns().stream().filter(a -> a.key().equals("area")).findFirst().orElseThrow();
-		helper.assertTrue(area.kind() == Profession.Kind.AREA && area.maxSize() == 16, "area spec " + area);
+		helper.assertTrue(area.kind() == Profession.Kind.AREA && area.maxSize() == 64, "area spec " + area);
 		BlockPos o = new BlockPos(0, 5, 0);
-		helper.assertTrue(AssignMode.areaFits(o, new BlockPos(15, 5, 15), 16), "16x16 must fit");
-		helper.assertTrue(!AssignMode.areaFits(o, new BlockPos(16, 5, 15), 16), "17x16 must not fit");
-		helper.assertTrue(!AssignMode.areaFits(o, new BlockPos(15, 5, 16), 16), "16x17 must not fit");
-		helper.assertTrue(AssignMode.areaFits(o, AssignMode.clampCorner(o, new BlockPos(40, 5, 40), 16), 16), "a larger request is capped to 16x16");
+		helper.assertTrue(AssignMode.areaFits(o, new BlockPos(63, 5, 63), 64), "64x64 must fit");
+		helper.assertTrue(!AssignMode.areaFits(o, new BlockPos(64, 5, 63), 64), "65x64 must not fit");
+		helper.assertTrue(AssignMode.areaFits(o, AssignMode.clampCorner(o, new BlockPos(100, 5, 100), 64), 64), "a larger request is capped to 64x64");
+		for (String id : new String[] {"cleaner", "collector", "distributor", "smelter", "butcher"}) {
+			Profession other = Professions.get(com.coppergolemsrevamped.CopperGolemsRevamped.id(id));
+			helper.assertTrue(other.assigns().stream().filter(x -> x.kind() == Profession.Kind.AREA).allMatch(x -> x.maxSize() == 16), id + " keeps 16");
+		}
 		helper.succeed();
+	}
+
+	/** The scan walks the block entities of the chunks under a box wider than one chunk and finds every chest in it, across chunk borders. */
+	@GameTest
+	public void scanFindsChestsAcrossChunkBorders(GameTestHelper helper) {
+		BlockPos input = helper.absolutePos(new BlockPos(0, 1, 7));
+		for (int k = 0; k < 6; k++) chest(helper, new BlockPos(-20 + 10 * k, 1, 2));
+		chest(helper, new BlockPos(40, 1, 2)); // outside the box
+		BlockPos lo = helper.absolutePos(new BlockPos(-21, 0, 0));
+		BlockPos hi = helper.absolutePos(new BlockPos(30, 4, 5));
+		for (int cx = lo.getX() >> 4; cx <= hi.getX() >> 4; cx++) helper.getLevel().getChunk(cx, lo.getZ() >> 4);
+		net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(lo.getX(), lo.getY(), lo.getZ(), hi.getX() + 1, hi.getY() + 1, hi.getZ() + 1);
+		int n = ChestSorterLogic.destinations(helper.getLevel(), box, input, new GolemData()).size();
+		helper.assertTrue(n == 6, "found " + n + " chests, wanted 6 across " + ((hi.getX() >> 4) - (lo.getX() >> 4) + 1) + " chunk columns");
+		helper.succeed();
+	}
+
+	/** Reading order: along the longer axis from area_a, then the other axis, then y top to bottom (a 3-high stack reads top, middle, bottom). */
+	@GameTest
+	public void readingOrderIsLongAxisThenOtherAxisThenTopDown(GameTestHelper helper) {
+		BlockPos input = helper.absolutePos(new BlockPos(0, 1, 7));
+		BlockPos[] want = {new BlockPos(2, 1, 3), new BlockPos(3, 3, 1), new BlockPos(3, 2, 1), new BlockPos(3, 1, 1), new BlockPos(3, 1, 3), new BlockPos(6, 1, 1)};
+		for (BlockPos p : want) chest(helper, p);
+		GolemData data = new GolemData();
+		data.assignments.put("area_a", helper.absolutePos(new BlockPos(2, 0, 1)));
+		data.assignments.put("area_b", helper.absolutePos(new BlockPos(7, 4, 3)));
+		var dests = ChestSorterLogic.destinations(helper.getLevel(), com.coppergolemsrevamped.profession.cleaner.CleanerLogic.box(data), input, data);
+		helper.assertTrue(dests.size() == want.length, "found " + dests.size());
+		for (int i = 0; i < want.length; i++) helper.assertTrue(dests.get(i).pos().equals(helper.absolutePos(want[i])), "index " + i + " is " + dests.get(i).pos() + ", wanted " + helper.absolutePos(want[i]));
+		helper.succeed();
+	}
+
+	private static CopperGolem autoSorter(GameTestHelper helper) {
+		CopperGolem golem = sorter(helper);
+		GolemData data = GolemData.get(golem);
+		data.autoSort = true;
+		GolemData.save(golem, data);
+		return golem;
+	}
+
+	/** Auto sort on, empty area: a type no chest holds goes into the first chest in reading order (all of it, into one chest). */
+	@GameTest(maxTicks = 1200)
+	public void autoSortEmptyAreaUsesTheFirstChest(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		ChestBlockEntity a = chest(helper, A);
+		ChestBlockEntity b = chest(helper, B);
+		input.setItem(0, new ItemStack(Items.DIRT, 10));
+		autoSorter(helper);
+		helper.succeedWhen(() -> {
+			helper.assertTrue(count(input, Items.DIRT) == 0, "input still has " + count(input, Items.DIRT));
+			helper.assertTrue(count(a, Items.DIRT) == 10 && b.isEmpty(), "A " + total(a) + ", B " + total(b));
+		});
+	}
+
+	/** Auto sort off: a new type with only empty chests around stays in the input. */
+	@GameTest(maxTicks = 400)
+	public void autoSortOffNewTypeStays(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		ChestBlockEntity a = chest(helper, A);
+		input.setItem(0, new ItemStack(Items.DIRT, 10));
+		sorter(helper);
+		helper.runAfterDelay(300, () -> {
+			helper.assertTrue(count(input, Items.DIRT) == 10 && a.isEmpty(), "input " + total(input) + ", A " + total(a));
+			helper.succeed();
+		});
+	}
+
+	/** Auto sort: a new type lands in the first empty chest between its creative-order neighbours (oak log < birch log < diamond). */
+	@GameTest(maxTicks = 1200)
+	public void autoSortNewTypeLandsBetweenItsNeighbours(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		ChestBlockEntity oak = chest(helper, new BlockPos(2, 1, 1));
+		ChestBlockEntity e1 = chest(helper, new BlockPos(3, 1, 1));
+		ChestBlockEntity e2 = chest(helper, new BlockPos(4, 1, 1));
+		ChestBlockEntity diamond = chest(helper, new BlockPos(5, 1, 1));
+		ChestBlockEntity e3 = chest(helper, new BlockPos(6, 1, 1));
+		oak.setItem(0, new ItemStack(Items.OAK_LOG, 5));
+		diamond.setItem(0, new ItemStack(Items.DIAMOND, 5));
+		input.setItem(0, new ItemStack(Items.BIRCH_LOG, 10));
+		autoSorter(helper);
+		helper.succeedWhen(() -> {
+			helper.assertTrue(count(input, Items.BIRCH_LOG) == 0 && count(e1, Items.BIRCH_LOG) == 10, "input " + total(input) + ", first gap " + total(e1));
+			helper.assertTrue(e2.isEmpty() && e3.isEmpty(), "other empties " + total(e2) + ", " + total(e3));
+		});
+	}
+
+	/** Auto sort: the overflow of a type goes to the next empty chest in reading order (occupied chests are skipped). */
+	@GameTest(maxTicks = 1200)
+	public void autoSortOverflowGoesToTheNextEmptyChest(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		ChestBlockEntity full = chest(helper, new BlockPos(2, 1, 1));
+		ChestBlockEntity other = chest(helper, new BlockPos(3, 1, 1));
+		ChestBlockEntity next = chest(helper, new BlockPos(4, 1, 1));
+		ChestBlockEntity far = chest(helper, new BlockPos(7, 1, 3));
+		for (int i = 0; i < full.getContainerSize(); i++) full.setItem(i, new ItemStack(Items.ECHO_SHARD, 64));
+		other.setItem(0, new ItemStack(Items.DIRT, 1));
+		input.setItem(0, new ItemStack(Items.ECHO_SHARD, 20));
+		autoSorter(helper);
+		helper.succeedWhen(() -> {
+			helper.assertTrue(count(input, Items.ECHO_SHARD) == 0 && count(next, Items.ECHO_SHARD) == 20, "input " + total(input) + ", next " + total(next));
+			helper.assertTrue(far.isEmpty() && total(other) == 1, "far " + total(far) + ", other " + total(other));
+		});
+	}
+
+	/** Auto sort: two new types and one empty chest: only one type moves, the other stays in the input. */
+	@GameTest(maxTicks = 700)
+	public void autoSortOneNewTypePerEmptyChest(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		ChestBlockEntity a = chest(helper, A);
+		input.setItem(0, new ItemStack(Items.ECHO_SHARD, 10));
+		input.setItem(1, new ItemStack(Items.DIRT, 10));
+		CopperGolem golem = autoSorter(helper);
+		helper.onEachTick(() -> {
+			int held = 0;
+			for (ItemStack s : GolemData.get(golem).items) if (!s.isEmpty()) held++;
+			helper.assertTrue(held <= 1, "the golem carries two types");
+			boolean mixed = count(a, Items.ECHO_SHARD) > 0 && count(a, Items.DIRT) > 0;
+			helper.assertTrue(!mixed, "the chest holds both types");
+		});
+		helper.runAfterDelay(600, () -> {
+			boolean shard = count(a, Items.ECHO_SHARD) == 10 && count(input, Items.DIRT) == 10;
+			boolean dirt = count(a, Items.DIRT) == 10 && count(input, Items.ECHO_SHARD) == 10;
+			helper.assertTrue(shard || dirt, "A shards " + count(a, Items.ECHO_SHARD) + " dirt " + count(a, Items.DIRT) + ", input shards " + count(input, Items.ECHO_SHARD) + " dirt " + count(input, Items.DIRT));
+			helper.succeed();
+		});
 	}
 
 	/** A sorter without assignments (also an old vanilla Chest Sorter save) idles with the usual "missing assignment" status. */

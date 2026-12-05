@@ -19,7 +19,7 @@ import net.minecraft.resources.Identifier;
  */
 public final class ChestSorterProfession {
 	public static final Identifier ID = CopperGolemsRevamped.id("chest_sorter");
-	public static final int MAX_AREA = 16;
+	public static final int MAX_AREA = 64;
 	public static final String INPUT = "input";
 	public static final String AREA = "area";
 

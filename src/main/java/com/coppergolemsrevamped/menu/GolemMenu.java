@@ -244,6 +244,14 @@ public class GolemMenu extends AbstractContainerMenu {
 		rebuild();
 	}
 
+	/** Settings tab "Auto sort" (Chest Sorter only, see chest-sorter.md, Auto sort). */
+	void toggleAutoSort() {
+		GolemData data = GolemData.get(golem);
+		data.autoSort = !data.autoSort;
+		GolemData.save(golem, data);
+		rebuild();
+	}
+
 	/** Settings tab "Clear remembered items" (Chest Sorter only, see chest-sorter.md, Remembered items). */
 	void clearSeenItems() {
 		GolemData data = GolemData.get(golem);

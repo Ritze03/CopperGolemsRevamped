@@ -9,7 +9,7 @@ for the golem API.
 1. GUI closes its menu, then calls `AssignMode.arm(player, golem, key)` (AREA: the spec's base key).
 2. `arm` checks the key exists in the golem's current profession `assigns`; else message, no-op.
    Otherwise stores one `Pending` per player (arming again replaces it) and prints a prompt built by `ProfessionHelp:prompt` (what to click and what it is for, e.g. "Right-click two opposite
-   corners of the area to clean, max 16x16, larger areas are capped").
+   corners of the area to clean, max 16x16, larger areas are capped"; the number comes from the spec's max size, the Chest Sorter's is 64x64).
 3. Main-hand block right-clicks of that player are consumed (`InteractionResult.SUCCESS`, so the
    target block's own GUI never opens) and validated; off-hand events are ignored.
 4. On success the position goes into `GolemData.assignments` and `GolemData.save` is called.

@@ -7,6 +7,7 @@ import com.coppergolemsrevamped.profession.cleaner.CleanerLogic;
 import com.coppergolemsrevamped.profession.transporter.TransporterLogic;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -70,7 +71,7 @@ public final class ChestSorterLogic {
 	 * count for matching and {@code seen} the item ids remembered for it: just its own, or with "Stack vertically" those
 	 * of its whole vertical stack (see {@link #destinations}). Room is always {@code container}'s own.
 	 */
-	record Dest(BlockPos pos, Container container, Set<Identifier> seen, List<Container> held) {}
+	public record Dest(BlockPos pos, Container container, Set<Identifier> seen, List<Container> held) {}
 
 	public static void tick(ServerLevel level, CopperGolem golem, GolemData data) {
 		State s = STATES.computeIfAbsent(golem, g -> new State());
@@ -146,13 +147,23 @@ public final class ChestSorterLogic {
 				}
 			}
 		}
+		boolean fresh = here != null && data.autoSort && here.container().isEmpty();
+		if (fresh && !sub.isEmpty()) { // an empty chest takes one item type only in auto mode
+			ItemStack first = sub.get(0);
+			for (int k = sub.size() - 1; k > 0; k--) {
+				if (!ItemStack.isSameItem(sub.get(k), first)) {
+					sub.remove(k);
+					idx.remove(k);
+				}
+			}
+		}
 		if (sub.isEmpty()) { // the chest changed meanwhile: choose again
 			s.target = null;
 			s.walk.reset();
 			s.cooldown = 5;
 			return;
 		}
-		int moved = TransferBudget.insert(level, golem, sub, here.container(), data.keepLayoutStore);
+		int moved = TransferBudget.insert(level, golem, sub, here.container(), store(data, here.container()));
 		for (int k = 0; k < idx.size(); k++) carry.set(idx.get(k), sub.get(k));
 		if (moved > 0) Interact.openChest(level, golem, pos, Interact.Action.INSERT);
 		if (TransporterLogic.isEmpty(sub)) {
@@ -190,9 +201,17 @@ public final class ChestSorterLogic {
 	 */
 	static int takePlaceable(ServerLevel level, CopperGolem golem, Container src, List<ItemStack> carry, List<Dest> dests, GolemData data) {
 		int total = 0;
+		// auto sort: at most one item type that has no holding chest yet (it needs an empty chest) per trip, so one empty
+		// chest is never promised to two types; a type already in the carry that has no holder counts too
+		ItemStack homeless = ItemStack.EMPTY;
+		if (data.autoSort) for (ItemStack c : carry) if (!c.isEmpty() && holders(dests, c, data).isEmpty()) homeless = c;
 		for (int i = 0; i < src.getContainerSize() && !TransferBudget.exhausted(level, golem); i++) {
 			ItemStack in = src.getItem(i);
 			if (in.isEmpty()) continue;
+			if (data.autoSort && holders(dests, in, data).isEmpty()) {
+				if (!homeless.isEmpty() && !ItemStack.isSameItem(homeless, in)) continue;
+				homeless = in;
+			}
 			int avail = TransporterLogic.takeable(src, in, data.keepLayoutTake);
 			int fit = room(dests, in, data) - carried(carry, in);
 			int n = Math.min(Math.min(avail, fit), TransferBudget.remaining(level, golem));
@@ -228,11 +247,81 @@ public final class ChestSorterLogic {
 		return BuiltInRegistries.ITEM.getKey(stack.getItem());
 	}
 
-	/** The containers {@code stack} may go to: those that hold the item type now or were seen holding it, and have room. */
-	static List<Dest> targets(List<Dest> dests, ItemStack stack, GolemData data) {
+	/** The containers {@code stack} may go to by content: those that hold the item type now or were seen holding it, and have room. */
+	static List<Dest> holders(List<Dest> dests, ItemStack stack, GolemData data) {
 		List<Dest> same = new ArrayList<>();
-		for (Dest d : dests) if (matches(d, stack, data.groupSimilar) && TransporterLogic.roomFor(d.container(), stack, data.keepLayoutStore) > 0) same.add(d);
+		for (Dest d : dests) if (matches(d, stack, data.groupSimilar) && TransporterLogic.roomFor(d.container(), stack, store(data, d.container())) > 0) same.add(d);
 		return same;
+	}
+
+	/** {@link #holders}; with Auto sort and no holder with room, the one empty "home" chest ({@link #home}) if there is one. */
+	static List<Dest> targets(List<Dest> dests, ItemStack stack, GolemData data) {
+		List<Dest> same = holders(dests, stack, data);
+		if (!same.isEmpty() || !data.autoSort) return same;
+		Dest home = home(dests, stack);
+		return home == null ? same : List.of(home);
+	}
+
+	/** Keep layout (storing) applies, except that Auto sort may fill an empty chest (Store protects non-empty chests' layouts). */
+	private static boolean store(GolemData data, Container c) {
+		return data.keepLayoutStore && !(data.autoSort && c.isEmpty());
+	}
+
+	/** An empty destination: nothing in it or its vertical stack, and nothing remembered for it. */
+	private static boolean free(Dest d) {
+		if (!d.seen().isEmpty()) return false;
+		for (Container c : d.held()) if (!c.isEmpty()) return false;
+		return true;
+	}
+
+	/** The lowest creative-order index among the items {@code d} holds or remembers (what the chest "is" for ordering). */
+	private static int type(Dest d) {
+		int t = Integer.MAX_VALUE;
+		for (Container c : d.held()) for (int i = 0; i < c.getContainerSize(); i++) if (!c.getItem(i).isEmpty()) t = Math.min(t, ItemOrder.of(c.getItem(i).getItem()));
+		for (Identifier id : d.seen()) t = Math.min(t, ItemOrder.of(BuiltInRegistries.ITEM.getValue(id)));
+		return t;
+	}
+
+	/**
+	 * Auto sort: the empty chest that becomes the home of {@code stack}; {@code dests} is in reading order
+	 * ({@link #destinations}). Overflow (a chest holds the item): the first empty chest after the item's last chest, else
+	 * the first empty one. New type: the first empty chest between the last occupied chest whose type sorts before the item
+	 * (pred) and the first occupied one whose type sorts after it (succ); none there: the first empty after pred, else the
+	 * last empty before pred. Null when no chest is empty.
+	 */
+	private static @Nullable Dest home(List<Dest> dests, ItemStack stack) {
+		int n = dests.size();
+		int ox = ItemOrder.of(stack.getItem());
+		int last = -1;
+		int pred = -1;
+		int succ = n;
+		for (int i = 0; i < n; i++) {
+			Dest d = dests.get(i);
+			if (free(d)) continue;
+			if (matches(d, stack, false)) last = i;
+			int t = type(d);
+			if (t < ox) pred = i;
+			else if (t > ox && succ == n) succ = i;
+		}
+		if (last >= 0) {
+			for (int i = last + 1; i < n; i++) if (free(dests.get(i))) return dests.get(i);
+			for (int i = 0; i < last; i++) if (free(dests.get(i))) return dests.get(i);
+			return null;
+		}
+		for (int i = pred + 1; i < succ; i++) if (free(dests.get(i))) return dests.get(i);
+		for (int i = succ; i < n; i++) if (free(dests.get(i))) return dests.get(i); // nothing between: after pred, anywhere later
+		for (int i = pred - 1; i >= 0; i--) if (free(dests.get(i))) return dests.get(i);
+		return null;
+	}
+
+	/** Reading order key of {@code p}: along the area's longer horizontal axis from {@code area_a}, then the other axis, then y top to bottom. */
+	private static long[] readingKey(BlockPos p, BlockPos a, BlockPos b) {
+		int dx = b.getX() - a.getX();
+		int dz = b.getZ() - a.getZ();
+		boolean xFirst = Math.abs(dx) >= Math.abs(dz);
+		long px = (long) (p.getX() - a.getX()) * (dx < 0 ? -1 : 1);
+		long pz = (long) (p.getZ() - a.getZ()) * (dz < 0 ? -1 : 1);
+		return new long[] {xFirst ? px : pz, xFirst ? pz : px, -p.getY()};
 	}
 
 	/** The exact item is held or remembered; with {@code grouped} also any item of a shared {@link ItemGroups group}. */
@@ -253,7 +342,7 @@ public final class ChestSorterLogic {
 	/** Total room for {@code stack} in its {@link #targets}. */
 	static int room(List<Dest> dests, ItemStack stack, GolemData data) {
 		int n = 0;
-		for (Dest d : targets(dests, stack, data)) n += TransporterLogic.roomFor(d.container(), stack, data.keepLayoutStore);
+		for (Dest d : targets(dests, stack, data)) n += TransporterLogic.roomFor(d.container(), stack, store(data, d.container()));
 		return n;
 	}
 
@@ -281,7 +370,7 @@ public final class ChestSorterLogic {
 	 * With {@code data.stackVertically}, destinations in one x/z column with contiguous y (by listed position, so a double
 	 * chest by its smaller half) share what they hold and remember ({@link Dest#held}, {@link Dest#seen}).
 	 */
-	static List<Dest> destinations(ServerLevel level, AABB box, BlockPos input, GolemData data) {
+	public static List<Dest> destinations(ServerLevel level, AABB box, BlockPos input, GolemData data) {
 		List<Dest> raw = new ArrayList<>();
 		for (int cx = Mth.floor(box.minX) >> 4; cx <= Mth.floor(box.maxX - 1e-6) >> 4; cx++) {
 			for (int cz = Mth.floor(box.minZ) >> 4; cz <= Mth.floor(box.maxZ - 1e-6) >> 4; cz++) {
@@ -305,6 +394,16 @@ public final class ChestSorterLogic {
 				}
 			}
 		}
+		BlockPos ca = data.assignments.get("area_a");
+		BlockPos cb = data.assignments.get("area_b");
+		if (ca == null || cb == null) {
+			ca = BlockPos.containing(box.minX, box.minY, box.minZ);
+			cb = BlockPos.containing(box.maxX, box.maxY, box.maxZ);
+		}
+		final BlockPos ra = ca;
+		final BlockPos rb = cb;
+		raw.sort((x, y) -> Arrays.compare(readingKey(x.pos(), ra, rb), readingKey(y.pos(), ra, rb)));
+		if (data.autoSort) ItemOrder.ensure(level);
 		if (!data.stackVertically) return raw;
 		Map<BlockPos, Dest> at = new HashMap<>();
 		for (Dest d : raw) at.put(d.pos(), d);

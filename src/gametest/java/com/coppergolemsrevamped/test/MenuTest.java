@@ -481,6 +481,25 @@ public class MenuTest {
 		helper.succeed();
 	}
 
+	/** "Auto sort" (Settings 4,6) is Chest Sorter only, off by default, flips and persists. */
+	@GameTest
+	public void settingsAutoSortToggleIsChestSorterOnly(GameTestHelper helper) {
+		for (Identifier id : new Identifier[] {null, TRANSPORTER, LUMBER, DistributorProfession.ID}) {
+			CopperGolem g = golem(helper, id);
+			GolemMenu menu = new GolemMenu(1, player(helper, g).getInventory(), g, Tab.SETTINGS);
+			for (int col = 0; col < 9; col++) helper.assertTrue(!name(at(menu, 4, col)).startsWith("Auto sort"), id + " must not offer Auto sort");
+		}
+		CopperGolem g = golem(helper, SORTER);
+		ServerPlayer player = player(helper, g);
+		GolemMenu menu = new GolemMenu(1, player.getInventory(), g, Tab.SETTINGS);
+		helper.assertTrue(at(menu, 4, 6).is(Items.CHEST) && !glint(at(menu, 4, 6)) && name(at(menu, 4, 6)).equals("Auto sort: off") && !GolemData.get(g).autoSort, "default " + name(at(menu, 4, 6)));
+		click(menu, player, 4, 6);
+		helper.assertTrue(GolemData.get(g).autoSort && glint(at(menu, 4, 6)) && name(at(menu, 4, 6)).equals("Auto sort: on"), "on " + name(at(menu, 4, 6)));
+		click(menu, player, 4, 6);
+		helper.assertTrue(!GolemData.get(g).autoSort, "off again");
+		helper.succeed();
+	}
+
 	/** "Remember items" (Settings 4,2) is Chest Sorter only, off by default, flips and persists. */
 	@GameTest
 	public void settingsRememberItemsToggleIsChestSorterOnly(GameTestHelper helper) {
