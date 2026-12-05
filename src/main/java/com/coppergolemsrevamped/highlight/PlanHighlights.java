@@ -10,11 +10,17 @@ import com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.View;
 import com.coppergolemsrevamped.profession.cleaner.CleanerLogic;
 
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.animal.golem.CopperGolem;
+import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -24,8 +30,12 @@ import net.minecraft.world.phys.Vec3;
  * superdoc/features/highlights.md.
  */
 public final class PlanHighlights implements PlanHighlightSource {
-	/** Golems this far from the player are looked at (areas are at most 64x64, so a hall around the player has its golem within this). */
-	static final double SEARCH = 96;
+	/**
+	 * Golems this far from the player are looked at: the input chest may be 32 blocks from the golem's assignment reach, the
+	 * area is at most 64 wide and the player may be 32 (max range) outside it, so 32 + 64 + 32 = 128. A golem led farther away
+	 * from its hall leaves the hall without highlights.
+	 */
+	static final double SEARCH = 128;
 	public static final int SORTED = 0xFF55FF55, WRONG = 0xFFFF5555, EMPTY = 0xFFAAAAAA, FRESH = 0xFFFFFF55;
 
 	@Override
@@ -33,6 +43,7 @@ public final class PlanHighlights implements PlanHighlightSource {
 		List<Highlight> out = new ArrayList<>();
 		if (s.show() == Show.OFF || !(player.level() instanceof ServerLevel level)) return out;
 		Vec3 me = player.position();
+		Set<BlockPos> seen = new HashSet<>(); // overlapping halls: one highlight per chest, or two colours would z-fight
 		// getEntitiesOfClass only sees loaded chunks: it never loads one
 		for (CopperGolem golem : level.getEntitiesOfClass(CopperGolem.class, player.getBoundingBox().inflate(SEARCH))) {
 			GolemData data = GolemData.get(golem);
@@ -45,12 +56,26 @@ public final class PlanHighlights implements PlanHighlightSource {
 			for (BlockView b : v.blocks()) {
 				for (ChestView c : b.chests()) {
 					if (s.category() >= 0 && c.cat() != s.category()) continue;
-					Highlight h = Highlight.block(c.pos(), colorOf(c, s.show()), true);
-					if (Highlights.inRange(h, me, s.range())) out.add(h);
+					int color = colorOf(c, s.show());
+					add(out, seen, level, Highlight.block(c.pos(), color, true), me, s.range());
+					BlockPos other = otherHalf(level, c.pos());
+					if (other != null) add(out, seen, level, Highlight.block(other, color, true), me, s.range());
 				}
 			}
 		}
 		return out;
+	}
+
+	/** Range is checked here (one pass, no highlights built for far chests); the service filters again, which is cheap. */
+	private static void add(List<Highlight> out, Set<BlockPos> seen, ServerLevel level, Highlight h, Vec3 me, double range) {
+		if (Highlights.inRange(h, me, range) && seen.add(h.a())) out.add(h);
+	}
+
+	/** The other half of a double chest at {@code pos} (the plan lists only one half), or null. */
+	private static BlockPos otherHalf(ServerLevel level, BlockPos pos) {
+		BlockState st = level.getBlockState(pos);
+		if (!(st.getBlock() instanceof ChestBlock) || st.getValue(ChestBlock.TYPE) == ChestType.SINGLE) return null;
+		return pos.relative(ChestBlock.getConnectedDirection(st));
 	}
 
 	/** Categories: the category's dye colour; Sorting status: green sorted, red wrong, grey empty, yellow never planned. */

@@ -102,7 +102,7 @@ public final class HighlightCommand {
 	}
 
 	private static String categoryLabel(int cat) {
-		return cat < 0 ? "All" : StorageCategories.catName(cat);
+		return cat < 0 || cat >= StorageCategories.ALL.size() ? "All" : StorageCategories.catName(cat);
 	}
 
 	/** "all" (or any negative number) is -1; otherwise an index into the 13 categories. Lenient: an old template without it keeps the setting. */

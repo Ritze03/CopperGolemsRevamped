@@ -18,6 +18,7 @@ import java.util.List;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.dialog.Dialog;
 import net.minecraft.server.level.ServerPlayer;
@@ -27,6 +28,8 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.phys.Vec3;
 
@@ -174,6 +177,30 @@ public class PlanHighlightTest {
 		server.getCommands().performPrefixedCommand(p.createCommandSourceStack(), "coppergolem set all off range 6 walls true debug false");
 		s = HighlightSettings.get(p);
 		helper.assertTrue(s.show() == Show.OFF && s.category() == 7 && s.range() == 6, "the old template keeps the category " + s);
+		helper.succeed();
+	}
+
+	@GameTest
+	public void doubleChestOutlinesBothHalves(GameTestHelper helper) {
+		hall(helper);
+		for (int i = 0; i < 2; i++) {
+			helper.setBlock(new BlockPos(4 + i, 1, 3), Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.NORTH)
+				.setValue(ChestBlock.TYPE, i == 0 ? ChestType.LEFT : ChestType.RIGHT));
+		}
+		List<Highlight> hs = collect(player(helper, new Vec3(4, 1, 3)), Show.CATEGORIES, 16, -1);
+		int a = colorAt(hs, helper, new BlockPos(4, 1, 3)), b = colorAt(hs, helper, new BlockPos(5, 1, 3));
+		helper.assertTrue(a != 0 && a == b, "both halves in one colour: " + a + " / " + b);
+		long n = hs.stream().filter(h -> h.a().equals(helper.absolutePos(new BlockPos(4, 1, 3)))).count();
+		helper.assertTrue(n == 1, "no duplicate positions: " + n);
+		helper.succeed();
+	}
+
+	@GameTest
+	public void outOfRangeCategoryIsClampedAndLabelled(GameTestHelper helper) {
+		var obj = new com.google.gson.JsonObject();
+		obj.addProperty("category", 99);
+		helper.assertTrue(HighlightSettings.CODEC.parse(JsonOps.INSTANCE, obj).getOrThrow().category() == -1, "99 decodes to all");
+		helper.assertTrue(HighlightCommand.describe(new HighlightSettings(Show.STATUS, 8, true, false, 99)).contains("category all"), "describe is bounds-safe");
 		helper.succeed();
 	}
 }

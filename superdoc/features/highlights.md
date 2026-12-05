@@ -73,12 +73,18 @@ shows a confirmation screen for a command from a click event only when it fails 
 ## Show modes: Categories and Sorting status (`highlight/PlanHighlights`)
 
 The `PlanHighlightSource` registered in `Highlights:init`. For a player with Show not Off it takes every Chest Sorter golem
-with Auto sort within 96 blocks (`getEntitiesOfClass`: loaded chunks only, so it never loads one) whose area box inflated by
+with Auto sort within 128 blocks (`getEntitiesOfClass`: loaded chunks only, so it never loads one) whose area box inflated by
 the player's range contains the player, reads `StoragePlan.get` (cached 10 ticks) and outlines each chest within range, always
 as a BLOCK highlight (the service applies the through-walls setting). The category setting (not -1) keeps only that category's chests.
 A golem whose area (plus margin) is not fully loaded is skipped before `get` is called, because `get` goes through
 `ChestSorterLogic:destinations`, which syncs (creates or repairs) the plan when Auto sort is on; with the area loaded that
 is the same thing the golem does itself. A golem with no plan shows nothing.
+Both halves of a double chest are outlined (the plan lists one). Overlapping halls (two sorters sharing an area) emit each
+position once (first golem wins), so two colours never z-fight.
+Bound: 128 = input chest within 32 of the golem's assignment reach + area up to 64 + player range up to 32. A golem led far
+away from its hall (beyond that) leaves the hall without highlights.
+Side effect, accepted: the highlight path calls `StoragePlan.get` -> `destinations` -> `sync` even for frozen, paused or
+Follow golems, and that updates `seenItems` and may create or repair the plan. The menu's paint and replan do the same.
 
 | Mode | Colour |
 |---|---|

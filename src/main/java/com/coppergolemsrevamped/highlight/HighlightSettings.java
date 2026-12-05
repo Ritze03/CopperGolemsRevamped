@@ -48,7 +48,7 @@ public record HighlightSettings(Show show, int range, boolean throughWalls, bool
 		Codec.BOOL.lenientOptionalFieldOf("through_walls", true).forGetter(HighlightSettings::throughWalls),
 		Codec.BOOL.lenientOptionalFieldOf("debug", false).forGetter(HighlightSettings::debug),
 		Codec.INT.lenientOptionalFieldOf("category", -1).forGetter(HighlightSettings::category)
-	).apply(i, (s, r, w, d, c) -> new HighlightSettings(s, snap(r), w, d, c)));
+	).apply(i, (s, r, w, d, c) -> new HighlightSettings(s, snap(r), w, d, c >= 0 && c < com.coppergolemsrevamped.profession.chest_sorter.StorageCategories.ALL.size() ? c : -1)));
 
 	/** Persistent on the player, copied on respawn. */
 	public static final AttachmentType<HighlightSettings> ATTACHMENT = AttachmentRegistry.create(
