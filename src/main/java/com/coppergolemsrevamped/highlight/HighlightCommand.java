@@ -1,0 +1,210 @@
+package com.coppergolemsrevamped.highlight;
+
+import com.coppergolemsrevamped.CopperGolemsRevamped;
+import com.coppergolemsrevamped.highlight.HighlightSettings.Show;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.tree.LiteralCommandNode;
+import com.mojang.serialization.JsonOps;
+
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.core.Holder;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.dialog.Dialog;
+import net.minecraft.server.level.ServerPlayer;
+
+/**
+ * {@code /coppergolem} (alias {@code /cg}): opens the settings dialog; {@code /coppergolem set ...} changes the
+ * settings (the dialog's Save button runs it). Open to everyone. See superdoc/features/highlights.md.
+ */
+public final class HighlightCommand {
+	private HighlightCommand() {}
+
+	public static void init() {
+		CommandRegistrationCallback.EVENT.register((dispatcher, context, env) -> register(dispatcher));
+	}
+
+	static void register(CommandDispatcher<CommandSourceStack> d) {
+		LiteralCommandNode<CommandSourceStack> node = d.register(Commands.literal("coppergolem")
+			.executes(c -> open(c.getSource().getPlayerOrException()))
+			.then(Commands.literal("set")
+				.then(single("show", HighlightCommand::setShow))
+				.then(single("range", HighlightCommand::setRange))
+				.then(single("walls", HighlightCommand::setWalls))
+				.then(single("debug", HighlightCommand::setDebug))
+				.then(Commands.literal("all")
+					.then(arg("show_value").then(Commands.literal("range")
+						.then(arg("range_value").then(Commands.literal("walls")
+							.then(arg("walls_value").then(Commands.literal("debug")
+								.then(arg("debug_value").executes(HighlightCommand::setAll)))))))))));
+		d.register(Commands.literal("cg").executes(c -> open(c.getSource().getPlayerOrException())).redirect(node));
+	}
+
+	private interface Setter {
+		String apply(HighlightSettings s, String value, ServerPlayer p) throws IllegalArgumentException;
+	}
+
+	private static RequiredArgumentBuilder<CommandSourceStack, String> arg(String name) {
+		return Commands.argument(name, StringArgumentType.word());
+	}
+
+	/** {@code set <key> <value>}: one setting. */
+	private static LiteralArgumentBuilder<CommandSourceStack> single(String key, Setter setter) {
+		return Commands.literal(key).then(arg("value").executes(c -> {
+			ServerPlayer p = c.getSource().getPlayerOrException();
+			try {
+				HighlightSettings cur = HighlightSettings.get(p);
+				String msg = setter.apply(cur, StringArgumentType.getString(c, "value"), p);
+				p.sendSystemMessage(Component.literal(msg));
+				return 1;
+			} catch (IllegalArgumentException e) {
+				p.sendSystemMessage(Component.literal(e.getMessage()));
+				return 0;
+			}
+		}));
+	}
+
+	private static String setShow(HighlightSettings s, String v, ServerPlayer p) {
+		Show show = Show.byId(v);
+		if (show == null) throw new IllegalArgumentException("Show must be off, categories or status.");
+		HighlightSettings.set(p, s.with(show, s.range(), s.throughWalls(), s.debug()));
+		return "Highlights: " + show.label + ".";
+	}
+
+	private static String setRange(HighlightSettings s, String v, ServerPlayer p) {
+		HighlightSettings n = s.with(s.show(), parseRange(v), s.throughWalls(), s.debug());
+		HighlightSettings.set(p, n);
+		return "Highlight range: " + n.range() + " blocks.";
+	}
+
+	private static String setWalls(HighlightSettings s, String v, ServerPlayer p) {
+		boolean b = parseBool(v);
+		HighlightSettings.set(p, s.with(s.show(), s.range(), b, s.debug()));
+		return "Through walls: " + (b ? "on" : "off") + ".";
+	}
+
+	private static String setDebug(HighlightSettings s, String v, ServerPlayer p) {
+		boolean b = parseBool(v);
+		HighlightSettings.set(p, s.with(s.show(), s.range(), s.throughWalls(), b));
+		return "Debug mode: " + (b ? "on" : "off") + ".";
+	}
+
+	private static int setAll(CommandContext<CommandSourceStack> c) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+		ServerPlayer p = c.getSource().getPlayerOrException();
+		try {
+			Show show = Show.byId(StringArgumentType.getString(c, "show_value"));
+			if (show == null) throw new IllegalArgumentException("Show must be off, categories or status.");
+			HighlightSettings n = HighlightSettings.get(p).with(show, parseRange(StringArgumentType.getString(c, "range_value")),
+				parseBool(StringArgumentType.getString(c, "walls_value")), parseBool(StringArgumentType.getString(c, "debug_value")));
+			HighlightSettings.set(p, n);
+			p.sendSystemMessage(Component.literal("Saved: " + describe(n)));
+			return 1;
+		} catch (IllegalArgumentException e) {
+			p.sendSystemMessage(Component.literal(e.getMessage()));
+			return 0;
+		}
+	}
+
+	public static String describe(HighlightSettings n) {
+		return "show " + n.show().label.toLowerCase() + ", range " + n.range() + ", through walls " + (n.throughWalls() ? "on" : "off")
+			+ ", debug " + (n.debug() ? "on" : "off") + ".";
+	}
+
+	/** The dialog sends the slider as a number ("8" or "8.0"); a hand-typed value is clamped and snapped like it. */
+	static int parseRange(String v) {
+		try {
+			return HighlightSettings.snap(Double.parseDouble(v));
+		} catch (NumberFormatException e) {
+			throw new IllegalArgumentException("Range must be a number from 4 to 32.");
+		}
+	}
+
+	static boolean parseBool(String v) {
+		if (v.equals("true") || v.equals("on")) return true;
+		if (v.equals("false") || v.equals("off")) return false;
+		throw new IllegalArgumentException("Expected true or false.");
+	}
+
+	// ---- dialog ----
+
+	private static int open(ServerPlayer player) {
+		Dialog d = dialog(HighlightSettings.get(player));
+		if (d == null) {
+			player.sendSystemMessage(Component.literal("Could not open the dialog; use /coppergolem set ..."));
+			return 0;
+		}
+		player.openDialog(Holder.direct(d));
+		return 1;
+	}
+
+	/**
+	 * The settings dialog, built from vanilla dialog JSON. Save runs {@code coppergolem set all ...} through
+	 * {@code dynamic/run_command}: a command without signed arguments is sent as it is, with no confirmation screen.
+	 */
+	public static Dialog dialog(HighlightSettings s) {
+		JsonObject root = new JsonObject();
+		root.addProperty("type", "minecraft:multi_action");
+		root.addProperty("title", "Copper Golems");
+		root.addProperty("pause", false);
+		JsonObject body = new JsonObject();
+		body.addProperty("type", "minecraft:plain_message");
+		body.addProperty("contents", "Your highlight settings for every storage hall. Only you see them.");
+		root.add("body", body);
+		JsonArray inputs = new JsonArray();
+		JsonObject show = input("single_option", "show", "Show");
+		JsonArray options = new JsonArray();
+		for (Show m : new Show[] {Show.CATEGORIES, Show.STATUS, Show.OFF}) {
+			JsonObject o = new JsonObject();
+			o.addProperty("id", m.getSerializedName());
+			o.addProperty("display", m.label);
+			o.addProperty("initial", m == s.show());
+			options.add(o);
+		}
+		show.add("options", options);
+		inputs.add(show);
+		JsonObject range = input("number_range", "range", "Range");
+		range.addProperty("start", HighlightSettings.MIN_RANGE);
+		range.addProperty("end", HighlightSettings.MAX_RANGE);
+		range.addProperty("step", HighlightSettings.STEP);
+		range.addProperty("initial", s.range());
+		inputs.add(range);
+		JsonObject walls = input("boolean", "walls", "Through walls");
+		walls.addProperty("initial", s.throughWalls());
+		inputs.add(walls);
+		JsonObject debug = input("boolean", "debug", "Debug mode");
+		debug.addProperty("initial", s.debug());
+		inputs.add(debug);
+		root.add("inputs", inputs);
+		JsonObject save = new JsonObject();
+		save.addProperty("label", "Save");
+		JsonObject action = new JsonObject();
+		action.addProperty("type", "minecraft:dynamic/run_command");
+		action.addProperty("template", "coppergolem set all $(show) range $(range) walls $(walls) debug $(debug)");
+		save.add("action", action);
+		JsonArray actions = new JsonArray();
+		actions.add(save);
+		root.add("actions", actions);
+		JsonObject cancel = new JsonObject();
+		cancel.addProperty("label", "Cancel");
+		root.add("exit_action", cancel);
+		return Dialog.DIRECT_CODEC.parse(JsonOps.INSTANCE, (JsonElement) root)
+			.resultOrPartial(e -> CopperGolemsRevamped.LOGGER.error("Highlight dialog: {}", e)).orElse(null);
+	}
+
+	private static JsonObject input(String type, String key, String label) {
+		JsonObject o = new JsonObject();
+		o.addProperty("type", "minecraft:" + type);
+		o.addProperty("key", key);
+		o.addProperty("label", label);
+		return o;
+	}
+}

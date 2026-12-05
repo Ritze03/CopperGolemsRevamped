@@ -67,6 +67,7 @@ Package root: `src/main/java/com/coppergolemsrevamped` (there is no client sourc
 | `profession/collector/` | Collector declaration and collect/deliver loop (area inventories to one output chest), see [collector.md](../features/collector.md) |
 | `profession/lumber/` | Lumber declaration and fell/replant/deliver loop, see [lumber.md](../features/lumber.md) |
 | `ai/` | `FollowMode`; `WalkTo` (walk to an assigned block or area outline); `Interact`: stand position / reach and chest lids, see [interaction.md](interaction.md); `TransferBudget`: the 16 items per 5 ticks golem transfer limit, see [transfer-limit.md](transfer-limit.md); `ToolSwing`: visible chopping/hoeing motion for Lumber and Farmer, see [lumber.md](../features/lumber.md) |
+| `highlight/` | `Highlights` (per-player diffed fake display entities, API), `Highlight`, `FakeDisplays`, `HighlightSettings` (player attachment), `HighlightCommand` (`/coppergolem` + dialog), `DebugHighlights`, `PlanHighlightSource`; mixins `DisplayAccess`, `BlockDisplayAccess`, `TextDisplayAccess`; see [highlights.md](../features/highlights.md) |
 | `assign/` | `AssignMode`: armed next-click target assignment, area capping (`clampCorner`), walk-to trigger |
 | `menu/` | `GolemMenu` (6-row tabbed menu, fixed slots routed to cells, click handling), `GolemViews` (cells per tab), `Cell`, `Tab`, `GolemIcon` (icon stacks), `GolemItemsContainer` over `GolemData`, `GolemMenuOpener` |
 | `src/main/resources/assets/` | Icon models and `minecraft/items/*` overrides; also zipped as the optional resource pack |

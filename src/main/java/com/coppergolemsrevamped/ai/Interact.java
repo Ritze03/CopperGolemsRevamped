@@ -221,6 +221,25 @@ public final class Interact {
 		if (path != null) golem.getNavigation().moveTo(path, speed);
 	}
 
+	private record Heading(BlockPos pos, long tick) {}
+
+	/** Golem -> the block it last walked to through {@link #approach} (for the debug highlights). */
+	private static final Map<CopperGolem, Heading> HEADING = new java.util.WeakHashMap<>();
+
+	/** Ticks after which a heading no longer counts as current. */
+	private static final int HEADING_TICKS = 40;
+
+	/**
+	 * The block the golem is heading to or working at: the last {@link #approach} target (kept {@link #HEADING_TICKS}
+	 * ticks), else the container it holds open; null when neither. Used by the debug highlights only.
+	 */
+	public static @Nullable BlockPos headingTo(CopperGolem golem) {
+		Heading h = HEADING.get(golem);
+		if (h != null && golem.level().getGameTime() - h.tick <= HEADING_TICKS) return h.pos;
+		Open o = OPEN.get(golem);
+		return o == null ? null : o.pos;
+	}
+
 	/**
 	 * Per-golem walking state for {@link #approach}. Keep one per golem in the profession's transient {@code State}.
 	 * Call {@link #reset()} after finishing the work at the target; it also resets itself when the target block changes.
@@ -282,6 +301,7 @@ public final class Interact {
 	 * reachable spot within {@link #tallReach} ({@link #tallPos}) and counts as arrived from any spot in that reach.
 	 */
 	public static boolean approach(ServerLevel level, CopperGolem golem, BlockPos target, Approach st, double speed, int vReach) {
+		HEADING.put(golem, new Heading(target.immutable(), level.getGameTime()));
 		if (!target.equals(st.target)) {
 			st.reset();
 			st.target = target.immutable();

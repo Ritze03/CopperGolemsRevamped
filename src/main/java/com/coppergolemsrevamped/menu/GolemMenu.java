@@ -1,6 +1,8 @@
 package com.coppergolemsrevamped.menu;
 
 import com.coppergolemsrevamped.ai.WalkTo;
+import com.coppergolemsrevamped.highlight.Highlight;
+import com.coppergolemsrevamped.highlight.Highlights;
 import com.coppergolemsrevamped.core.GolemData;
 import com.coppergolemsrevamped.core.GolemService;
 import com.coppergolemsrevamped.profession.Profession;
@@ -268,6 +270,9 @@ public class GolemMenu extends AbstractContainerMenu {
 		rebuild();
 	}
 
+	/** Show highlight: gold, 10 s, always through walls (user request), whatever the player's highlight setting. */
+	static final int SHOW_COLOR = 0xFFFFAA00, SHOW_TICKS = 200;
+
 	/** Targets tab "Show": the golem walks to the target (block: next to it, area: along its outline). */
 	void show(ServerPlayer player, AssignSpec spec) {
 		if (!(golem.level() instanceof ServerLevel level)) return;
@@ -281,6 +286,7 @@ public class GolemMenu extends AbstractContainerMenu {
 				return;
 			}
 			WalkTo.outline(level, golem, a, b);
+			Highlights.flash(player, List.of(Highlight.box(a, b, SHOW_COLOR, true)), SHOW_TICKS);
 		} else {
 			BlockPos p = data.assignments.get(spec.key());
 			if (p == null) {
@@ -288,6 +294,7 @@ public class GolemMenu extends AbstractContainerMenu {
 				return;
 			}
 			WalkTo.toBlock(level, golem, p);
+			Highlights.flash(player, List.of(Highlight.block(p, SHOW_COLOR, true, 0.01)), SHOW_TICKS);
 		}
 		player.sendSystemMessage(Component.literal(WalkTo.active(golem)
 			? "Golem walks to " + name + "." : "No place to stand next to " + name + "."));
