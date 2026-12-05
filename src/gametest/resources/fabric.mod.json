@@ -13,6 +13,7 @@
 			"com.coppergolemsrevamped.test.MenuTest",
 			"com.coppergolemsrevamped.test.ChestSorterTest",
 			"com.coppergolemsrevamped.test.StoragePlanTest",
+			"com.coppergolemsrevamped.test.ReorderTest",
 			"com.coppergolemsrevamped.test.CleanerTest",
 			"com.coppergolemsrevamped.test.ButcherTest",
 			"com.coppergolemsrevamped.test.CrafterTest",

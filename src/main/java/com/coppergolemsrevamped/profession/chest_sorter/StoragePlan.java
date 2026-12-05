@@ -87,6 +87,8 @@ public final class StoragePlan {
 	private record Cached(long tick, View view) {}
 
 	private static final Map<CopperGolem, Cached> CACHE = new WeakHashMap<>();
+	private record Misplaced(long tick, int stacks) {}
+	private static final Map<CopperGolem, Misplaced> MISPLACED = new WeakHashMap<>();
 
 	// -- public API -------------------------------------------------------------------------------------------------
 
@@ -101,6 +103,27 @@ public final class StoragePlan {
 		View v = build(level, golem);
 		CACHE.put(golem, new Cached(level.getGameTime(), v));
 		return v;
+	}
+
+	/**
+	 * Stacks that lie in the wrong planned chest and could move now (the plan has a chest with room for them): what Auto sort
+	 * reordering still has to do ("Reorder: N stacks in the wrong chest"). 0 with no plan. Cached like {@link #get}
+	 * ({@link #VIEW_TICKS}, reset by changes through this class). See storage-plan.md, Reorder.
+	 */
+	public static int misplacedStacks(ServerLevel level, CopperGolem golem) {
+		Misplaced m = MISPLACED.get(golem);
+		long now = level.getGameTime();
+		if (m != null && now - m.tick() >= 0 && now - m.tick() < VIEW_TICKS) return m.stacks();
+		GolemData data = GolemData.get(golem);
+		BlockPos in = data.assignments.get(ChestSorterProfession.INPUT);
+		AABB box = CleanerLogic.box(data);
+		int n = 0;
+		if (in != null && box != null && data.autoSort) {
+			List<Dest> dests = ChestSorterLogic.destinations(level, box, in, data);
+			if (data.storage.hasPlan()) n = Reorder.count(dests, data);
+		}
+		MISPLACED.put(golem, new Misplaced(now, n));
+		return n;
 	}
 
 	private static View build(ServerLevel level, CopperGolem golem) {
@@ -172,6 +195,7 @@ public final class StoragePlan {
 		planAll(level, data, in, dests);
 		GolemData.save(golem, data);
 		CACHE.remove(golem);
+		MISPLACED.remove(golem);
 		return true;
 	}
 
@@ -201,6 +225,7 @@ public final class StoragePlan {
 		}
 		GolemData.save(golem, data);
 		CACHE.remove(golem);
+		MISPLACED.remove(golem);
 		return true;
 	}
 
@@ -215,6 +240,7 @@ public final class StoragePlan {
 		data.storage.painted.remove(key.asLong());
 		GolemData.save(golem, data);
 		CACHE.remove(golem);
+		MISPLACED.remove(golem);
 		return true;
 	}
 

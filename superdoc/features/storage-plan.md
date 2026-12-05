@@ -137,6 +137,28 @@ hall; several golems each have their own plan (lead's defaults).
 A chest the golem cannot reach (walking to it 900 ticks without arriving, `WalkWatch`) is skipped for 1200 ticks and another target chosen; the counter restarts for the next target.
 Room is promised in slots (units of 1/64 stack), so a free slot promised to one item type is not promised again to another with a different stack size. Tier choice in `targets` is by classification first, room is asked only for the chests of the tier.
 
+## Reorder (Auto sort with a plan)
+
+Items lying in the wrong planned chest are moved to where the plan puts them, so a changed layout or a re-plan sorts itself
+out over time. Code: `Reorder` (pure decisions), trip in `ChestSorterLogic` (`Mode.REORDER`, `reorderTake`).
+Why: user, "wrongfully sorted items should also be just reordered in auto mode. This is especially useful, when the layout is
+changed."
+
+- **Only when idle**: a trip is looked for only when the carry is empty and the input chest holds nothing placeable (`placeable`;
+  input always has priority, checked again before every trip). Scans run at most every `RETRY_TICKS` (40, `State.reorderAt`).
+- **What is misplaced** (a stack that also has a target with room, `StoragePlan.targets` without the source chest):
+  rank 0 = the item's category differs from the chest's category, or an Overflow chest holds something whose category chests
+  have room now (Overflow drains back; an item whose category has no room never leaves Overflow, so no ping-pong);
+  rank 1 = right category, wrong sub-category chest, only moved into its own sub with room. An item already in its own
+  sub chest stays. Painted chests: their category is fixed, other categories in them are misplaced like anywhere.
+- **Source choice**: `Reorder.findSource`, the chest nearest the golem that has a rank 0 stack, else the nearest with rank 1.
+  The cost is one `StoragePlan.targets` call per item type (memo), not per stack.
+- **Trip**: walk to the source, take the movable stacks (same room booking and `TransferBudget` as taking from the input,
+  at most the carry), then the normal deliver path. The source chest is not a delivery target of that trip. What cannot be
+  delivered goes back to the source chest (`State.reorderFrom`, BACK mode; the input if the source is gone); nothing is dropped.
+- **Counter**: `StoragePlan.misplacedStacks(level, golem)` = stacks that could move now (stacks with nowhere to go are not
+  counted, they would never finish), cached `VIEW_TICKS`. The Status tab shows "Reordering: N stacks left" during a trip.
+
 ## API for the UI and highlight tasks (stable)
 
 ```java
@@ -148,6 +170,7 @@ enum Status { SORTED, WRONG, EMPTY }   // all contents belong to its category / 
 StoragePlan.replan(ServerLevel, CopperGolem) -> boolean                          // false: part of the area unloaded, or no chest
 StoragePlan.paint(ServerLevel, CopperGolem, BlockPos, int cat) -> boolean         // cat 0..12, either half of a double chest, redistributes the subs
 StoragePlan.unpaint(ServerLevel, CopperGolem, BlockPos) -> boolean
+StoragePlan.misplacedStacks(ServerLevel, CopperGolem) -> int                     // stacks that reordering could still move (see Reorder)
 StoragePlan.canonical(ServerLevel, CopperGolem, BlockPos) -> BlockPos            // the listed half of a chest, null if not in the area
 StoragePlan.setFillOrder / setSpare / setEven / setMultiplier(ServerLevel, CopperGolem, ...) -> boolean   // store the setting and replan (false: replan refused, setting stored)
 View.find(BlockPos) -> ChestView                                                  // by listed position
@@ -160,7 +183,7 @@ the category's `DyeColor`. WRONG is by category, so spill items in a chest of th
 
 ## Tests
 
-`StoragePlanTest` (see [../architecture/testing.md](../architecture/testing.md)): classify table, blocks (aisle split,
+`ReorderTest` covers Reorder. `StoragePlanTest` (see [../architecture/testing.md](../architecture/testing.md)): classify table, blocks (aisle split,
 nearest first, vertical/horizontal joins, double chest once, fill orders), plan (every sub a chest, spare, even sorting, painted,
 too few chests), growth, shrink, emptied category, no re-plan while partly unloaded, placement (sub chest, spill, overflow,
 stays in input, layout marker), shared-slot promise, timing, pruning, codec. Not covered by a test: the unreachable-chest
