@@ -43,6 +43,7 @@ public class CopperGolemsRevamped implements ModInitializer {
 		DistributorProfession.init();
 		CollectorProfession.init();
 		AssignMode.init();
+		net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPING.register(server -> com.coppergolemsrevamped.profession.chest_sorter.AutoSorters.clear());
 		HighlightSettings.init();
 		Highlights.init();
 		HighlightCommand.init();

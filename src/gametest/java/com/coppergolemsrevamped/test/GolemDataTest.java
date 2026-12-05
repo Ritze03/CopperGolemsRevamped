@@ -26,12 +26,12 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.entity.animal.golem.CopperGolem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
-import net.minecraft.world.phys.Vec3;
 
 public class GolemDataTest {
 	/** Full entity save, then load into a fresh unspawned golem: proves the attachment is persistent. */
@@ -249,8 +249,21 @@ public class GolemDataTest {
 	public void assignAreaHelpers(GameTestHelper helper) {
 		helper.assertTrue(AssignMode.areaFits(new BlockPos(0, 0, 0), new BlockPos(4, 9, 4), 5), "5x5 must fit 5");
 		helper.assertTrue(!AssignMode.areaFits(new BlockPos(0, 0, 0), new BlockPos(5, 0, 0), 5), "6 wide must not fit 5");
-		helper.assertTrue(AssignMode.inRange(new Vec3(0.5, 0, 0.5), new BlockPos(31, 0, 0)), "31 blocks is in range");
-		helper.assertTrue(!AssignMode.inRange(new Vec3(0.5, 0, 0.5), new BlockPos(40, 0, 0)), "40 blocks is out of range");
+		helper.succeed();
+	}
+
+	/** No assignment range (assign-mode.md): a chest 100 blocks from the golem is accepted. */
+	@GameTest
+	public void assignmentHasNoRange(GameTestHelper helper) {
+		CopperGolem golem = helper.spawn(EntityTypes.COPPER_GOLEM, new BlockPos(1, 1, 1));
+		GolemService.changeProfession(helper.getLevel(), golem, CopperGolemsRevamped.id("transporter"));
+		@SuppressWarnings("removal")
+		net.minecraft.server.level.ServerPlayer player = helper.makeMockServerPlayerInLevel();
+		BlockPos far = helper.absolutePos(new BlockPos(100, 61, 1));
+		helper.getLevel().setBlock(far, Blocks.CHEST.defaultBlockState(), 3);
+		AssignMode.arm(player, golem, "output");
+		helper.assertTrue(AssignMode.onClick(player, far), "click consumed");
+		helper.assertTrue(far.equals(GolemData.get(golem).assignments.get("output")), "a block 100 blocks away is assigned");
 		helper.succeed();
 	}
 }

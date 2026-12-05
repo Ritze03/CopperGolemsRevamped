@@ -211,7 +211,7 @@ public final class HighlightCommand {
 		}
 		cat.add("options", catOptions);
 		inputs.add(cat);
-		JsonObject range = input("number_range", "range", "Range");
+		JsonObject range = input("number_range", "range", "Range (distance to a storage area)");
 		range.addProperty("start", HighlightSettings.MIN_RANGE);
 		range.addProperty("end", HighlightSettings.MAX_RANGE);
 		range.addProperty("step", HighlightSettings.STEP);

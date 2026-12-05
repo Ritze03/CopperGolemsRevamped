@@ -2,12 +2,12 @@ package com.coppergolemsrevamped.highlight;
 
 import com.coppergolemsrevamped.core.GolemData;
 import com.coppergolemsrevamped.highlight.HighlightSettings.Show;
+import com.coppergolemsrevamped.profession.chest_sorter.AutoSorters;
 import com.coppergolemsrevamped.profession.chest_sorter.ChestSorterProfession;
 import com.coppergolemsrevamped.profession.chest_sorter.StoragePlan;
 import com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.BlockView;
 import com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.ChestView;
 import com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.View;
-import com.coppergolemsrevamped.profession.cleaner.CleanerLogic;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -26,16 +26,10 @@ import net.minecraft.world.phys.Vec3;
 
 /**
  * The storage plan's {@link PlanHighlightSource}: for the Show modes Categories and Sorting status it outlines the chests of
- * every Auto sort Chest Sorter hall the player stands in (area inflated by the player's range). See
+ * every Auto sort Chest Sorter hall the player stands in (the whole hall once the player is within range of its area). See
  * superdoc/features/highlights.md.
  */
 public final class PlanHighlights implements PlanHighlightSource {
-	/**
-	 * Golems this far from the player are looked at: the input chest may be 32 blocks from the golem's assignment reach, the
-	 * area is at most 64 wide and the player may be 32 (max range) outside it, so 32 + 64 + 32 = 128. A golem led farther away
-	 * from its hall leaves the hall without highlights.
-	 */
-	static final double SEARCH = 128;
 	public static final int SORTED = 0xFF55FF55, WRONG = 0xFFFF5555, EMPTY = 0xFFAAAAAA, FRESH = 0xFFFFFF55;
 
 	@Override
@@ -44,31 +38,40 @@ public final class PlanHighlights implements PlanHighlightSource {
 		if (s.show() == Show.OFF || !(player.level() instanceof ServerLevel level)) return out;
 		Vec3 me = player.position();
 		Set<BlockPos> seen = new HashSet<>(); // overlapping halls: one highlight per chest, or two colours would z-fight
-		// getEntitiesOfClass only sees loaded chunks: it never loads one
-		for (CopperGolem golem : level.getEntitiesOfClass(CopperGolem.class, player.getBoundingBox().inflate(SEARCH))) {
+		// halls come from the registry (the golem can be anywhere); ServerLevel.getEntity only sees loaded chunks, it never loads one
+		for (AutoSorters.Entry e : AutoSorters.near(level, new AABB(me, me).inflate(s.range()), null)) {
+			AABB box = e.box();
+			if (distanceTo(box, me) > s.range()) continue; // within range of the hall: the whole hall shows
+			if (!(level.getEntity(e.golem()) instanceof CopperGolem golem) || !golem.isAlive()) continue;
 			GolemData data = GolemData.get(golem);
 			if (!ChestSorterProfession.ID.equals(data.profession) || !data.autoSort) continue;
-			AABB box = CleanerLogic.box(data);
 			// a hall that is not fully loaded is skipped: StoragePlan.get would scan and could sync a plan from partial data
-			if (box == null || !box.inflate(s.range()).contains(me) || !StoragePlan.areaLoaded(level, box)) continue;
+			if (!StoragePlan.areaLoaded(level, box)) continue;
 			View v = StoragePlan.get(level, golem);
 			if (!v.planned()) continue;
 			for (BlockView b : v.blocks()) {
 				for (ChestView c : b.chests()) {
 					if (s.category() >= 0 && c.cat() != s.category()) continue;
 					int color = colorOf(c, s.show());
-					add(out, seen, level, Highlight.block(c.pos(), color, true), me, s.range());
+					add(out, seen, Highlight.block(c.pos(), color, true));
 					BlockPos other = otherHalf(level, c.pos());
-					if (other != null) add(out, seen, level, Highlight.block(other, color, true), me, s.range());
+					if (other != null) add(out, seen, Highlight.block(other, color, true));
 				}
 			}
 		}
 		return out;
 	}
 
-	/** Range is checked here (one pass, no highlights built for far chests); the service filters again, which is cheap. */
-	private static void add(List<Highlight> out, Set<BlockPos> seen, ServerLevel level, Highlight h, Vec3 me, double range) {
-		if (Highlights.inRange(h, me, range) && seen.add(h.a())) out.add(h);
+	/** Distance from {@code p} to the nearest point of {@code box} (0 inside). */
+	static double distanceTo(AABB box, Vec3 p) {
+		double dx = Math.max(Math.max(box.minX - p.x, 0), p.x - box.maxX);
+		double dy = Math.max(Math.max(box.minY - p.y, 0), p.y - box.maxY);
+		double dz = Math.max(Math.max(box.minZ - p.z, 0), p.z - box.maxZ);
+		return Math.sqrt(dx * dx + dy * dy + dz * dz);
+	}
+
+	private static void add(List<Highlight> out, Set<BlockPos> seen, Highlight h) {
+		if (seen.add(h.a())) out.add(h);
 	}
 
 	/** The other half of a double chest at {@code pos} (the plan lists only one half), or null. */

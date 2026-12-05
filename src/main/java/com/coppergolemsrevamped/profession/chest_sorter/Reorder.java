@@ -108,15 +108,9 @@ final class Reorder {
 		if (box == null) return Foreign.NONE;
 		Set<Long> inputs = new HashSet<>();
 		List<AABB> areas = new ArrayList<>();
-		for (CopperGolem o : level.getEntitiesOfClass(CopperGolem.class, box.inflate(80))) {
-			if (o == golem) continue;
-			GolemData od = GolemData.get(o);
-			if (!ChestSorterProfession.ID.equals(od.profession) || !od.autoSort) continue;
-			AABB ob = CleanerLogic.box(od);
-			if (ob == null || !ob.intersects(box.inflate(1))) continue;
-			BlockPos in = od.assignments.get(ChestSorterProfession.INPUT);
-			if (in != null) inputs.add(in.asLong());
-			areas.add(ob);
+		for (AutoSorters.Entry o : AutoSorters.near(level, box.inflate(1), golem.getUUID())) {
+			if (o.input() != null) inputs.add(o.input().asLong());
+			areas.add(o.box());
 		}
 		return inputs.isEmpty() && areas.isEmpty() ? Foreign.NONE : new Foreign(inputs, areas);
 	}

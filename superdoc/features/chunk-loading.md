@@ -60,6 +60,10 @@ blocks apart (beyond the ticket's loaded ring), loaded distant chunks again and 
 Which chunks are loaded around a golem: the ticket (level 30) makes chunks up to 3 away from the golem's chunk FULL
 (level 33 = `ChunkLevel#FULL_CHUNK_LEVEL`), i.e. a 7x7 area; targets inside it are always available.
 
+Far assignments (no assignment range, assign-mode.md) are covered by `TransporterTest:farOutputLoadedIsDelivered` and
+`farOutputUnloadedIsDelivered`: output chest 80 blocks away along a stone strip, delivered whether its chunks are forced loaded
+(`approach` paths with the navigation's range) or unloaded when the golem sets off (`walkTowards`).
+
 ## Why this API
 
 `TicketType` in 26.3 is a record registered in `BuiltInRegistries.TICKET_TYPE`; its public constructor

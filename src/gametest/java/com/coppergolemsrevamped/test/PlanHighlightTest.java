@@ -9,6 +9,7 @@ import com.coppergolemsrevamped.highlight.HighlightSettings;
 import com.coppergolemsrevamped.highlight.HighlightSettings.Show;
 import com.coppergolemsrevamped.highlight.Highlights;
 import com.coppergolemsrevamped.highlight.PlanHighlights;
+import com.coppergolemsrevamped.profession.chest_sorter.AutoSorters;
 import com.coppergolemsrevamped.profession.chest_sorter.ChestSorterProfession;
 import com.coppergolemsrevamped.profession.chest_sorter.StorageCategories;
 import com.mojang.serialization.JsonOps;
@@ -74,6 +75,7 @@ public class PlanHighlightTest {
 		data.storage.plan.put(helper.absolutePos(DIRT_CHEST).asLong(), StoragePlanData.code(3, 0));
 		data.storage.plan.put(helper.absolutePos(EMPTY_CHEST).asLong(), StoragePlanData.code(1, 0));
 		GolemData.save(golem, data);
+		AutoSorters.refresh(helper.getLevel(), golem, data); // normally done by the golem's tick
 	}
 
 	private static int colorAt(List<Highlight> hs, GameTestHelper helper, BlockPos rel) {
@@ -95,7 +97,9 @@ public class PlanHighlightTest {
 	public void categoriesShowOneHighlightPerChestInRangeInTheCategoryColour(GameTestHelper helper) {
 		hall(helper);
 		List<Highlight> hs = collect(player(helper, new Vec3(4, 1, 3)), Show.CATEGORIES, 16, -1);
-		helper.assertTrue(hs.size() == 4, "four chests (the input chest is not part of the plan): " + hs.size());
+		// neighbouring tests' halls (registered golems of finished tests) may lie within the range of the player: count this test's own
+		long own = hs.stream().filter(h -> helper.getBounds().contains(h.a().getX(), h.a().getY(), h.a().getZ())).count();
+		helper.assertTrue(own == 4, "four chests (the input chest is not part of the plan): " + own);
 		helper.assertTrue(colorAt(hs, helper, STONE_CHEST) == dye(0), "stone colour");
 		helper.assertTrue(colorAt(hs, helper, DIRT_CHEST) == dye(3), "earth colour");
 		helper.assertTrue(colorAt(hs, helper, EMPTY_CHEST) == dye(1), "wood colour");
@@ -126,13 +130,16 @@ public class PlanHighlightTest {
 		helper.succeed();
 	}
 
+	/** The range decides how close the player must be to the area; then every chest shows, however far from the player. */
 	@GameTest
-	public void rangeExcludesFarChests(GameTestHelper helper) {
+	public void withinRangeOfTheAreaEveryChestShowsBeyondNone(GameTestHelper helper) {
 		hall(helper);
-		// the player stands left of the hall (the area inflated by the range still contains it); the dirt chest is 5.5 blocks away
-		List<Highlight> hs = collect(player(helper, new Vec3(0.5, 1, 3)), Show.CATEGORIES, 4, -1);
-		helper.assertTrue(colorAt(hs, helper, DIRT_CHEST) == 0, "far chest excluded");
-		helper.assertTrue(colorAt(hs, helper, STONE_CHEST) != 0 && colorAt(hs, helper, EMPTY_CHEST) != 0, "near chests kept");
+		// the player stands left of the hall (3 blocks from the area box); the dirt chest is 5.5 blocks away, beyond the range of 4
+		List<Highlight> hs = collect(player(helper, new Vec3(-0.5, 1, 3)), Show.CATEGORIES, 4, -1);
+		helper.assertTrue(colorAt(hs, helper, DIRT_CHEST) != 0, "far chest shown too");
+		helper.assertTrue(colorAt(hs, helper, STONE_CHEST) != 0 && colorAt(hs, helper, EMPTY_CHEST) != 0, "near chests shown");
+		List<Highlight> none = collect(player(helper, new Vec3(-5.5, 1, 3)), Show.CATEGORIES, 4, -1);
+		helper.assertTrue(colorAt(none, helper, DIRT_CHEST) == 0 && colorAt(none, helper, STONE_CHEST) == 0, "beyond the range of the area: nothing");
 		helper.succeed();
 	}
 
@@ -201,6 +208,24 @@ public class PlanHighlightTest {
 		obj.addProperty("category", 99);
 		helper.assertTrue(HighlightSettings.CODEC.parse(JsonOps.INSTANCE, obj).getOrThrow().category() == -1, "99 decodes to all");
 		helper.assertTrue(HighlightCommand.describe(new HighlightSettings(Show.STATUS, 8, true, false, 99)).contains("category all"), "describe is bounds-safe");
+		helper.succeed();
+	}
+
+	/**
+	 * The halls come from the registry, not from an entity scan around the player: a golem far above its hall (assignments have
+	 * no range limit) still gets its hall highlighted, and an entry that was not refreshed for EXPIRY ticks no longer counts.
+	 */
+	@GameTest
+	public void hallIsFoundWhereverItsGolemIsAndEntriesExpire(GameTestHelper helper) {
+		hall(helper);
+		CopperGolem golem = helper.getLevel().getEntitiesOfClass(CopperGolem.class, helper.getBounds().inflate(2)).get(0);
+		golem.setPos(golem.getX(), golem.getY() + 150, golem.getZ());
+		ServerPlayer p = player(helper, new Vec3(4, 1, 3));
+		helper.assertTrue(!collect(p, Show.CATEGORIES, 16, -1).isEmpty(), "hall found with its golem 150 blocks away");
+		AutoSorters.remove(golem);
+		helper.assertTrue(collect(p, Show.CATEGORIES, 16, -1).isEmpty(), "a removed entry gives nothing");
+		AutoSorters.refresh(helper.getLevel(), golem, GolemData.get(golem));
+		helper.assertTrue(AutoSorters.near(helper.getLevel(), helper.getBounds().inflate(2), null).size() >= 1, "re-registered");
 		helper.succeed();
 	}
 }

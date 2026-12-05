@@ -171,7 +171,7 @@ public class HighlightTest {
 	}
 
 	@GameTest
-	public void updateLoopFiltersByRangeAndAppliesWalls(GameTestHelper helper) {
+	public void updateLoopLeavesRangeToTheSourcesAndAppliesWalls(GameTestHelper helper) {
 		ServerPlayer p = player(helper);
 		Vec3 pos = p.position();
 		BlockPos near = BlockPos.containing(pos).offset(3, 0, 0), far = BlockPos.containing(pos).offset(20, 0, 0);
@@ -183,7 +183,7 @@ public class HighlightTest {
 		HighlightSettings.set(p, new HighlightSettings(Show.CATEGORIES, 8, false, false, -1));
 		Highlights.update(p);
 		List<Highlight> w = Highlights.wanted(p);
-		helper.assertTrue(w.size() == 1 && w.get(0).a().equals(near) && !w.get(0).throughWalls(), "only the near one, not through walls: " + w);
+		helper.assertTrue(w.size() == 2 && !w.get(0).throughWalls() && !w.get(1).throughWalls(), "both kept (the source decides the range), not through walls: " + w);
 		HighlightSettings.set(p, HighlightSettings.get(p).with(Show.OFF, 8, false, false));
 		Highlights.update(p);
 		helper.assertTrue(Highlights.wanted(p).isEmpty() && Highlights.sent(p).isEmpty(), "Off clears");

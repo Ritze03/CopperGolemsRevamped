@@ -57,7 +57,7 @@ outline walk was removed at the user's request ("remove the walking around the m
   and the 30 s timeout still applies.
 - Timeout 30 s (600 ticks, `AssignMode.TIMEOUT_TICKS`), checked on click and every server tick (the
   player gets "Assignment timed out."). The first AREA click restarts the timer.
-- Range: golem position to block centre <= 32 blocks (`AssignMode.MAX_RANGE`), for each AREA corner.
+- No range limit: a target (and each AREA corner) can be any distance from the golem. The AREA size cap (64 per axis) stays.
 - Cancelled automatically if the golem is dead, removed or in another dimension, or if its profession
   id differs from arming time.
 - Pending state is dropped on player disconnect and cleared on `ServerLifecycleEvents.SERVER_STOPPING`
@@ -67,11 +67,15 @@ outline walk was removed at the user's request ("remove the walking around the m
 
 - `AssignMode:init` registers `UseBlockCallback.EVENT`, `ServerTickEvents.END_SERVER_TICK`,
   `ServerPlayConnectionEvents.DISCONNECT`, `ServerLifecycleEvents.SERVER_STOPPING`.
-- `AssignMode:arm`; pure helpers `AssignMode:areaFits`, `AssignMode:clampCorner`, `AssignMode:inRange`, `AssignMode:matches`.
+- `AssignMode:arm`; pure helpers `AssignMode:areaFits`, `AssignMode:clampCorner`, `AssignMode:matches`.
 
 ## Why
 
-- 32 blocks = the vanilla copper golem container search radius; farther targets would not match
-  what a golem can find with vanilla logic.
+- No assignment range, user request: "There should be no max range for selecting stuff with the golem (right now 32
+  blocks)". (The old limit was the vanilla container search radius, which our professions do not use.) Consequences: the
+  Auto-sort registry (`AutoSorters`, highlights.md / storage-plan.md) replaces entity scans around the golem; the confirmation
+  walk after a block click is skipped when the block is more than `AssignMode.CONFIRM_WALK_MAX` (32) blocks away
+  horizontally, so a click never sends the golem across the world; far targets are reached as in chunk-loading.md
+  ("Unloaded targets"): the Transporter walks there, other professions wait until the target is loaded.
 - Server-side only: the server holds all state. The server consuming the click means the chest menu
   never opens; the client only plays the arm swing.

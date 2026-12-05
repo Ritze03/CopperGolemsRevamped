@@ -219,9 +219,9 @@ public final class Highlights {
 		if (s.show() != Show.OFF && !SOURCES.isEmpty()) {
 			List<Highlight> plan = new ArrayList<>();
 			for (PlanHighlightSource src : SOURCES) plan.addAll(src.collect(player, s));
-			List<Highlight> inRange = filterRange(plan, player.position(), s.range());
-			inRange.replaceAll(h -> h.withThroughWalls(s.throughWalls()));
-			put(player, PLAN, inRange);
+			// no per-highlight range filter: the sources apply the range to the whole hall (the entity cap still applies)
+			plan.replaceAll(h -> h.withThroughWalls(s.throughWalls()));
+			put(player, PLAN, plan);
 		} else {
 			STATES.computeIfPresent(player.getUUID(), (k, v) -> {
 				v.channels.remove(PLAN);

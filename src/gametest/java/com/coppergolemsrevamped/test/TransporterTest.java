@@ -325,4 +325,60 @@ public class TransporterTest {
 			helper.assertTrue(TransporterLogic.isEmpty(TransporterLogic.carry(GolemData.get(golem))), "carry not empty: " + GolemData.get(golem).items);
 		});
 	}
+
+	/**
+	 * No assignment range: chest B is 80 blocks from the golem (a stone strip high above the other tests, so the walk crosses
+	 * nothing of theirs). With {@code forced} its chunks are held loaded the whole time (the golem paths to a loaded chest
+	 * with the navigation's own range); without, they are unloaded when the golem sets off (it walks towards them, see
+	 * chunk-loading.md) and load as it gets near. Either way the load is delivered.
+	 */
+	private void farDelivery(GameTestHelper helper, boolean forced) {
+		net.minecraft.server.level.ServerLevel level = helper.getLevel();
+		int top = 60; // relative height of the strip
+		BlockPos a = new BlockPos(1, top + 1, 3);
+		BlockPos b = new BlockPos(81, top + 1, 3);
+		java.util.List<net.minecraft.world.level.ChunkPos> chunks = new java.util.ArrayList<>();
+		for (int x = 0; x <= 83; x++) {
+			for (int z = 1; z <= 5; z++) {
+				BlockPos p = helper.absolutePos(new BlockPos(x, top, z));
+				level.setBlock(p, Blocks.STONE.defaultBlockState(), 3);
+				net.minecraft.world.level.ChunkPos cp = net.minecraft.world.level.ChunkPos.containing(p);
+				if (!chunks.contains(cp)) chunks.add(cp);
+			}
+		}
+		helper.setBlock(a, Blocks.CHEST);
+		helper.setBlock(b, Blocks.CHEST);
+		helper.getBlockEntity(a, ChestBlockEntity.class).setItem(0, new ItemStack(Items.COBBLESTONE, 8));
+		if (forced) for (var cp : chunks) level.setChunkForced(cp.x(), cp.z(), true);
+
+		CopperGolem golem = helper.spawn(EntityTypes.COPPER_GOLEM, new BlockPos(2, top + 1, 3));
+		GolemService.changeProfession(level, golem, CopperGolemsRevamped.id("transporter"));
+		@SuppressWarnings("removal")
+		net.minecraft.server.level.ServerPlayer player = helper.makeMockServerPlayerInLevel();
+		player.setPos(helper.absoluteVec(new Vec3(2, top + 1, 3)));
+		com.coppergolemsrevamped.assign.AssignMode.arm(player, golem, "input");
+		helper.assertTrue(com.coppergolemsrevamped.assign.AssignMode.onClick(player, helper.absolutePos(a)), "input click");
+		com.coppergolemsrevamped.assign.AssignMode.arm(player, golem, "output");
+		helper.assertTrue(com.coppergolemsrevamped.assign.AssignMode.onClick(player, helper.absolutePos(b)), "output click");
+		helper.assertTrue(helper.absolutePos(b).equals(GolemData.get(golem).assignments.get("output")), "an 80 block far output must be accepted");
+		com.coppergolemsrevamped.ai.WalkTo.cancel(golem);
+
+		helper.succeedWhen(() -> {
+			int n = 0;
+			net.minecraft.world.level.block.entity.BlockEntity be = level.getBlockEntity(helper.absolutePos(b));
+			if (be instanceof ChestBlockEntity c) for (int i = 0; i < c.getContainerSize(); i++) n += c.getItem(i).getCount();
+			helper.assertTrue(n == 8, "far chest holds " + n + " of 8 (golem at " + golem.blockPosition() + ", status " + TransporterLogic.status(golem) + ")");
+			if (forced) for (var cp : chunks) level.setChunkForced(cp.x(), cp.z(), false);
+		});
+	}
+
+	@GameTest(maxTicks = 3000)
+	public void farOutputLoadedIsDelivered(GameTestHelper helper) {
+		farDelivery(helper, true);
+	}
+
+	@GameTest(maxTicks = 3000)
+	public void farOutputUnloadedIsDelivered(GameTestHelper helper) {
+		farDelivery(helper, false);
+	}
 }

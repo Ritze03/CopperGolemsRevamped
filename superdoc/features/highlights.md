@@ -35,8 +35,8 @@ Roles that can overlap use different `inflate` values so cubes never z-fight: pl
   empty clears it. `Highlights.clear(player, channel)`.
 - `Highlights.flash(player, Collection<Highlight>, ticks)`: timed, in the `"flash"` channel; re-flashing renews it.
 - `Highlights.registerSource(PlanHighlightSource)`: `List<Highlight> collect(ServerPlayer, HighlightSettings)`, called every
-  10 ticks per player whose Show is not Off. The source decides what is in an area; the service keeps what is within
-  `range` blocks and applies the player's through-walls setting. With no source registered the Show modes show nothing
+  10 ticks per player whose Show is not Off. The source decides what is shown and applies the range itself (the plan source: the whole hall when the player is
+  within `range` of its area); the service applies only the entity cap and the player's through-walls setting. With no source registered the Show modes show nothing
   (the sorter's storage plan registers one).
 - Pure helpers (tested): `diff(sent, wanted)`, `cap(all, maxEntities, from)`, `inRange`, `filterRange`.
 - State for tests: `wanted(player)`, `sent(player)`, `sentEntityCount(player)`, `sync(player)`, `update(player)`.
@@ -50,7 +50,7 @@ is cleared AND a remove packet for every sent id goes out (a same-dimension resp
 entities would stay as ghosts); the Fabric respawn and level-change events trigger this at once. The update loop skips a
 player with highlights Off, no debug and nothing wanted or sent. The settings attachment is registered in the mod
 initializer (`HighlightSettings:init`), before the first player's data is read.
-Range: spherical, distance to the NEAREST point of the highlighted blocks, so a big area counts when any part is in range.
+Range: spherical, distance to the NEAREST point of the highlighted blocks (Show flash, debug) or of the storage area (plan: then the whole area shows).
 
 ## Settings (`highlight/HighlightSettings`)
 
@@ -61,7 +61,7 @@ respawn (`HighlightSettings.ATTACHMENT`); the codec is lenient and snaps the ran
 ## Command and dialog (`highlight/HighlightCommand`)
 
 `/coppergolem` (alias `/cg`, permission level 0) opens a vanilla dialog (`ServerPlayer#openDialog`), built from dialog
-JSON: single option Show, single option Category (All + the 13 category names), number range Range 4-32 step 2, booleans Through walls and Debug mode, buttons Save / Cancel.
+JSON: single option Show, single option Category (All + the 13 category names), number range "Range (distance to a storage area)" 4-32 step 2, booleans Through walls and Debug mode, buttons Save / Cancel.
 Initial values are the current settings.
 Save is `dynamic/run_command` with the template `coppergolem set all $(show) range $(range) walls $(walls) debug $(debug) category $(category)` (a template without the trailing `category <v>` still works and keeps the stored category);
 the command runs as the player, so no custom payload or mixin is needed. By hand: `/coppergolem set show|range|walls|debug|category <value>`
@@ -72,17 +72,21 @@ shows a confirmation screen for a command from a click event only when it fails 
 
 ## Show modes: Categories and Sorting status (`highlight/PlanHighlights`)
 
-The `PlanHighlightSource` registered in `Highlights:init`. For a player with Show not Off it takes every Chest Sorter golem
-with Auto sort within 128 blocks (`getEntitiesOfClass`: loaded chunks only, so it never loads one) whose area box inflated by
-the player's range contains the player, reads `StoragePlan.get` (cached 10 ticks) and outlines each chest within range, always
+The `PlanHighlightSource` registered in `Highlights:init`. For a player with Show not Off it takes every Auto-sort Chest
+Sorter hall from the registry `profession/chest_sorter/AutoSorters` (golem UUID to dimension, area box, input; refreshed by
+`ChestSorterLogic:tick`, dropped after `AutoSorters.EXPIRY` ticks without a refresh) whose area box is within the player's
+range (`PlanHighlights:distanceTo`, 0 inside), looks the golem up by UUID (`ServerLevel#getEntity`: loaded chunks only, so it
+never loads one), reads `StoragePlan.get` (cached 10 ticks) and outlines ALL chests of the hall, always
 as a BLOCK highlight (the service applies the through-walls setting). The category setting (not -1) keeps only that category's chests.
 A golem whose area (plus margin) is not fully loaded is skipped before `get` is called, because `get` goes through
 `ChestSorterLogic:destinations`, which syncs (creates or repairs) the plan when Auto sort is on; with the area loaded that
 is the same thing the golem does itself. A golem with no plan shows nothing.
 Both halves of a double chest are outlined (the plan lists one). Overlapping halls (two sorters sharing an area) emit each
 position once (first golem wins), so two colours never z-fight.
-Bound: 128 = input chest within 32 of the golem's assignment reach + area up to 64 + player range up to 32. A golem led far
-away from its hall (beyond that) leaves the hall without highlights.
+Why a registry: assignments have no range limit (assign-mode.md), so the golem can be anywhere relative to its hall and an
+entity scan around the player or the hall would miss it. The same registry serves `Reorder:foreign`.
+Why the whole hall: user request, "The range slider should decide, how far away from the area the player can be, until it
+renders the whole area." So the Range setting is the distance to the area, not to each chest.
 Side effect, accepted: the highlight path calls `StoragePlan.get` -> `destinations` -> `sync` even for frozen, paused or
 Follow golems, and that updates `seenItems` and may create or repair the plan. The menu's paint and replan do the same.
 

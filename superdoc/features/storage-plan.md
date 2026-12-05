@@ -165,7 +165,7 @@ changed."
   where it is; crossed spills are not "fixed" back and forth. A constant feed into the input (a hopper) starves reordering by
   design: the input always has priority.
 - **One golem per hall**: chests that are another Auto-sort Chest Sorter's input, or inside its area, are never reordered
-  (neither source nor target, `Reorder.Foreign`, found with `getEntitiesOfClass` at each scan), because two plans would move
+  (neither source nor target, `Reorder.Foreign`, found through the `AutoSorters` registry at each scan (a golem can be anywhere, assignments have no range limit)), because two plans would move
   items back and forth. Normal sorting is not affected.
 - **Counter**: `StoragePlan.misplacedStacks(level, golem)` = stacks that could move now (stacks with nowhere to go are not
   counted, they would never finish), cached `VIEW_TICKS` (also dropped when the golem's own sync changes the plan, `StoragePlanData.revision`), skips unreachable-blocked chests. The Status tab shows "Reordering: N stacks left" during a trip (not while returning items).

@@ -77,6 +77,7 @@ public final class ChestSorterLogic {
 	/** Drops this golem's transient state ({@link com.coppergolemsrevamped.profession.Profession.Forget}). */
 	public static void forget(CopperGolem golem) {
 		STATES.remove(golem);
+		AutoSorters.remove(golem);
 	}
 
 	/**
@@ -94,6 +95,7 @@ public final class ChestSorterLogic {
 	}
 
 	public static void tick(ServerLevel level, CopperGolem golem, GolemData data) {
+		AutoSorters.refresh(level, golem, data); // before the cooldown: the registry entry must not lapse while waiting
 		State s = STATES.computeIfAbsent(golem, g -> new State());
 		if (s.cooldown > 0) {
 			s.cooldown--;

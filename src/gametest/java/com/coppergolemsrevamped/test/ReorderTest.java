@@ -327,6 +327,7 @@ public class ReorderTest {
 		od.assignments.put("area_b", helper.absolutePos(new BlockPos(6, 0, 2)));
 		od.autoSort = true;
 		GolemData.save(other, od);
+		com.coppergolemsrevamped.profession.chest_sorter.AutoSorters.refresh(helper.getLevel(), other, od); // normally done by its tick
 		StoragePlan.invalidate(golem);
 		helper.assertTrue(StoragePlan.misplacedStacks(helper.getLevel(), golem) == 0, "with the other golem: " + StoragePlan.misplacedStacks(helper.getLevel(), golem));
 		helper.succeed();

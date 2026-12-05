@@ -40,9 +40,9 @@ import net.minecraft.world.phys.Vec3;
  * Server-side only; see superdoc/features/assign-mode.md.
  */
 public final class AssignMode {
-	/** Vanilla copper golem search radius. */
-	public static final double MAX_RANGE = 32;
 	public static final int TIMEOUT_TICKS = 600;
+	/** Horizontal distance up to which a block assignment makes the golem walk to the block as confirmation. */
+	public static final double CONFIRM_WALK_MAX = 32;
 
 	private AssignMode() {}
 
@@ -128,10 +128,6 @@ public final class AssignMode {
 			msg(player, "That is not " + prompt(spec.kind(), p.first != null) + ".");
 			return;
 		}
-		if (!inRange(p.golem.position(), pos)) {
-			msg(player, "Too far from the golem (max " + (int) MAX_RANGE + " blocks).");
-			return;
-		}
 		String label = spec.label().getString();
 		if (spec.kind() == Kind.AREA) {
 			if (p.first == null) {
@@ -153,8 +149,10 @@ public final class AssignMode {
 			msg(player, label + " set to " + fmt(pos));
 		}
 		GolemData.save(p.golem, data);
-		// visual confirmation: walk next to the block (areas get none, user request)
-		if (spec.kind() != Kind.AREA && p.golem.level() instanceof ServerLevel level) {
+		// visual confirmation: walk next to the block (areas get none, user request). Not for a far block: there is no assignment
+		// range, and a golem sent across the world just to confirm a click would leave its work for nothing.
+		if (spec.kind() != Kind.AREA && p.golem.level() instanceof ServerLevel level
+			&& Math.hypot(p.golem.getX() - pos.getX() - 0.5, p.golem.getZ() - pos.getZ() - 0.5) <= CONFIRM_WALK_MAX) {
 			WalkTo.toBlock(level, p.golem, pos);
 		}
 		PENDING.remove(id);
@@ -191,10 +189,6 @@ public final class AssignMode {
 		return new BlockPos(first.getX() + cx, second.getY(), first.getZ() + cz);
 	}
 
-	/** Distance from the golem to the block centre is at most {@link #MAX_RANGE}. */
-	public static boolean inRange(Vec3 golemPos, BlockPos pos) {
-		return golemPos.distanceToSqr(Vec3.atCenterOf(pos)) <= MAX_RANGE * MAX_RANGE;
-	}
 
 	public static boolean matches(Kind kind, BlockState state) {
 		return switch (kind) {
