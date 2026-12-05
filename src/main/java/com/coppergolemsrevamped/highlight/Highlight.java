@@ -1,15 +1,22 @@
 package com.coppergolemsrevamped.highlight;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
 
 /**
  * One thing to draw for a player: a block outline, a box (area) outline, a dot or a text line. Value-equal highlights
  * are the same entity(ies) on the client, which is what makes {@link Highlights#diff} cheap. {@code argb} is the glow
  * colour (through walls) or is matched to the nearest stained glass (not through walls). For a TEXT highlight
- * {@code text} is the line (drawn in {@code argb}) and {@code a} the block it floats over; for a BOX {@code a}/{@code b} are the two corner
+ * {@code text} is the line (drawn in {@code argb}) and {@code a} the block it floats over (or {@code at}, the exact point, when set); for a BOX {@code a}/{@code b} are the two corner
  * blocks (any order, both inclusive).
  */
-public record Highlight(Kind kind, BlockPos a, BlockPos b, int argb, String text, boolean throughWalls, double inflate) {
+public record Highlight(Kind kind, BlockPos a, BlockPos b, int argb, String text, boolean throughWalls, double inflate, @Nullable Vec3 at) {
+	/** Without a text position override. */
+	public Highlight(Kind kind, BlockPos a, BlockPos b, int argb, String text, boolean throughWalls, double inflate) {
+		this(kind, a, b, argb, text, throughWalls, inflate, null);
+	}
+
 	public enum Kind { BLOCK, BOX, DOT, TEXT }
 
 	/** Default cube growth (blocks) of a BLOCK outline; roles that can overlap use different values so they never z-fight. */
@@ -36,6 +43,12 @@ public record Highlight(Kind kind, BlockPos a, BlockPos b, int argb, String text
 	/** A text line, billboarded towards the viewer, floating at the centre of {@code pos}. */
 	public static Highlight text(BlockPos pos, String text, int argb) {
 		return new Highlight(Kind.TEXT, pos.immutable(), pos.immutable(), argb, text, true, INFLATE);
+	}
+
+	/** A text line floating at the exact point {@code at} (the storage labels centre on a whole run). */
+	public static Highlight text(Vec3 at, String text, int argb) {
+		BlockPos p = BlockPos.containing(at);
+		return new Highlight(Kind.TEXT, p, p, argb, text, true, INFLATE, at);
 	}
 
 	public Highlight withThroughWalls(boolean walls) {

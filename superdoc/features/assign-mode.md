@@ -29,7 +29,7 @@ for the golem API.
   [cleaner.md](cleaner.md)). Each profession's limit is its `AssignSpec` `maxSize`. `AssignMode:areaFits` is the pure
   size check (still used by tests and logic that re-validates stored areas).
   Why capped: user decision, "cap out at the max size ... rather than decline the area".
-- Wrong block, out of range: message, stays armed.
+- Wrong block: message, stays armed.
 
 ## Walk-to (visual confirmation)
 
@@ -49,9 +49,12 @@ Show button. It should just highlight the area." It only flashes the target ([hi
 ## Cancel / timeout / range
 
 - Sneak + right-click on a block: cancel. This is a `UseBlockCallback`, so sneak-clicking air does nothing
-  and the 30 s timeout still applies.
-- Timeout 30 s (600 ticks, `AssignMode.TIMEOUT_TICKS`), checked on click and every server tick (the
-  player gets "Assignment timed out."). The first AREA click restarts the timer.
+  and the timeout still applies.
+- Timeout 5 min (6000 ticks, `AssignMode.TIMEOUT_TICKS`), checked on click and every server tick (the
+  player gets "Assignment timed out."). The first AREA click restarts the timer. An action bar reminder repeats every 40 ticks while armed.
+  Why 5 min: no assignment range, so a far target may need a walk on foot before it can be clicked (the old 30 s made that impossible).
+- A block more than 32 blocks from a non-Transporter golem prints "N blocks away - works while that area is loaded (only the Transporter
+  walks there)."; far targets of the other professions are waited for, see [chunk-loading.md](chunk-loading.md).
 - No range limit: a target (and each AREA corner) can be any distance from the golem. The AREA size cap (64 per axis) stays.
 - Cancelled automatically if the golem is dead, removed or in another dimension, or if its profession
   id differs from arming time.

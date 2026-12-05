@@ -158,7 +158,7 @@ public class ChunkLoadTest {
 	 * It takes from A (B's room is checked once B is loaded) and walks towards B; walled in, it cannot leave the test.
 	 * The old code read B every retry, which loaded its chunk synchronously.
 	 */
-	@GameTest(maxTicks = 200)
+	@GameTest(maxTicks = 600)
 	public void unloadedTargetIsNeverLoaded(GameTestHelper helper) {
 		ServerLevel level = helper.getLevel();
 		for (int x = 0; x < 8; x++) for (int z = 0; z < 8; z++) helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
@@ -183,11 +183,11 @@ public class ChunkLoadTest {
 		GolemData.save(golem, data);
 
 		helper.onEachTick(() -> helper.assertFalse(level.hasChunkAt(far), "the golem loaded the far chunk"));
-		helper.runAfterDelay(120, () -> {
+		helper.runAfterDelay(450, () -> {
 			helper.assertTrue(TransporterLogic.carry(GolemData.get(golem)).stream().anyMatch(s -> s.is(Items.COBBLESTONE)),
 				"the golem should have taken from A to carry it towards the far chest B");
 			String status = TransporterLogic.status(golem);
-			helper.assertTrue(status != null && status.contains("too far"), "B is 4096 blocks away: expected the give-up status, got: " + status);
+			helper.assertTrue(status != null && status.contains("no path"), "B is 4096 blocks away and the golem walled in: expected the no-progress give-up status, got: " + status);
 			helper.succeed();
 		});
 	}

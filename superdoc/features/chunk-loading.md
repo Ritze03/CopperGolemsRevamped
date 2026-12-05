@@ -48,7 +48,7 @@ their area scans; `GolemService:prefillSpawnChest`, `Interact:canStand` and the 
   several targets at once (field + chests, area + chests); walking to a far chest would unload the field and walk back,
   over and over.
 
-- The Transporter's far walk gives up: more than 256 blocks away, or no 2-block progress in 200 ticks, then a 1200-tick
+- The Transporter's far walk gives up: no 2-block progress in 200 ticks (no distance limit), then a 1200-tick
   wait near the last good position and a retry (`TransporterLogic:farGiveUp`, see [transporter.md](transporter.md)). Why:
   the ticket follows the golem, so an endless walk without a path dragged a golem (and loaded chunks) off into the world.
 
@@ -63,6 +63,15 @@ Which chunks are loaded around a golem: the ticket (level 30) makes chunks up to
 Far assignments (no assignment range, assign-mode.md) are covered by `TransporterTest:farOutputLoadedIsDelivered` and
 `farOutputUnloadedIsDelivered`: output chest 80 blocks away along a stone strip, delivered whether its chunks are forced loaded
 (`approach` paths with the navigation's range) or unloaded when the golem sets off (`walkTowards`).
+
+## Far assignments: costs (no assignment range)
+
+- A long Transporter route moves the radius-3 ticket along with the golem: chunks load and unload as it walks (churn), and the first
+  trip through ungenerated terrain generates it. The give-up rule above is what stops an endless walk.
+- A Chest Sorter's `keepArea` tickets are placed at the hall wherever it is, so a hall far from the golem and from any player is kept
+  loaded as long as the golem lives with Auto sort on (up to 36 chunks per hall).
+- Non-Transporter professions never walk to an unloaded target: status "Waiting: target not loaded" (`ProfessionStatus`), and assigning
+  a block more than 32 blocks away to one of them prints a chat note.
 
 ## Why this API
 
@@ -105,7 +114,7 @@ only: after a restart the first golem tick re-adds the ticket, nothing needs sav
 `TicketStorage.CODEC` round trip of our ticket type (the restart case; a real restart cannot be a GameTest), and
 `unloadedTargetIsNeverLoaded` (a Transporter whose chest B is 4096 blocks away: `containerAt` reports it missing, the far
 chunk is never loaded on any tick, the golem takes from A and heads for B; walled in with glass so it stays inside its
-own test, see the test-bounds note below; its status reads "too far"), `unreachableFarTargetIsGivenUp` (B about 212 blocks away,
+own test, see the test-bounds note below; its status reads "no path" after ~200 ticks without progress), `unreachableFarTargetIsGivenUp` (B about 212 blocks away,
 golem walled in: after ~200 ticks the status reads "no path" and B's chunk was never loaded) and `golemsDoNotUsePortals`
 (golems in an end and a nether portal block for 100 ticks stay in their dimension; `mixin/EntityMixin` cancels
 `Entity#setAsInsidePortal` for a CopperGolem that is not in Follow mode, so the golem keeps its workplace).

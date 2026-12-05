@@ -10,10 +10,11 @@ import com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.BlockView;
 import com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.ChestView;
 import com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.View;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
+import java.util.UUID;
 import java.util.Set;
 import java.util.List;
 
@@ -35,17 +36,29 @@ import net.minecraft.world.phys.Vec3;
 public final class PlanHighlights implements PlanHighlightSource {
 	public static final int SORTED = 0xFF55FF55, WRONG = 0xFFFF5555, EMPTY = 0xFFAAAAAA, FRESH = 0xFFFFFF55;
 
+	/** Hysteresis: the halls each player was shown, kept until the player is farther than range + {@link #HYSTERESIS} (no flicker at the edge). */
+	static final double HYSTERESIS = 2;
+	private final Map<UUID, Set<UUID>> shownHalls = new HashMap<>();
+
 	@Override
 	public List<Highlight> collect(ServerPlayer player, HighlightSettings s) {
 		List<Highlight> out = new ArrayList<>();
-		if (s.show() == Show.OFF || !(player.level() instanceof ServerLevel level)) return out;
+		if (s.show() == Show.OFF || !(player.level() instanceof ServerLevel level)) {
+			shownHalls.remove(player.getUUID());
+			return out;
+		}
 		Vec3 me = player.position();
-		Set<BlockPos> seen = new HashSet<>();
-		Set<BlockPos> labelSeen = new HashSet<>(); // overlapping halls: one highlight per chest, or two colours would z-fight
+		Set<UUID> was = shownHalls.getOrDefault(player.getUUID(), Set.of());
+		Set<UUID> now = new HashSet<>();
+		Set<BlockPos> seen = new HashSet<>(); // overlapping halls: one highlight per chest, or two colours would z-fight
+		Set<Highlight> labelSeen = new HashSet<>();
+		Set<Long> labelSpots = new HashSet<>();
 		// halls come from the registry (the golem can be anywhere); ServerLevel.getEntity only sees loaded chunks, it never loads one
-		for (AutoSorters.Entry e : AutoSorters.near(level, new AABB(me, me).inflate(s.range()), null)) {
+		for (AutoSorters.Entry e : AutoSorters.near(level, new AABB(me, me).inflate(s.range() + HYSTERESIS), null)) {
 			AABB box = e.box();
-			if (distanceTo(box, me) > s.range()) continue; // within range of the hall: the whole hall shows
+			// within range of the hall: the whole hall shows; once shown it stays until range + HYSTERESIS
+			double d = distanceTo(box, me);
+			if (d > s.range() + (was.contains(e.golem()) ? HYSTERESIS : 0)) continue;
 			if (!(level.getEntity(e.golem()) instanceof CopperGolem golem) || !golem.isAlive()) continue;
 			GolemData data = GolemData.get(golem);
 			if (!ChestSorterProfession.ID.equals(data.profession) || !data.autoSort) continue;
@@ -53,6 +66,7 @@ public final class PlanHighlights implements PlanHighlightSource {
 			if (!StoragePlan.areaLoaded(level, box)) continue;
 			View v = StoragePlan.get(level, golem);
 			if (!v.planned()) continue;
+			now.add(e.golem());
 			for (BlockView b : v.blocks()) {
 				List<ChestView> shown = new ArrayList<>();
 				for (ChestView c : b.chests()) {
@@ -64,56 +78,86 @@ public final class PlanHighlights implements PlanHighlightSource {
 					if (other != null) add(out, seen, Highlight.block(other, color, true));
 				}
 				if (s.labels()) {
-					for (Highlight l : labels(shown, s.show())) if (labelSeen.add(l.a())) out.add(l);
+					for (Highlight l : labels(shown, s.show(), p -> otherHalf(level, p))) {
+						if (!labelSeen.add(l)) continue; // overlapping halls: the same label once
+						Vec3 at = l.at();
+						while (at != null && !labelSpots.add(Math.round(at.x * 4) * 73856093L ^ Math.round(at.y * 4) * 19349663L ^ Math.round(at.z * 4) * 83492791L)) {
+							at = at.add(0, LABEL_NUDGE, 0); // two labels on one spot (two halls): stack them
+						}
+						out.add(at == null || at.equals(l.at()) ? l : Highlight.text(at, l.text(), l.argb()));
+					}
 				}
 			}
 		}
+		if (now.isEmpty()) shownHalls.remove(player.getUUID());
+		else shownHalls.put(player.getUUID(), now);
 		return out;
 	}
 
+	static final double LABEL_NUDGE = 0.3;
+
 	/**
-	 * One text label per contiguous run (chests within two blocks of each other, so both halves of a double chest and plain
-	 * neighbours join) of one sub-category (fresh chests apart) in one block: floating one block above the run's
-	 * bounding-box centre, in the category colour. Text: "Category \u203a Sub-category", "Overflow", "New \u2014 Overflow"; the Sorting
-	 * status mode appends " - N wrong" when the run holds chests with misplaced items.
+	 * One text label per run of one sub-category (fresh chests apart) in one block, where a run is connected by faces (6
+	 * neighbours) over all cells, both halves of a double chest included ({@code otherHalf} may be null). The label floats half a
+	 * block above the centre of the run's whole bounding box, in the category colour. Text: "Category › Sub-category", "Overflow",
+	 * "New — Overflow"; the Sorting status mode appends " · N wrong" when the run holds chests with misplaced items.
 	 */
-	public static List<Highlight> labels(List<ChestView> chests, Show show) {
-		List<Highlight> out = new ArrayList<>();
-		boolean[] done = new boolean[chests.size()];
-		for (int i = 0; i < chests.size(); i++) {
-			if (done[i]) continue;
-			ChestView first = chests.get(i);
-			List<ChestView> run = new ArrayList<>();
-			Deque<Integer> todo = new ArrayDeque<>();
-			todo.add(i);
-			done[i] = true;
-			while (!todo.isEmpty()) {
-				ChestView cur = chests.get(todo.poll());
-				run.add(cur);
-				for (int j = 0; j < chests.size(); j++) {
-					ChestView o = chests.get(j);
-					if (done[j] || o.cat() != first.cat() || o.sub() != first.sub() || o.fresh() != first.fresh()) continue;
-					if (cur.pos().distManhattan(o.pos()) > 2) continue;
-					done[j] = true;
-					todo.add(j);
+	public static List<Highlight> labels(List<ChestView> chests, Show show, java.util.function.Function<BlockPos, BlockPos> otherHalf) {
+		int n = chests.size();
+		Map<BlockPos, Integer> cell = new HashMap<>();
+		List<List<BlockPos>> cells = new ArrayList<>();
+		for (int i = 0; i < n; i++) {
+			List<BlockPos> cs = new ArrayList<>(2);
+			cs.add(chests.get(i).pos());
+			BlockPos o = otherHalf == null ? null : otherHalf.apply(chests.get(i).pos());
+			if (o != null) cs.add(o);
+			cells.add(cs);
+			for (BlockPos c : cs) cell.put(c, i);
+		}
+		int[] parent = new int[n];
+		for (int i = 0; i < n; i++) parent[i] = i;
+		for (int i = 0; i < n; i++) {
+			ChestView a = chests.get(i);
+			for (BlockPos c : cells.get(i)) {
+				for (net.minecraft.core.Direction dir : net.minecraft.core.Direction.values()) {
+					Integer j = cell.get(c.relative(dir));
+					if (j == null) continue;
+					ChestView b = chests.get(j);
+					if (a.cat() == b.cat() && a.sub() == b.sub() && a.fresh() == b.fresh()) parent[find(parent, i)] = find(parent, j);
 				}
 			}
+		}
+		Map<Integer, List<Integer>> runs = new java.util.LinkedHashMap<>();
+		for (int i = 0; i < n; i++) runs.computeIfAbsent(find(parent, i), k -> new ArrayList<>()).add(i);
+		List<Highlight> out = new ArrayList<>();
+		for (List<Integer> run : runs.values()) {
+			ChestView first = chests.get(run.get(0));
 			int x0 = Integer.MAX_VALUE, y1 = Integer.MIN_VALUE, z0 = Integer.MAX_VALUE, x1 = Integer.MIN_VALUE, z1 = Integer.MIN_VALUE;
 			int wrong = 0;
-			for (ChestView c : run) {
-				x0 = Math.min(x0, c.pos().getX());
-				x1 = Math.max(x1, c.pos().getX());
-				z0 = Math.min(z0, c.pos().getZ());
-				z1 = Math.max(z1, c.pos().getZ());
-				y1 = Math.max(y1, c.pos().getY());
-				if (c.status() == StoragePlan.Status.WRONG) wrong++;
+			for (int i : run) {
+				for (BlockPos c : cells.get(i)) {
+					x0 = Math.min(x0, c.getX());
+					x1 = Math.max(x1, c.getX());
+					z0 = Math.min(z0, c.getZ());
+					z1 = Math.max(z1, c.getZ());
+					y1 = Math.max(y1, c.getY());
+				}
+				if (chests.get(i).status() == StoragePlan.Status.WRONG) wrong++;
 			}
 			String text = first.cat() == StorageCategories.OVERFLOW ? (first.fresh() ? "New \u2014 Overflow" : "Overflow")
 				: first.catName() + " \u203a " + first.subName();
 			if (show == Show.STATUS && wrong > 0) text += " \u00b7 " + wrong + " wrong";
-			out.add(Highlight.text(new BlockPos((x0 + x1) / 2, y1 + 1, (z0 + z1) / 2), text, 0xFF000000 | first.color().getTextureDiffuseColor()));
+			out.add(Highlight.text(new Vec3((x0 + x1 + 1) / 2.0, y1 + 1.5, (z0 + z1 + 1) / 2.0), text, 0xFF000000 | first.color().getTextureDiffuseColor()));
 		}
 		return out;
+	}
+
+	private static int find(int[] parent, int i) {
+		while (parent[i] != i) {
+			parent[i] = parent[parent[i]];
+			i = parent[i];
+		}
+		return i;
 	}
 
 	/** Distance from {@code p} to the nearest point of {@code box} (0 inside). */

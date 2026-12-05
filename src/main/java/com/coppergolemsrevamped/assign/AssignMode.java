@@ -40,7 +40,12 @@ import net.minecraft.world.phys.Vec3;
  * Server-side only; see superdoc/features/assign-mode.md.
  */
 public final class AssignMode {
-	public static final int TIMEOUT_TICKS = 600;
+	/**
+	 * 5 minutes. Why: there is no assignment range, and a far target takes a walk on foot before it can be clicked.
+	 * While armed, the player gets an action bar reminder every {@link #REMIND_TICKS}.
+	 */
+	public static final int TIMEOUT_TICKS = 6000;
+	public static final int REMIND_TICKS = 40;
 	/** Horizontal distance up to which a block assignment makes the golem walk to the block as confirmation. */
 	public static final double CONFIRM_WALK_MAX = 32;
 
@@ -155,6 +160,10 @@ public final class AssignMode {
 			&& Math.hypot(p.golem.getX() - pos.getX() - 0.5, p.golem.getZ() - pos.getZ() - 0.5) <= CONFIRM_WALK_MAX) {
 			WalkTo.toBlock(level, p.golem, pos);
 		}
+		double away = Math.hypot(p.golem.getX() - pos.getX() - 0.5, p.golem.getZ() - pos.getZ() - 0.5);
+		if (away > CONFIRM_WALK_MAX && !com.coppergolemsrevamped.profession.transporter.TransporterProfession.ID.equals(p.profession)) {
+			msg(player, (int) away + " blocks away \u2014 works while that area is loaded (only the Transporter walks there).");
+		}
 		PENDING.remove(id);
 	}
 
@@ -167,6 +176,10 @@ public final class AssignMode {
 				it.remove();
 				ServerPlayer sp = server.getPlayerList().getPlayer(e.getKey());
 				if (sp != null) msg(sp, "Assignment timed out.");
+			} else if (now % REMIND_TICKS == 0) {
+				ServerPlayer sp = server.getPlayerList().getPlayer(e.getKey());
+				if (sp != null) sp.sendSystemMessage(Component.literal(e.getValue().spec.label().getString() + ": "
+					+ capitalize(ProfessionHelp.prompt(e.getValue().spec)) + " (sneak-right-click to cancel)"), true);
 			}
 		}
 	}

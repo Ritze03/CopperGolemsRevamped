@@ -44,20 +44,26 @@ public final class FakeDisplays {
 	public record Piece(int id, List<Packet<? super ClientGamePacketListener>> add) {}
 
 	public static List<Piece> build(ServerLevel level, Highlight h) {
+		return build(level, h, 2f);
+	}
+
+	/** {@code minView}: the least view range (in 64-block units) of every piece, so a far highlight still renders. */
+	public static List<Piece> build(ServerLevel level, Highlight h, float minView) {
 		List<Piece> out = new ArrayList<>();
 		switch (h.kind()) {
-			case BLOCK -> out.add(block(level, h, h.a().getX(), h.a().getY(), h.a().getZ(), 1, 1, 1));
+			case BLOCK -> out.add(block(level, h, h.a().getX(), h.a().getY(), h.a().getZ(), 1, 1, 1, minView));
 			case DOT -> {
 				Display.BlockDisplay d = blockDisplay(level, h, true);
-				place(d, h.a().getX() + 0.5 - DOT / 2, h.a().getY() + 0.5 - DOT / 2, h.a().getZ() + 0.5 - DOT / 2, DOT, DOT, DOT, 2f);
+				place(d, h.a().getX() + 0.5 - DOT / 2, h.a().getY() + 0.5 - DOT / 2, h.a().getZ() + 0.5 - DOT / 2, DOT, DOT, DOT, minView);
 				out.add(piece(d));
 			}
-			case BOX -> box(level, h, out);
+			case BOX -> box(level, h, out, minView);
 			case TEXT -> {
 				Display.TextDisplay t = new Display.TextDisplay(EntityTypes.TEXT_DISPLAY, level);
-				t.setPos(h.a().getX() + 0.5, h.a().getY() + 0.5, h.a().getZ() + 0.5);
+				if (h.at() != null) t.setPos(h.at().x, h.at().y, h.at().z);
+				else t.setPos(h.a().getX() + 0.5, h.a().getY() + 0.5, h.a().getZ() + 0.5);
 				((DisplayAccess) t).cgr$setBillboard(Display.BillboardConstraints.CENTER);
-				((DisplayAccess) t).cgr$setViewRange(2f);
+				((DisplayAccess) t).cgr$setViewRange(minView);
 				// text is hidden by blocks unless it is flagged see-through
 				((TextDisplayAccess) t).cgr$setFlags(h.throughWalls() ? Display.TextDisplay.FLAG_SEE_THROUGH : 0);
 				((DisplayAccess) t).cgr$setBrightness(Brightness.FULL_BRIGHT);
@@ -69,19 +75,19 @@ public final class FakeDisplays {
 		return out;
 	}
 
-	private static Piece block(ServerLevel level, Highlight h, double x, double y, double z, float sx, float sy, float sz) {
+	private static Piece block(ServerLevel level, Highlight h, double x, double y, double z, float sx, float sy, float sz, float view) {
 		Display.BlockDisplay d = blockDisplay(level, h, false);
 		float grow = (float) h.inflate() + (h.throughWalls() ? 0 : GLASS_EXTRA);
-		place(d, x - grow / 2, y - grow / 2, z - grow / 2, sx + grow, sy + grow, sz + grow, 2f);
+		place(d, x - grow / 2, y - grow / 2, z - grow / 2, sx + grow, sy + grow, sz + grow, view);
 		return piece(d);
 	}
 
-	private static void box(ServerLevel level, Highlight h, List<Piece> out) {
+	private static void box(ServerLevel level, Highlight h, List<Piece> out, float minView) {
 		int x0 = Math.min(h.a().getX(), h.b().getX()), x1 = Math.max(h.a().getX(), h.b().getX()) + 1;
 		int y0 = Math.min(h.a().getY(), h.b().getY()), y1 = Math.max(h.a().getY(), h.b().getY()) + 1;
 		int z0 = Math.min(h.a().getZ(), h.b().getZ()), z1 = Math.max(h.a().getZ(), h.b().getZ()) + 1;
 		float t = EDGE;
-		float view = Math.max(2f, (float) Math.ceil(Math.max(x1 - x0, Math.max(y1 - y0, z1 - z0)) / 64.0) + 1);
+		float view = Math.max(minView, (float) Math.ceil(Math.max(x1 - x0, Math.max(y1 - y0, z1 - z0)) / 64.0) + 1);
 		// x edges run the full length; y and z edges stop at the x/y edges so no two edges overlap in a corner
 		for (int yi = 0; yi < 2; yi++) {
 			for (int zi = 0; zi < 2; zi++) {

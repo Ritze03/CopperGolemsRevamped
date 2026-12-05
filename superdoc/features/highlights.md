@@ -50,7 +50,10 @@ is cleared AND a remove packet for every sent id goes out (a same-dimension resp
 entities would stay as ghosts); the Fabric respawn and level-change events trigger this at once. The update loop skips a
 player with highlights Off, no debug and nothing wanted or sent. The settings attachment is registered in the mod
 initializer (`HighlightSettings:init`), before the first player's data is read.
-Range: spherical, distance to the NEAREST point of the highlighted blocks (Show flash, debug) or of the storage area (plan: then the whole area shows).
+Range: only the plan source uses `range`: distance to the NEAREST point of the storage area, then the whole area shows; once a hall is shown
+it stays until range + 2 (`PlanHighlights.HYSTERESIS`, no flicker at the edge). The Show flash is not range-filtered (it has priority in the
+entity budget, `Highlights:wanted`, and its pieces' view range grows with the distance so far flashes render); debug uses
+`DebugHighlights.RADIUS`.
 
 ## Settings (`highlight/HighlightSettings`)
 
@@ -74,15 +77,15 @@ shows a confirmation screen for a command from a click event only when it fails 
 
 The `PlanHighlightSource` registered in `Highlights:init`. For a player with Show not Off it takes every Auto-sort Chest
 Sorter hall from the registry `profession/chest_sorter/AutoSorters` (golem UUID to dimension, area box, input; refreshed by
-`ChestSorterLogic:tick`, dropped after `AutoSorters.EXPIRY` ticks without a refresh) whose area box is within the player's
+`GolemTicker:tick` for every Chest Sorter before its early returns (frozen, following, walking, error cooldown), so a paused golem keeps
+its hall; dropped after `AutoSorters.EXPIRY` ticks without a refresh) whose area box is within the player's
 range (`PlanHighlights:distanceTo`, 0 inside), looks the golem up by UUID (`ServerLevel#getEntity`: loaded chunks only, so it
 never loads one), reads `StoragePlan.get` (cached 10 ticks) and outlines ALL chests of the hall, always
 as a BLOCK highlight (the service applies the through-walls setting). The category setting (not -1) keeps only that category's chests (and labels).
 
 ### Labels
 
-With the Labels setting on, `PlanHighlights:labels` adds one floating text per contiguous run (chests within 2 blocks of each other, so
-double-chest halves join) of one sub-category in one block, one block above the run's bounding-box centre, in the category colour:
+With the Labels setting on, `PlanHighlights:labels` adds one floating text per run (connected by block faces over all cells, both halves of a double chest included; `Map` lookup, linear) of one sub-category in one block, half a block above the centre of the run's whole bounding box (`Highlight.at`, exact point), in the category colour; identical labels of overlapping halls collapse and labels on one spot are nudged up 0.3:
 "Category › Sub-category", "Overflow", "New — Overflow" for never-planned chests; Sorting status appends " · N wrong" when
 the run holds WRONG chests. Why runs, not chests: user request, "Can it show text on that area, so it says what is in those chests?";
 a label per chest of a 250-chest hall would be unreadable. Budget: `Highlights:cap` keeps outlines first, labels fill what is

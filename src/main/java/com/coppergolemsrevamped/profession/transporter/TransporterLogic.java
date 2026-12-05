@@ -46,7 +46,6 @@ public final class TransporterLogic {
 	}
 
 	/** Far-walk give-up (superdoc/features/chunk-loading.md, "Unloaded targets"). */
-	static final double FAR_MAX = 256;
 	static final double FAR_PROGRESS = 2;
 	static final int FAR_STUCK_TICKS = 200;
 	static final int FAR_COOLDOWN = 1200;
@@ -135,9 +134,8 @@ public final class TransporterLogic {
 	}
 
 	/**
-	 * Tracks the walk towards a chest in an unloaded chunk and gives up (true) when the target is more than
-	 * {@link #FAR_MAX} blocks away or the horizontal distance has not improved by {@link #FAR_PROGRESS} within
-	 * {@link #FAR_STUCK_TICKS}. Why: with no real path (river, cliff, another continent) the walk never ends and the
+	 * Tracks the walk towards a chest in an unloaded chunk and gives up (true) when the horizontal distance to it has not improved by {@link #FAR_PROGRESS} within
+	 * {@link #FAR_STUCK_TICKS}; there is no distance limit (no assignment range). Why: with no real path (river, cliff, another continent) the walk never ends and the
 	 * golem's chunk ticket follows it into the wilderness.
 	 */
 	private static boolean farGiveUp(CopperGolem golem, State s, BlockPos target, boolean toB) {
@@ -153,12 +151,12 @@ public final class TransporterLogic {
 			s.farStuck = 0;
 			s.retreat = golem.position();
 		} else s.farStuck++;
-		if (d <= FAR_MAX && s.farStuck < FAR_STUCK_TICKS) return false;
+		if (s.farStuck < FAR_STUCK_TICKS) return false;
 		golem.getNavigation().stop();
 		s.walk.reset();
 		s.farTarget = null;
 		s.giveUp = FAR_COOLDOWN;
-		s.status = "Can't reach chest " + (toB ? "B" : "A") + " (" + (d > FAR_MAX ? "too far" : "no path") + ")";
+		s.status = "Can't reach chest " + (toB ? "B" : "A") + " (" + "no path" + ")";
 		return true;
 	}
 

@@ -101,15 +101,6 @@ public class HighlightTest {
 	}
 
 	@GameTest
-	public void rangeFilterUsesTheNearestPointOfAnArea(GameTestHelper helper) {
-		Vec3 me = new Vec3(0.5, 5, 0.5);
-		List<Highlight> all = List.of(block(5), block(20), Highlight.box(new BlockPos(30, 5, 0), new BlockPos(6, 5, 0), RED, true));
-		List<Highlight> in = Highlights.filterRange(all, me, 8);
-		helper.assertTrue(in.size() == 2 && in.contains(block(5)) && in.contains(all.get(2)) && !in.contains(block(20)), "in range " + in);
-		helper.succeed();
-	}
-
-	@GameTest
 	public void setSyncAndClearTrackWhatWasSent(GameTestHelper helper) {
 		ServerPlayer p = player(helper);
 		Highlights.set(p, "plan", List.of(block(1), Highlight.box(BlockPos.ZERO, new BlockPos(3, 0, 3), RED, false)));
@@ -335,6 +326,20 @@ public class HighlightTest {
 			threw = true;
 		}
 		helper.assertTrue(threw, "set() on flash is rejected");
+		helper.succeed();
+	}
+
+	/** The Show flash is ordered before the plan highlights (and is capped first when the budget is short). */
+	@GameTest
+	public void flashHasPriorityInTheBudget(GameTestHelper helper) {
+		ServerPlayer p = player(helper);
+		Vec3 pos = p.position();
+		Highlight near = block((int) pos.x + 1), far = block((int) pos.x + 60);
+		Highlights.set(p, "plan", List.of(near));
+		Highlights.flash(p, List.of(far), 100);
+		List<Highlight> w = Highlights.wanted(p);
+		helper.assertTrue(w.contains(far) && w.contains(near) && w.get(0).equals(far), "flash first: " + w);
+		Highlights.forget(p);
 		helper.succeed();
 	}
 }

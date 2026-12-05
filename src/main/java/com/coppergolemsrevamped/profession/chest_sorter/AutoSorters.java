@@ -19,7 +19,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Server-side registry of the Auto-sort Chest Sorters: golem UUID to (dimension, area box, input chest), refreshed by
- * {@link ChestSorterLogic#tick} every tick the golem is ticked. An entry not refreshed for {@link #EXPIRY} ticks is dead
+ * {@code GolemTicker:tick} every tick for a Chest Sorter, before its early returns (frozen, following, walking, error cooldown),
+ * so a paused golem keeps its hall. An entry not refreshed for {@link #EXPIRY} ticks is dead
  * (golem removed, unloaded, profession changed, Auto sort off). Why: assignments have no range limit, so a golem can be
  * anywhere relative to its hall and a spatial entity scan around the player or the hall would miss it; callers look the
  * golem up by UUID only for halls near them. See superdoc/features/storage-plan.md.

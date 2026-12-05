@@ -163,17 +163,6 @@ public final class Highlights {
 		return kept;
 	}
 
-	/** True when the highlighted blocks come within {@code range} blocks (a sphere around {@code from}) of the point. */
-	public static boolean inRange(Highlight h, Vec3 from, double range) {
-		return h.distanceSqr(from.x, from.y, from.z) <= range * range;
-	}
-
-	public static List<Highlight> filterRange(Collection<Highlight> all, Vec3 from, double range) {
-		List<Highlight> out = new ArrayList<>();
-		for (Highlight h : all) if (inRange(h, from, range)) out.add(h);
-		return out;
-	}
-
 	// ---- service ----
 
 	private static PlayerState state(ServerPlayer player) {
@@ -197,9 +186,17 @@ public final class Highlights {
 	private static List<Highlight> wanted(PlayerState st, long now, Vec3 from) {
 		for (Map<Highlight, Long> m : st.channels.values()) m.values().removeIf(t -> t <= now);
 		st.channels.values().removeIf(Map::isEmpty);
-		Set<Highlight> all = new LinkedHashSet<>();
-		for (Map<Highlight, Long> m : st.channels.values()) all.addAll(m.keySet());
-		return cap(all, MAX_ENTITIES, from);
+		// the Show flash has priority over everything else in the budget
+		Map<Highlight, Long> fl = st.channels.get(FLASH);
+		List<Highlight> flash = fl == null ? List.of() : cap(fl.keySet(), MAX_ENTITIES, from);
+		Set<Highlight> rest = new LinkedHashSet<>();
+		for (Map<Highlight, Long> m : st.channels.values()) rest.addAll(m.keySet());
+		rest.removeAll(flash);
+		int used = 0;
+		for (Highlight f : flash) used += f.entityCount();
+		List<Highlight> out = new ArrayList<>(flash);
+		out.addAll(cap(rest, MAX_ENTITIES - used, from));
+		return out;
 	}
 
 	static void tick(MinecraftServer server) {
@@ -252,7 +249,9 @@ public final class Highlights {
 		}
 		for (Highlight h : d.add()) {
 			IntArrayList ids = new IntArrayList();
-			List<FakeDisplays.Piece> pieces = FakeDisplays.build(level, h);
+			// view range grows with the distance (units of 64 blocks) so a far flash renders as far as the client allows
+			float view = Math.max(2f, (float) Math.ceil(Math.sqrt(h.distanceSqr(player.getX(), player.getY(), player.getZ())) / 64.0) + 1);
+			List<FakeDisplays.Piece> pieces = FakeDisplays.build(level, h, view);
 			for (FakeDisplays.Piece piece : pieces) {
 				ids.add(piece.id());
 				packets.addAll(piece.add());

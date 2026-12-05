@@ -1,6 +1,7 @@
 package com.coppergolemsrevamped.profession;
 
 import com.coppergolemsrevamped.ai.WalkTo;
+import net.minecraft.core.BlockPos;
 import com.coppergolemsrevamped.core.GolemData;
 import com.coppergolemsrevamped.profession.Profession.AssignSpec;
 import com.coppergolemsrevamped.profession.Profession.Kind;
@@ -39,6 +40,17 @@ public final class ProfessionStatus {
 		return null;
 	}
 
+	/** True when an assigned block or area corner lies in an unloaded chunk (never reads it). */
+	static boolean unloadedTarget(ServerLevel level, Profession p, GolemData data) {
+		for (AssignSpec a : p.assigns()) {
+			for (String key : a.kind() == Kind.AREA ? new String[] {a.key() + "_a", a.key() + "_b"} : new String[] {a.key()}) {
+				BlockPos pos = data.assignments.get(key);
+				if (pos != null && !com.coppergolemsrevamped.ai.Interact.loaded(level, pos)) return true;
+			}
+		}
+		return false;
+	}
+
 	/** What the golem is doing, e.g. "Felling the tree". */
 	public static String doing(ServerLevel level, CopperGolem golem, GolemData data, @Nullable Profession p) {
 		if (data.frozen) return "Frozen";
@@ -46,6 +58,8 @@ public final class ProfessionStatus {
 		if (data.following) return "Following you";
 		if (WalkTo.active(golem)) return "Walking to a target";
 		if (missing(p, data) != null) return "Waiting for targets";
+		// only the Transporter walks to an unloaded target; the others wait until it is loaded (chunk-loading.md)
+		if (!"transporter".equals(p.id().getPath()) && unloadedTarget(level, p, data)) return "Waiting: target not loaded";
 		return switch (p.id().getPath()) {
 			case "transporter" -> transporter(golem, data);
 			case "chest_sorter" -> ChestSorterLogic.status(golem);

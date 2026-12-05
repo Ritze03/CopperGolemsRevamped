@@ -267,9 +267,15 @@ public class PlanHighlightTest {
 		java.util.function.BiFunction<Integer, Integer, com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.ChestView> c = (x, sub) ->
 			new com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.ChestView(new BlockPos(x, 1, 0), 0, sub, false,
 				com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.Status.SORTED, false, 1);
-		List<Highlight> ls = PlanHighlights.labels(List.of(c.apply(0, 0), c.apply(1, 0), c.apply(2, 0), c.apply(3, 1), c.apply(8, 0)), Show.CATEGORIES);
+		List<Highlight> ls = PlanHighlights.labels(List.of(c.apply(0, 0), c.apply(1, 0), c.apply(2, 0), c.apply(3, 1), c.apply(8, 0)), Show.CATEGORIES, null);
 		helper.assertTrue(ls.size() == 3, "run of three, another sub, a far one: " + ls);
-		helper.assertTrue(ls.get(0).a().equals(new BlockPos(1, 2, 0)), "centre of the run, one above: " + ls.get(0).a());
+		helper.assertTrue(ls.get(0).at().equals(new Vec3(1.5, 2.5, 0.5)), "centre of the run, half a block above: " + ls.get(0).at());
+		// A B A in a row: three runs, three different spots (the A runs must not land on B's spot)
+		List<Highlight> aba = PlanHighlights.labels(List.of(c.apply(0, 0), c.apply(1, 1), c.apply(2, 0)), Show.CATEGORIES, null);
+		helper.assertTrue(aba.size() == 3 && aba.stream().map(Highlight::at).distinct().count() == 3, "A B A: " + aba);
+		// a double chest: the plan lists one half, the other half joins the run by its face and counts for the centre
+		List<Highlight> dbl = PlanHighlights.labels(List.of(c.apply(0, 0), c.apply(2, 0)), Show.CATEGORIES, p -> p.getX() == 0 ? p.east() : null);
+		helper.assertTrue(dbl.size() == 1 && dbl.get(0).at().equals(new Vec3(1.5, 2.5, 0.5)), "both halves join: " + dbl);
 		helper.succeed();
 	}
 
@@ -279,5 +285,34 @@ public class PlanHighlightTest {
 		List<Highlight> kept = Highlights.cap(all, 1, Vec3.ZERO);
 		helper.assertTrue(kept.size() == 1 && kept.get(0).kind() == Highlight.Kind.BLOCK, "the outline wins: " + kept);
 		helper.succeed();
+	}
+
+	/** A frozen sorter is not ticked by its profession, but its hall entry is refreshed by the ticker: the hall stays highlighted past the expiry. */
+	@GameTest(maxTicks = 300)
+	public void frozenSortersHallStaysHighlighted(GameTestHelper helper) {
+		hall(helper);
+		CopperGolem golem = helper.getLevel().getEntitiesOfClass(CopperGolem.class, helper.getBounds().inflate(2)).get(0);
+		GolemData d = GolemData.get(golem);
+		d.frozen = true;
+		GolemData.save(golem, d);
+		ServerPlayer p = player(helper, new Vec3(4, 1, 3));
+		helper.runAfterDelay(AutoSorters.EXPIRY * 2 + 10, () -> {
+			helper.assertTrue(!collect(p, Show.CATEGORIES, 16, -1).isEmpty(), "the frozen sorter's hall vanished");
+			helper.succeed();
+		});
+	}
+
+	/** A golem that is gone stops refreshing: its entry expires and the hall no longer counts. */
+	@GameTest(maxTicks = 300)
+	public void removedGolemsEntryExpires(GameTestHelper helper) {
+		hall(helper);
+		CopperGolem golem = helper.getLevel().getEntitiesOfClass(CopperGolem.class, helper.getBounds().inflate(2)).get(0);
+		java.util.UUID id = golem.getUUID();
+		helper.assertTrue(AutoSorters.near(helper.getLevel(), helper.getBounds().inflate(2), null).stream().anyMatch(e -> e.golem().equals(id)), "registered");
+		golem.discard();
+		helper.runAfterDelay(AutoSorters.EXPIRY + 20, () -> {
+			helper.assertTrue(AutoSorters.near(helper.getLevel(), helper.getBounds().inflate(2), null).stream().noneMatch(e -> e.golem().equals(id)), "entry expired");
+			helper.succeed();
+		});
 	}
 }

@@ -51,6 +51,11 @@ public final class GolemTicker {
 	 */
 	public static void tick(ServerLevel level, CopperGolem golem) {
 		long now = level.getGameTime();
+		// before every early return (error cooldown, freeze, follow, walk): the hall registry must not lapse while the golem is paused
+		Profession hp = GolemService.profession(golem);
+		if (hp != null && com.coppergolemsrevamped.profession.chest_sorter.ChestSorterProfession.ID.equals(hp.id())) {
+			com.coppergolemsrevamped.profession.chest_sorter.AutoSorters.refresh(level, golem, GolemData.get(golem));
+		}
 		Long until = COOLDOWN_UNTIL.get(golem.getUUID());
 		if (until != null) {
 			if (now < until) return;

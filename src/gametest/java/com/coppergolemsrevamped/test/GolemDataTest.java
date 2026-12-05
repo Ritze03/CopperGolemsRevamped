@@ -264,6 +264,8 @@ public class GolemDataTest {
 		AssignMode.arm(player, golem, "output");
 		helper.assertTrue(AssignMode.onClick(player, far), "click consumed");
 		helper.assertTrue(far.equals(GolemData.get(golem).assignments.get("output")), "a block 100 blocks away is assigned");
+		helper.assertTrue(!com.coppergolemsrevamped.ai.WalkTo.active(golem), "no confirmation walk for a far block");
+		helper.getLevel().setBlock(far, Blocks.AIR.defaultBlockState(), 3); // leave no chest behind in a far chunk
 		helper.succeed();
 	}
 }

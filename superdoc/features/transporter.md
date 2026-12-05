@@ -15,15 +15,15 @@ assignment), up to 9 full stacks per trip. Vanilla signatures behind this are in
 ## Far-walk give-up
 
 A chest in an unloaded chunk is walked to blindly (`Interact:walkTowards`), which needs a way out. `TransporterLogic:farGiveUp`
-gives up when the target is more than 256 blocks away (horizontally), or when the distance has not improved by 2 blocks
-within 200 ticks. It then stops navigation, waits 1200 ticks (walking back to the last position that made progress, so
+gives up when the horizontal distance to the target has not improved by 2 blocks within 200 ticks (no distance limit: assignments
+have no range, user request, so the old 256-block cap is gone). It then stops navigation, waits 1200 ticks (walking back to the last position that made progress, so
 it ends up near the loaded chest it came from) and tries again. While waiting, `TransporterLogic:status` feeds the Status
-tab (`ProfessionStatus`): "Can't reach chest B (too far)" or "(no path)". A reachable chest is unaffected: it keeps
+tab (`ProfessionStatus`): "Can't reach chest B (no path)". A reachable chest is unaffected: it keeps
 making progress, and the counter resets whenever the target changes or its chunk is loaded.
 
 Why: without a path (river, cliff, other island) the walk never ended, and the golem's chunk ticket moved with it, so a
-golem "randomly disappeared" into the wilderness. The 256 cap stops a typo'd or far-flung assignment from sending it on
-a long trip at all. The cooldown retries because the obstacle (a bridge, a moved chunk) may be gone later.
+golem "randomly disappeared" into the wilderness. The no-progress rule is the only exit now, so a golem sent to a far chest across an
+ocean stops after 200 ticks. The cooldown retries because the obstacle (a bridge, a moved chunk) may be gone later.
 
 ## Work loop (`TransporterLogic:tick`, one call per server tick)
 

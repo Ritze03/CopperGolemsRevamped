@@ -17,6 +17,7 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
@@ -302,6 +303,7 @@ public class GolemMenu extends AbstractContainerMenu {
 	void show(ServerPlayer player, AssignSpec spec) {
 		GolemData data = GolemData.get(golem);
 		String name = GolemViews.targetName(spec);
+		BlockPos at;
 		if (spec.kind() == Profession.Kind.AREA) {
 			BlockPos a = data.assignments.get(spec.key() + "_a");
 			BlockPos b = data.assignments.get(spec.key() + "_b");
@@ -309,6 +311,7 @@ public class GolemMenu extends AbstractContainerMenu {
 				player.sendSystemMessage(Component.literal(name + " is not set."));
 				return;
 			}
+			at = a;
 			Highlights.flash(player, List.of(Highlight.box(a, b, SHOW_COLOR, true)), SHOW_TICKS);
 		} else {
 			BlockPos p = data.assignments.get(spec.key());
@@ -316,15 +319,19 @@ public class GolemMenu extends AbstractContainerMenu {
 				player.sendSystemMessage(Component.literal(name + " is not set."));
 				return;
 			}
+			at = p;
 			List<Highlight> hs = new java.util.ArrayList<>(List.of(Highlight.block(p, SHOW_COLOR, true, 0.01)));
-			net.minecraft.world.level.block.state.BlockState st = golem.level().getBlockState(p);
+			// a far target may be unloaded: never read it (getBlockState would load or generate the chunk synchronously)
+			net.minecraft.world.level.block.state.BlockState st = com.coppergolemsrevamped.ai.Interact.loaded(golem.level(), p)
+				? golem.level().getBlockState(p) : net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
 			if (st.getBlock() instanceof net.minecraft.world.level.block.ChestBlock
 				&& st.getValue(net.minecraft.world.level.block.ChestBlock.TYPE) != net.minecraft.world.level.block.state.properties.ChestType.SINGLE) {
 				hs.add(Highlight.block(p.relative(net.minecraft.world.level.block.ChestBlock.getConnectedDirection(st)), SHOW_COLOR, true, 0.01)); // both halves of a double chest
 			}
 			Highlights.flash(player, hs, SHOW_TICKS);
 		}
-		player.sendSystemMessage(Component.literal("Showing " + name + "."));
+		player.sendSystemMessage(Component.literal("Showing " + name + " at " + at.getX() + " " + at.getY() + " " + at.getZ() + " ("
+			+ (int) Math.sqrt(golem.distanceToSqr(Vec3.atCenterOf(at))) + " blocks away)."));
 	}
 
 	/** Targets tab "Clear": removes the assignment (both corners of an area) and saves. */
