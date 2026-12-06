@@ -53,7 +53,7 @@ the storage menu's badges; items with a `MAX_DAMAGE` component cap at their own 
 after the item's own: "Total: N (x stacks)", "In K chests", "Click: highlight the chests", "Shift-click: highlight and list positions in chat".
 
 Click: the previous browser flash is dropped (`Highlights:unflash`; other flashes such as Show stay), then `Highlights.flash` of every chest holding the item (both halves of a double chest, through walls, 200 ticks, gold `0xFFFFD700`,
-inflate 0.012 so it never z-fights the Show flash 0.01) and the chat line "Highlighted K chests with <item>". Shift-click also lists up
+inflate 0.012 so it never z-fights the Show flash 0.01) a text label with the item name above each flashed chest (centred over both halves of a double; part of the same flash, so the next click drops it), and the chat line "Highlighted K chests with <item>". While the flash runs the player's plan outlines and labels are hidden (focus mode, [highlights.md](highlights.md)). Shift-click also lists up
 to 10 chests ("x y z: count") and "... and N more.".
 
 Search: case-insensitive substring of the item's English display name (the server's language, not the client's) or its registry id path; a query containing `:` is matched against the full id (so "mine" does not match every vanilla item). Blank = all.

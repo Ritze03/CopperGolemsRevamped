@@ -150,6 +150,21 @@ public final class Highlights {
 
 	// ---- pure logic ----
 
+	/** Plan labels show only within this angle of the player's look direction (user request: only when looking in the general direction). */
+	public static final double LABEL_CONE_DEGREES = 50;
+	public static final double LABEL_CONE_COS = Math.cos(Math.toRadians(LABEL_CONE_DEGREES));
+	/** Labels this close (blocks) always show. */
+	public static final double LABEL_NEAR = 3;
+
+	/** Whether a label at {@code at} is shown to a viewer at {@code eye} looking along {@code look}: near, or within the cone. */
+	public static boolean labelVisible(Vec3 eye, Vec3 look, Vec3 at) {
+		Vec3 d = at.subtract(eye);
+		double len = d.length();
+		if (len <= LABEL_NEAR) return true;
+		double ll = look.length();
+		return ll > 0 && d.dot(look) / (len * ll) >= LABEL_CONE_COS;
+	}
+
 	public record Diff<T>(List<T> add, List<T> remove) {}
 
 	/** What to send to go from {@code sent} to {@code wanted}: new items to add, vanished items to remove. */
@@ -205,7 +220,11 @@ public final class Highlights {
 		Map<Highlight, Long> fl = st.channels.get(FLASH);
 		List<Highlight> flash = fl == null ? List.of() : cap(fl.keySet(), MAX_ENTITIES, from);
 		Set<Highlight> rest = new LinkedHashSet<>();
-		for (Map<Highlight, Long> m : st.channels.values()) rest.addAll(m.keySet());
+		// focus mode: while a flash is on, the plan outlines and labels are hidden so only the flashed chest(s) show
+		for (Map.Entry<String, Map<Highlight, Long>> en : st.channels.entrySet()) {
+			if (fl != null && en.getKey().equals(PLAN)) continue;
+			rest.addAll(en.getValue().keySet());
+		}
 		rest.removeAll(flash);
 		int used = 0;
 		for (Highlight f : flash) used += f.entityCount();
@@ -236,6 +255,8 @@ public final class Highlights {
 			for (PlanHighlightSource src : SOURCES) plan.addAll(src.collect(player, s));
 			// no per-highlight range filter: the sources apply the range to the whole hall (the entity cap still applies)
 			plan.replaceAll(h -> h.withThroughWalls(s.throughWalls()));
+			Vec3 eye = player.getEyePosition(), look = player.getLookAngle();
+			plan.removeIf(h -> h.kind() == Highlight.Kind.TEXT && !labelVisible(eye, look, h.at() != null ? h.at() : Vec3.atCenterOf(h.a())));
 			put(player, PLAN, plan);
 		} else {
 			STATES.computeIfPresent(player.getUUID(), (k, v) -> {

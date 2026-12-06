@@ -92,11 +92,19 @@ Why: user request, "Add a toggle that allows not highlighting empty chests, so o
 
 ### Labels
 
-With the Labels setting on, `PlanHighlights:labels` adds one floating text per run (connected by block faces over all cells, both halves of a double chest included; `Map` lookup, linear) of one sub-category in one block, half a block above the centre of the run's whole bounding box (`Highlight.at`, exact point), in the category colour; identical labels of overlapping halls collapse and labels on one spot are nudged up 0.3:
-"Category › Sub-category", "Overflow", "New — Overflow" for never-planned chests; Sorting status appends " · N wrong" when
-the run holds WRONG chests. Why runs, not chests: user request, "Can it show text on that area, so it says what is in those chests?";
+With the Labels setting on, `PlanHighlights:labels` adds one floating text per run (connected by block faces over all cells, both halves of a double chest included; `Map` lookup, linear) of one top-level category (fresh Overflow apart) in one block, half a block above the centre of the run's whole bounding box (`Highlight.at`, exact point), in the category colour; identical labels of overlapping halls collapse and labels on one spot are nudged up 0.3:
+the category name only (for example "Earth"), "Overflow", "New — Overflow" for never-planned chests; Sorting status appends " · N wrong" when
+the run holds WRONG chests (summed over the category run). Why category level: user request after a hall showed a wall of overlapping
+labels ("Earth > Obsidian", "Earth > Clay & mud", "Stone > Quartz", "Wood > Crimson"): "Make the strings above the chests show up only for the general category. Not the individual sub-categories."
+Outlines and colours are unchanged. Why runs, not chests: user request, "Can it show text on that area, so it says what is in those chests?";
 a label per chest of a 250-chest hall would be unreadable. Budget: `Highlights:cap` keeps outlines first, labels fill what is
 left, so a full 1024 budget drops labels before outlines.
+View cone: `Highlights:update` drops a plan label unless `Highlights:labelVisible` says the player sees it: the angle between the look vector and the
+direction from the eye to the label is within `LABEL_CONE_DEGREES` (50), or the label is within `LABEL_NEAR` (3 blocks). Re-evaluated on every refresh (10 ticks); the normal diff adds or
+removes only the labels whose visibility changed, so nothing flickers. Outlines are never cone-filtered. Why: user request, "If possible, only show the tag, if the user is looking at the general direction."
+Focus mode: while a player has any flash (hall browser item click, Targets-tab Show, Storage menu block flash), `Highlights:wanted` leaves the `plan` channel out for that player (outlines and labels), so only the flashed chest(s) and
+their text label (the item's display name, or the Show target name such as "Input") remain; debug is unaffected. When the flash expires or is `unflash`ed the plan returns at the next sync. Why: user request,
+"While a single chest is highlighted, remove the highlights and names from all the others, and additionally show the name of the item the chest was highlighted for."
 A golem whose area (plus margin) is not fully loaded is skipped before `get` is called, because `get` goes through
 `ChestSorterLogic:destinations`, which syncs (creates or repairs) the plan when Auto sort is on; with the area loaded that
 is the same thing the golem does itself. A golem with no plan shows nothing.
@@ -127,4 +135,4 @@ above the golem with `ProfessionStatus:doing`.
 ## Targets tab "Show"
 
 `GolemMenu:show` flashes the target (both halves of a double chest; the golem does not move, see [assign-mode.md](assign-mode.md)) to the clicking player for 10 s: gold block
-outline or box edges, always through walls regardless of the settings.
+outline or box edges plus a text label with the target name (for example "Input"), always through walls regardless of the settings; plan highlights are hidden meanwhile (focus mode, see Labels).

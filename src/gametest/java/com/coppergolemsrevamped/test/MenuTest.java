@@ -936,12 +936,13 @@ public class MenuTest {
 		com.coppergolemsrevamped.highlight.Highlights.forget(player);
 		click(menu, player, 3, 2);
 		com.coppergolemsrevamped.highlight.Highlights.sync(player);
-		helper.assertTrue(com.coppergolemsrevamped.highlight.Highlights.wanted(player).stream().anyMatch(h -> h.a().equals(helper.absolutePos(new BlockPos(5, 1, 5)))), "near target flashed");
+		helper.assertTrue(com.coppergolemsrevamped.highlight.Highlights.wanted(player).stream().anyMatch(h -> h.kind() == com.coppergolemsrevamped.highlight.Highlight.Kind.BLOCK && h.a().equals(helper.absolutePos(new BlockPos(5, 1, 5)))), "near target flashed");
 		data.assignments.put("tree", far);
 		GolemData.save(g, data);
 		click(menu, player, 3, 2);
 		com.coppergolemsrevamped.highlight.Highlights.sync(player);
-		helper.assertTrue(com.coppergolemsrevamped.highlight.Highlights.wanted(player).stream().anyMatch(h -> h.a().equals(far)), "far target flashed");
+		helper.assertTrue(com.coppergolemsrevamped.highlight.Highlights.wanted(player).stream().anyMatch(h -> h.kind() == com.coppergolemsrevamped.highlight.Highlight.Kind.BLOCK && h.a().equals(far)), "far target flashed");
+		helper.assertTrue(com.coppergolemsrevamped.highlight.Highlights.wanted(player).stream().anyMatch(h -> h.kind() == com.coppergolemsrevamped.highlight.Highlight.Kind.TEXT && h.text().equals("Tree")), "target name label above it");
 		helper.assertTrue(!WalkTo.active(g), "no walk");
 		helper.runAfterDelay(40, () -> {
 			helper.assertTrue(g.position().distanceTo(start) < 0.5, "the golem stayed: " + start + " -> " + g.position());

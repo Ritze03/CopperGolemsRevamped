@@ -326,7 +326,8 @@ public class GolemMenu extends CellMenu {
 				return;
 			}
 			at = a;
-			Highlights.flash(player, List.of(Highlight.box(a, b, SHOW_COLOR, true)), SHOW_TICKS);
+			Highlights.flash(player, List.of(Highlight.box(a, b, SHOW_COLOR, true),
+				Highlight.text(new Vec3((a.getX() + b.getX()) / 2.0 + 0.5, Math.max(a.getY(), b.getY()) + 1.5, (a.getZ() + b.getZ()) / 2.0 + 0.5), name, SHOW_COLOR)), SHOW_TICKS);
 		} else {
 			BlockPos p = data.assignments.get(spec.key());
 			if (p == null) {
@@ -342,6 +343,7 @@ public class GolemMenu extends CellMenu {
 				&& st.getValue(net.minecraft.world.level.block.ChestBlock.TYPE) != net.minecraft.world.level.block.state.properties.ChestType.SINGLE) {
 				hs.add(Highlight.block(p.relative(net.minecraft.world.level.block.ChestBlock.getConnectedDirection(st)), SHOW_COLOR, true, 0.01)); // both halves of a double chest
 			}
+			hs.add(Highlight.text(new Vec3(p.getX() + 0.5, p.getY() + 1.5, p.getZ() + 0.5), name, SHOW_COLOR));
 			Highlights.flash(player, hs, SHOW_TICKS);
 		}
 		player.sendSystemMessage(Component.literal("Showing " + name + " at " + at.getX() + " " + at.getY() + " " + at.getZ() + " ("

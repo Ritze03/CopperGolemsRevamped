@@ -378,14 +378,21 @@ public class HallBrowserTest {
 		click(menu, p, slot, 0, ContainerInput.PICKUP);
 		Set<BlockPos> want = new HashSet<>(List.of(helper.absolutePos(new BlockPos(2, 1, 3)), helper.absolutePos(new BlockPos(3, 1, 3)), helper.absolutePos(new BlockPos(6, 1, 3))));
 		Set<BlockPos> got = new HashSet<>();
+		int names = 0;
 		for (Highlight h : Highlights.wanted(p)) {
+			if (h.kind() == Highlight.Kind.TEXT) { // the item name above each flashed chest
+				helper.assertTrue(h.text().equals("Cobblestone"), "label is the item name: " + h.text());
+				names++;
+				continue;
+			}
 			helper.assertTrue(h.throughWalls() && h.kind() == Highlight.Kind.BLOCK, "block outlines through walls");
 			got.add(h.a());
 		}
+		helper.assertTrue(names == 2, "one name label per chest (the double counts once): " + names);
 		helper.assertTrue(got.equals(want), "flashed " + got + " wanted " + want);
 		Highlights.forget(p);
 		click(menu, p, slot, 0, ContainerInput.QUICK_MOVE); // shift-click: same flash plus the chat list
-		helper.assertTrue(Highlights.wanted(p).size() == 3, "shift-click flashes the same three");
+		helper.assertTrue(Highlights.wanted(p).stream().filter(h -> h.kind() == Highlight.Kind.BLOCK).count() == 3, "shift-click flashes the same three");
 		Highlights.forget(p);
 		helper.succeed();
 	}
@@ -473,7 +480,7 @@ public class HallBrowserTest {
 		click(menu, p, a, 0, ContainerInput.PICKUP);
 		click(menu, p, d, 0, ContainerInput.PICKUP);
 		Set<BlockPos> got = new HashSet<>();
-		for (Highlight h : Highlights.wanted(p)) got.add(h.a());
+		for (Highlight h : Highlights.wanted(p)) if (h.kind() == Highlight.Kind.BLOCK) got.add(h.a());
 		helper.assertTrue(got.equals(Set.of(helper.absolutePos(new BlockPos(5, 1, 1)), helper.absolutePos(new BlockPos(0, 1, 0)))), "only the last browser flash and the Show flash: " + got);
 		Highlights.forget(p);
 		helper.succeed();

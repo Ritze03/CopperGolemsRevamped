@@ -219,10 +219,11 @@ public class HighlightTest {
 		p.setPos(g.position());
 		GolemMenu menu = new GolemMenu(1, p.getInventory(), g, Tab.TARGETS);
 		menu.clicked(3 * 9 + 2, 0, ContainerInput.PICKUP, p);
-		List<Highlight> w = Highlights.wanted(p);
+		List<Highlight> w = Highlights.wanted(p).stream().filter(h -> h.kind() != Highlight.Kind.TEXT).toList();
+		helper.assertTrue(Highlights.wanted(p).stream().anyMatch(h -> h.kind() == Highlight.Kind.TEXT && h.text().equals("Tree")), "name label");
 		helper.assertTrue(w.size() == 1 && w.get(0).kind() == Highlight.Kind.BLOCK && w.get(0).a().equals(tree) && w.get(0).throughWalls(), "block outline " + w);
 		HighlightSettings.set(p, HighlightSettings.DEFAULT.with(Show.OFF, 8, false, false));
-		helper.assertTrue(Highlights.wanted(p).size() == 1, "independent of the player's settings");
+		helper.assertTrue(Highlights.wanted(p).size() == 2, "independent of the player's settings");
 		helper.succeed();
 	}
 
@@ -240,7 +241,8 @@ public class HighlightTest {
 		p.setPos(g.position());
 		GolemMenu menu = new GolemMenu(1, p.getInventory(), g, Tab.TARGETS);
 		menu.clicked(3 * 9 + 1, 0, ContainerInput.PICKUP, p);
-		List<Highlight> w = Highlights.wanted(p);
+		List<Highlight> w = Highlights.wanted(p).stream().filter(h -> h.kind() != Highlight.Kind.TEXT).toList();
+		helper.assertTrue(Highlights.wanted(p).stream().anyMatch(h -> h.kind() == Highlight.Kind.TEXT && h.text().equals("Field")), "name label");
 		helper.assertTrue(w.size() == 1 && w.get(0).kind() == Highlight.Kind.BOX && w.get(0).a().equals(a) && w.get(0).b().equals(b), "box " + w);
 		helper.succeed();
 	}
@@ -335,7 +337,7 @@ public class HighlightTest {
 		ServerPlayer p = player(helper);
 		Vec3 pos = p.position();
 		Highlight near = block((int) pos.x + 1), far = block((int) pos.x + 60);
-		Highlights.set(p, "plan", List.of(near));
+		Highlights.set(p, "debug", List.of(near)); // the plan channel is hidden during a flash (focus mode)
 		Highlights.flash(p, List.of(far), 100);
 		List<Highlight> w = Highlights.wanted(p);
 		helper.assertTrue(w.contains(far) && w.contains(near) && w.get(0).equals(far), "flash first: " + w);

@@ -273,6 +273,15 @@ public class HallMenu extends CellMenu {
 		HallBrowser.Listing l = found.listing();
 		List<Highlight> hs = new ArrayList<>();
 		for (BlockPos pos : HallBrowser.positions(l, e)) hs.add(Highlight.block(pos, FLASH_COLOR, true, FLASH_INFLATE));
+		for (int i : e.perChest.keySet()) { // the item's name above each chest (centred over both halves of a double)
+			HallBrowser.Chest c = l.chests().get(i);
+			double x = c.pos().getX() + 0.5, z = c.pos().getZ() + 0.5;
+			if (c.other() != null) {
+				x = (x + c.other().getX() + 0.5) / 2;
+				z = (z + c.other().getZ() + 0.5) / 2;
+			}
+			hs.add(Highlight.text(new net.minecraft.world.phys.Vec3(x, c.pos().getY() + 1.5, z), e.name(), FLASH_COLOR));
+		}
 		Highlights.unflash(p, lastFlash.getOrDefault(p.getUUID(), List.of())); // the previous browser flash goes, other flashes stay
 		lastFlash.put(p.getUUID(), hs);
 		Highlights.flash(p, hs, FLASH_TICKS);

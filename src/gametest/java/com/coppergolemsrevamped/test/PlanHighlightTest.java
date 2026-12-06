@@ -241,7 +241,7 @@ public class PlanHighlightTest {
 		return null;
 	}
 
-	/** One label per sub-category run above the chests, in the category name and colour; fresh chests say New; status adds the wrong count. */
+	/** One label per category run above the chests, in the category name and colour; fresh chests say New; status adds the wrong count. */
 	@GameTest
 	public void labelsNameEachRunAndStatusAddsTheWrongCount(GameTestHelper helper) {
 		hall(helper);
@@ -249,7 +249,7 @@ public class PlanHighlightTest {
 		List<Highlight> ls = collectLabels(helper, p, Show.CATEGORIES, -1, true);
 		helper.assertTrue(ls.size() == 4, "four runs, four labels: " + ls);
 		String earth = textAt(ls, helper, DIRT_CHEST);
-		helper.assertTrue(earth != null && earth.startsWith(com.coppergolemsrevamped.profession.chest_sorter.StorageCategories.catName(3) + " \u203a "), "category > sub: " + earth);
+		helper.assertTrue(StorageCategories.catName(3).equals(earth), "category name only: " + earth);
 		helper.assertTrue("New \u2014 Overflow".equals(textAt(ls, helper, FRESH_CHEST)), "fresh: " + textAt(ls, helper, FRESH_CHEST));
 		helper.assertTrue(ls.stream().anyMatch(h -> h.argb() == dye(3)), "category colour");
 		List<Highlight> st = collectLabels(helper, p, Show.STATUS, -1, true);
@@ -258,14 +258,73 @@ public class PlanHighlightTest {
 		helper.assertTrue(!textAt(st, helper, STONE_CHEST).contains("wrong"), "sorted run has no suffix");
 		helper.assertTrue(collectLabels(helper, p, Show.CATEGORIES, 3, true).size() == 1, "category filter applies to labels");
 		helper.assertTrue(collectLabels(helper, p, Show.CATEGORIES, -1, false).isEmpty(), "labels off: none");
+		// sub-categories of one category share a label
+		var Sd = com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.Status.SORTED;
+		List<Highlight> subs = PlanHighlights.labels(List.of(
+			new com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.ChestView(new BlockPos(0, 1, 0), 3, 0, false, Sd, false, 1),
+			new com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.ChestView(new BlockPos(1, 1, 0), 3, 1, false, Sd, false, 1)), Show.CATEGORIES, null);
+		helper.assertTrue(subs.size() == 1 && subs.get(0).text().equals(StorageCategories.catName(3)), "two subs, one category label: " + subs);
 		helper.succeed();
 	}
 
-	/** Contiguous chests of one sub-category share a label; a gap starts a new one; other sub-categories are separate. */
+	/** Pure cone check: ahead shows, behind and far sideways do not, near always shows. */
+	@GameTest
+	public void labelConeCheck(GameTestHelper helper) {
+		Vec3 eye = new Vec3(0, 0, 0), look = new Vec3(0, 0, 1);
+		helper.assertTrue(Highlights.labelVisible(eye, look, new Vec3(0, 0, 10)), "straight ahead");
+		helper.assertTrue(Highlights.labelVisible(eye, look, new Vec3(5, 0, 10)), "27 degrees off");
+		helper.assertTrue(!Highlights.labelVisible(eye, look, new Vec3(10, 0, 5)), "63 degrees off");
+		helper.assertTrue(!Highlights.labelVisible(eye, look, new Vec3(0, 0, -10)), "behind");
+		helper.assertTrue(Highlights.labelVisible(eye, look, new Vec3(0, 0, -2)), "behind but within 3 blocks");
+		helper.succeed();
+	}
+
+	/** In the pipeline: looking away, plan labels vanish (outlines stay); looking at the hall they show. */
+	@GameTest
+	public void labelsAreConeFilteredPerPlayer(GameTestHelper helper) {
+		hall(helper);
+		ServerPlayer p = player(helper, new Vec3(4, 1, 7.5));
+		HighlightSettings.set(p, new HighlightSettings(Show.CATEGORIES, 16, true, false, -1, true));
+		p.setYRot(0); // south (+z): away from the chests at z 1..3
+		p.setXRot(0);
+		Highlights.update(p);
+		java.util.function.Predicate<Highlight> mine = h -> helper.getBounds().inflate(1).contains(h.a().getX(), h.a().getY(), h.a().getZ());
+		helper.assertTrue(Highlights.wanted(p).stream().noneMatch(h -> h.kind() == Highlight.Kind.TEXT && mine.test(h)), "looking away: no labels");
+		helper.assertTrue(Highlights.wanted(p).stream().anyMatch(h -> h.kind() == Highlight.Kind.BLOCK && mine.test(h)), "outlines stay");
+		p.setYRot(180); // north (-z): towards the hall
+		Highlights.update(p);
+		helper.assertTrue(Highlights.wanted(p).stream().anyMatch(h -> h.kind() == Highlight.Kind.TEXT && mine.test(h)), "looking at the hall: labels");
+		helper.succeed();
+	}
+
+	/** While a flash is on, the player's plan outlines and labels are suppressed; afterwards they come back. */
+	@GameTest
+	public void flashHidesPlanHighlightsForThatPlayer(GameTestHelper helper) {
+		hall(helper);
+		ServerPlayer p = player(helper, new Vec3(4, 1, 3));
+		HighlightSettings.set(p, new HighlightSettings(Show.CATEGORIES, 16, true, false, -1, true));
+		p.setYRot(180);
+		Highlights.update(p);
+		java.util.function.Predicate<Highlight> mine = h -> helper.getBounds().inflate(1).contains(h.a().getX(), h.a().getY(), h.a().getZ());
+		helper.assertTrue(Highlights.wanted(p).stream().filter(mine).count() > 2, "plan shown before");
+		Highlight box = Highlight.block(helper.absolutePos(STONE_CHEST), 0xFFFFD700, true, 0.012);
+		Highlight name = Highlight.text(helper.absoluteVec(new Vec3(3.5, 2.5, 1.5)), "Stone Bricks", 0xFFFFD700);
+		Highlights.flash(p, List.of(box, name), 100);
+		Highlights.update(p);
+		List<Highlight> during = Highlights.wanted(p).stream().filter(mine).toList();
+		helper.assertTrue(during.size() == 2 && during.contains(box) && during.contains(name), "only the flash and its name label: " + during);
+		helper.assertTrue(Highlights.sent(p).stream().filter(mine).count() == 2, "client shows only those");
+		Highlights.unflash(p, List.of(box, name));
+		Highlights.update(p);
+		helper.assertTrue(Highlights.wanted(p).stream().filter(mine).count() > 2 && !Highlights.wanted(p).contains(name), "plan back after the flash");
+		helper.succeed();
+	}
+
+	/** Contiguous chests of one category share a label (sub-categories do not split it); a gap starts a new one; other categories are separate. */
 	@GameTest
 	public void labelRunsAreContiguous(GameTestHelper helper) {
-		java.util.function.BiFunction<Integer, Integer, com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.ChestView> c = (x, sub) ->
-			new com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.ChestView(new BlockPos(x, 1, 0), 0, sub, false,
+		java.util.function.BiFunction<Integer, Integer, com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.ChestView> c = (x, cat) ->
+			new com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.ChestView(new BlockPos(x, 1, 0), cat, 0, false,
 				com.coppergolemsrevamped.profession.chest_sorter.StoragePlan.Status.SORTED, false, 1);
 		List<Highlight> ls = PlanHighlights.labels(List.of(c.apply(0, 0), c.apply(1, 0), c.apply(2, 0), c.apply(3, 1), c.apply(8, 0)), Show.CATEGORIES, null);
 		helper.assertTrue(ls.size() == 3, "run of three, another sub, a far one: " + ls);

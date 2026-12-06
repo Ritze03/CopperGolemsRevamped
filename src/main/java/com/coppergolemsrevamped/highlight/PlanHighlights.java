@@ -108,9 +108,9 @@ public final class PlanHighlights implements PlanHighlightSource {
 	static final double LABEL_NUDGE = 0.3;
 
 	/**
-	 * One text label per run of one sub-category (fresh chests apart) in one block, where a run is connected by faces (6
+	 * One text label per run of one top-level category (fresh Overflow chests apart; sub-categories do not split a run) in one block, where a run is connected by faces (6
 	 * neighbours) over all cells, both halves of a double chest included ({@code otherHalf} may be null). The label floats half a
-	 * block above the centre of the run's whole bounding box, in the category colour. Text: "Category › Sub-category", "Overflow",
+	 * block above the centre of the run's whole bounding box, in the category colour. Text: the category name, "Overflow",
 	 * "New — Overflow"; the Sorting status mode appends " · N wrong" when the run holds chests with misplaced items.
 	 */
 	public static List<Highlight> labels(List<ChestView> chests, Show show, java.util.function.Function<BlockPos, BlockPos> otherHalf) {
@@ -139,7 +139,7 @@ public final class PlanHighlights implements PlanHighlightSource {
 					Integer j = cell.get(c.relative(dir));
 					if (j == null) continue;
 					ChestView b = chests.get(j);
-					if (a.cat() == b.cat() && a.sub() == b.sub() && a.fresh() == b.fresh()) parent[find(parent, i)] = find(parent, j);
+					if (a.cat() == b.cat() && (a.cat() != StorageCategories.OVERFLOW || a.fresh() == b.fresh())) parent[find(parent, i)] = find(parent, j);
 				}
 			}
 		}
@@ -162,7 +162,7 @@ public final class PlanHighlights implements PlanHighlightSource {
 				if (chests.get(i).status() == StoragePlan.Status.WRONG) wrong++;
 			}
 			String text = first.cat() == StorageCategories.OVERFLOW ? (first.fresh() ? "New \u2014 Overflow" : "Overflow")
-				: first.catName() + " \u203a " + first.subName();
+				: first.catName();
 			if (show == Show.STATUS && wrong > 0) text += " \u00b7 " + wrong + " wrong";
 			out.add(Highlight.text(new Vec3((x0 + x1 + 1) / 2.0, y1 + 1.5, (z0 + z1 + 1) / 2.0), text, 0xFF000000 | first.color().getTextureDiffuseColor()));
 		}
