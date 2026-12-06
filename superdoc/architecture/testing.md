@@ -158,7 +158,8 @@ The sway "Failed to bind socket ... X0" error is harmless (another X server owns
 - **Stay inside the 8x8x8 box, clear it first.** Blocks beyond the structure belong to neighbouring tests, whose floor/clear
   calls and grown trees overwrite them (`overviewPagesBeyond45Blocks` once placed chests out to x=30 and saw 47 of 48 chests
   at random: now a spacing-2 lattice of 4x4x3 inside the box). `LumberTest.world` clears y1..7 because grown trees of
-  neighbours spill leaves into the box (suspected cause of rare bone-meal test flakes; not reproduced).
+  neighbours spill leaves into the box (a precaution; it was not the cause of the bone-meal flakes).
+- **Bone-meal tests are random: find the stall, not a tight timeout.** `boneMealCyclesKeepTheSaplingStock` timed out ("trees felled: 3 on tick 9002") because the golem gave up bone-mealing after 16 misses in a row (`LumberLogic:BONE_MAX_FAILS`, was counted at both stages, ~1% of runs) and waited for natural growth; found by cloning the test 100 times and logging phase times (normal run 1000-3000 ticks, stalls 9000+). Second stall: natural leaves of the grown tree enclosed the trunk and the golem never reached it (FELL for 40000 ticks, a product issue, see lumber.md), so tests that grow trees call `LumberTest.clearNaturalLeaves` once FELL starts.
 - **`ExperienceOrb.getValue()` is per orb**: equal orbs spawned at one spot merge into one orb with a private `count`, so
   sum `getValue() * count` (`XpTest.orbs`, reflection); the plain sum gave "remainder as orbs: 3.0" instead of 6.
 - Entity type constants are in `EntityTypes` (e.g. `EntityTypes.COPPER_GOLEM`), not `EntityType`.

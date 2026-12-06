@@ -47,6 +47,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.BonemealSource;
 import net.minecraft.world.level.block.BonemealableBlock;
+import net.minecraft.world.level.block.SaplingBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.phys.AABB;
@@ -85,10 +86,11 @@ public final class LumberLogic {
 	/** Ticks between two bone meal uses. */
 	static final int BONE_DELAY = 10;
 	/**
-	 * Bone meal uses in a row that leave the sapling unchanged before the golem stops bone-mealing it (an obstructed sapling:
-	 * no room to grow). A free sapling changes on 45% of the uses, so 16 misses in a row happen by chance 0.55^16 = 7e-5.
+	 * Bone meal uses in a row at stage 1 that leave the sapling unchanged before the golem stops bone-mealing it (an
+	 * obstructed sapling: no room to grow). A free sapling changes on 45% of the uses, so 24 misses in a row happen by
+	 * chance 0.55^24 = 6e-7 (16 gave 7e-5 per stage, which stalled a golem for thousands of ticks in the gametests).
 	 */
-	static final int BONE_MAX_FAILS = 16;
+	static final int BONE_MAX_FAILS = 24;
 	/** While walking during FELL the tree found last is reused for this many ticks instead of a flood fill per tick. */
 	static final int REDETECT_TICKS = 20;
 	/** A drop still under its pickup delay counts as coming (waited for, not taken) only while younger than this. */
@@ -1122,7 +1124,10 @@ public final class LumberLogic {
 		if (BoneMealItem.growCrop(bone, level, target)) {
 			level.levelEvent(1505, target, 15);
 			// unchanged = no progress (failed roll, or a tree that had no room); a stage step or the tree resets the count
-			s.boneFails = level.getBlockState(target) == before ? s.boneFails + 1 : 0;
+			// only stage 1 can be obstructed: stage 0 just sets stage 1, so a miss there is a failed roll, never counted
+			boolean unchanged = level.getBlockState(target) == before;
+			if (!unchanged) s.boneFails = 0;
+			else if (before.getOptionalValue(SaplingBlock.STAGE).orElse(1) == 1) s.boneFails++;
 		}
 		if (bone.isEmpty()) data.items.set(slot, ItemStack.EMPTY);
 		done(s, golem, data, BONE_DELAY);

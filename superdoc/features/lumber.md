@@ -249,11 +249,13 @@ until the tree has grown; the next tick detects the logs and the cycle moves to 
 
 A sapling that cannot grow gets no bone meal and none is fetched for it (`LumberLogic:boneTarget`, review fix 2026-11): vanilla's
 `BonemealableBlock:isValidBonemealTarget` must hold (26.3 `SaplingBlock`: `TreeGrower:canGrow`, i.e. a feature exists, a lone dark or
-pale oak sapling fails, plus the minimum tree height below the build limit), and after `BONE_MAX_FAILS` (16) uses in a row that left
+pale oak sapling fails, plus the minimum tree height below the build limit), and after `BONE_MAX_FAILS` (24) uses in a row at stage 1 that left
 the sapling block state unchanged the golem stops (`State.boneFails`) and just waits for natural growth. Why the counter: vanilla's
 check does not look at space, so an obstructed sapling (a block above it) is accepted, the bone meal is consumed and `growTree` fails
 and puts the sapling back; before the fix this burned one bone meal per 10 ticks and refetched until the input chest was empty. A free
-sapling changes on 45% of the uses (stage 0 to 1, then the tree), so 16 misses in a row by chance are 0.55^16 = 7e-5; a stage step
+sapling changes on 45% of the uses (stage 0 to 1, then the tree). Only stage-1 misses count (stage 0 cannot be obstructed, it just sets
+stage 1), and the limit is 24, so a golem gives up by chance only at 0.55^24 = 6e-7; with 16 counted at both stages
+(7e-5 each) it did so about once in 100 tree runs in the gametests and then waited for natural growth for thousands of ticks. A stage step
 resets the count. The count resets on replanting and when a tree appears; otherwise it stays until the state is rebuilt (restart,
 reassignment), so clearing the obstruction later means natural growth or a restart. Test: `LumberTest:obstructedSaplingDoesNotDrainBoneMeal`.
 Why only the golem's own planted saplings: user choice. Why a fetch threshold: it avoids walking to the chest for
