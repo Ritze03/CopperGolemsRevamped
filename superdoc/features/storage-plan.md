@@ -200,7 +200,10 @@ second direction = "Across the wall" (below).
 
 **Measure.** The planner already measures the contents (area chests plus the input chest). `rebalance` measures again per exact
 item: stock in chests = stacks (`count / maxStackSize`) divided by the average chest size (27 slots, 54 for a double chest), then
-classifies each item and works per (category, sub-category) over that sub's chests in plan order (front first).
+classifies each item and works per (category, sub-category) over that sub's chests in plan order (front first). What the hall's
+golems carry counts as stock (`AutoSorters:carriedAt`: every loaded Auto-sort golem with this input chest, the leader and its
+supporters): an item in flight must not make its owner lose a chest. Why: before, iron owning 3 chests dropped to 2 while a golem
+carried 27 stacks of it.
 
 **Assign** (`ItemAssign:assign`, pure):
 1. An item is **big** when its stock is at least `OWN` = 0.5 chests, or at least `KEEP` = 0.35 if it already owned a chest
@@ -231,7 +234,12 @@ from scratch; every other re-balance starts from the previous assignment. A supp
 
 **Stability (no thrashing).** (a) the 0.5 / 0.35 band: an item at the threshold keeps whatever it is; (b) the chest count of a
 big item stays while its proportional share is within 0.75 of it (`COUNT_MARGIN`); (c) chests an item owns stay its own, extras
-are taken from the free ones; (d) a small item stays in its shared chest; (e) re-balance runs once a minute at most.
+are taken from the free ones; (d) a small item stays in its shared chest; (e) when the sub has too few chests, the big items that do not own a chest yet
+give way first (then the smaller), so a tie never flips an owner out; (f) a shared chest that existed stays reserved as a marker
+entry `~#k` for `RESERVE_ROUNDS` = 5 re-balances after its last small item left (not when the small items were promoted to big),
+so a stray small item coming and going does not take a chest from the biggest item and give it back every round;
+(g) without a plan change, a re-balance runs at most once a minute (a change of the plan, which includes growth/shrink, makes it
+due immediately; settings, paint and re-plans too).
 Test `thresholdHasHysteresis` walks an item through 0.49, 0.51, 0.45, 0.50, 0.40, 0.36, 0.49, 0.34 ... and checks the flips.
 Why a band and not a plain threshold: items are added and removed all day, so stock hovers around any single threshold and the
 assignment (and with it every reorder trip) would flip each minute.
@@ -246,7 +254,17 @@ exactly the earlier behaviour.
 
 **Reorder.** Rank 1 also covers an item lying at a worse tier than a chest with room offers (`Reorder:sameSub`): iron in a
 shared or another item's own chest moves into iron's own chest when it has room. Moves only go to a strictly better tier, so
-nothing ping-pongs; the idle-only rule, the input's priority, the team claims and `reorderFrom` rules are unchanged.
+nothing ping-pongs while the assignment stays the same (a re-balance that changes it can start new moves, as intended); the
+idle-only rule, the input's priority, the team claims and `reorderFrom` rules are unchanged.
+**Locked pair.** Two items sitting in each other's full own chests (the sub has no other room) would never move: a stack in another
+item's own chest whose own chest holds a stack of that item steps out to a spill or Overflow chest (the source chest itself does not
+count as room: taking the stack frees a slot there), which frees a slot so the other item reaches its own chest, and the stack
+then drains back to its own chest. To keep that from ping-ponging, a stack in Overflow or a spill chest never moves into another
+item's own chest (tier 3). Test `itemsLockedInEachOthersChestsSwapThroughOverflow`.
+
+**Upgrade.** A hall planned before this feature has no assignment: the first sync with the whole area loaded builds it from the
+measured stock, and from then on Reorder moves every item that sits in the wrong item's chest, a hall-wide reorder that takes a
+while (idle golem time only; the input keeps priority).
 
 Not done: small items never share across sub-categories (diamonds are Gems & minerals, gold Ingots), because a chest belongs to
 exactly one sub-category in the plan; the shared chest of a sub-category holds that sub's small items. If the user wants gold

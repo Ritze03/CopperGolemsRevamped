@@ -38,6 +38,21 @@ public final class ItemAssign {
 		return shared(entry) ? entry.substring(1) : entry;
 	}
 
+	/** 0 = {@code entry} is not about {@code key}, 1 = the item's own chest, 2 = a shared chest it is packed into (no substring made). */
+	public static int match(String entry, String key) {
+		int n = key.length();
+		if (entry.length() == n) return entry.equals(key) ? 1 : 0;
+		return entry.length() == n + 1 && entry.charAt(0) == '~' && entry.regionMatches(1, key, 0, n) ? 2 : 0;
+	}
+
+	/**
+	 * Marker entry {@code ~#k} on a shared chest that is kept free for small items that may come back; k = assignments it
+	 * still survives. Why: a stray small item appearing and disappearing would otherwise take a chest from the biggest item
+	 * and give it back every round.
+	 */
+	static final String MARK = "~#";
+	public static final int RESERVE_ROUNDS = 5;
+
 	/**
 	 * @param chests the sub-category's chests in plan order (front first)
 	 * @param items measured items of the sub-category (stock 0 or less is ignored)
@@ -53,10 +68,20 @@ public final class ItemAssign {
 
 		Map<String, List<Long>> ownedBefore = new HashMap<>();
 		Map<String, Long> pooledBefore = new HashMap<>();
+		int reserveLeft = 0; // rounds left of a kept-free shared chest of the earlier assignment
 		for (Long c : chests) {
 			for (String e : prev.getOrDefault(c, List.of())) {
-				if (shared(e)) pooledBefore.put(key(e), c);
-				else ownedBefore.computeIfAbsent(e, k -> new ArrayList<>()).add(c);
+				if (e.startsWith(MARK)) {
+					try {
+						reserveLeft = Math.max(reserveLeft, Integer.parseInt(e.substring(MARK.length())));
+					} catch (NumberFormatException bad) {
+						// a damaged marker is just no reserve
+					}
+				} else if (shared(e)) {
+					pooledBefore.put(key(e), c);
+				} else {
+					ownedBefore.computeIfAbsent(e, k -> new ArrayList<>()).add(c);
+				}
 			}
 		}
 		List<Entry> big = new ArrayList<>();
@@ -65,12 +90,25 @@ public final class ItemAssign {
 			if (e.units() >= OWN || (ownedBefore.containsKey(e.key()) && e.units() >= KEEP)) big.add(e);
 			else small.add(e);
 		}
-		// every big item needs a chest and the shared items one: the smallest big ones give way when there are not enough chests
-		while (!big.isEmpty() && big.size() + (small.isEmpty() ? 0 : 1) > n) small.add(big.remove(big.size() - 1));
+		boolean pooledGone = false; // a small item that had a shared chest has vanished (a promoted one is not gone)
+		for (String k : pooledBefore.keySet()) if (sorted.stream().noneMatch(e -> e.key().equals(k))) pooledGone = true;
+		// every big item needs a chest and the shared items one: big ones give way when there are not enough chests; the ones that
+		// do not own a chest yet go first and the smaller first, so a tie never flips an owner out
+		while (!big.isEmpty() && big.size() + (small.isEmpty() && !(pooledGone || reserveLeft > 1) ? 0 : 1) > n) {
+			int drop = 0;
+			for (int i = 1; i < big.size(); i++) {
+				boolean ownI = ownedBefore.containsKey(big.get(i).key());
+				boolean ownD = ownedBefore.containsKey(big.get(drop).key());
+				if (ownI != ownD ? !ownI : big.get(i).units() < big.get(drop).units()) drop = i;
+			}
+			small.add(big.remove(drop));
+		}
+		// a shared chest that existed stays reserved for a few rounds after the last small item left
+		boolean reserved = small.isEmpty() && (pooledGone || reserveLeft > 1);
 
 		double total = 0;
 		for (Entry e : sorted) total += e.units();
-		int poolMin = small.isEmpty() ? 0 : 1;
+		int poolMin = small.isEmpty() && !reserved ? 0 : 1;
 		int[] cnt = new int[big.size()];
 		double[] want = new double[big.size()];
 		int sum = 0;
@@ -111,7 +149,11 @@ public final class ItemAssign {
 
 		List<Long> pool = new ArrayList<>();
 		for (Long c : chests) if (!taken.contains(c)) pool.add(c);
-		if (small.isEmpty() || pool.isEmpty()) return out;
+		if (small.isEmpty()) {
+			if (reserved && !pool.isEmpty()) out.put(pool.get(0), new ArrayList<>(List.of(MARK + (pooledGone ? RESERVE_ROUNDS : reserveLeft - 1))));
+			return out;
+		}
+		if (pool.isEmpty()) return out;
 		small.sort(Comparator.comparingInt(Entry::group).thenComparing(Entry::key));
 		Map<Long, Double> load = new HashMap<>();
 		Map<String, Long> placed = new HashMap<>();

@@ -1355,4 +1355,53 @@ public class StoragePlanTest {
 			helper.assertTrue(input.isEmpty() && count(a, Items.GOLD_INGOT) + count(b, Items.GOLD_INGOT) == 10, "nothing lost: A " + total(a) + ", B " + total(b));
 		});
 	}
+
+	/** Stock a golem carries counts as stock: items in flight do not make the assignment lose a chest. */
+	@GameTest
+	public void carryInFlightDoesNotChangeTheAssignment(GameTestHelper helper) {
+		GolemData data = new GolemData();
+		List<Dest> all = dests(helper, 20);
+		for (int c = 0; c < 3; c++) for (int i = 0; i < 20; i++) all.get(c).container().setItem(i, new ItemStack(Items.IRON_INGOT, 64));
+		sync(helper, data, all, true);
+		Map<Long, List<String>> before = new java.util.LinkedHashMap<>(data.storage.owners);
+		helper.assertTrue(ownChests(before, "minecraft:iron_ingot").size() >= 2, "iron owns chests: " + before);
+		// the golem picks all of it up: the chests are empty, 60 stacks are in the carry
+		for (int c = 0; c < 3; c++) all.get(c).container().clearContent();
+		List<ItemStack> carried = new ArrayList<>();
+		for (int i = 0; i < 60; i++) carried.add(new ItemStack(Items.IRON_INGOT, 64));
+		StoragePlan.rebalance(helper.getLevel(), data.storage, input(helper), all, 5000, carried);
+		helper.assertTrue(data.storage.owners.equals(before), "a carry in flight keeps the assignment: " + data.storage.owners);
+		StoragePlan.rebalance(helper.getLevel(), data.storage, input(helper), all, 10000, List.of());
+		helper.assertTrue(!data.storage.owners.equals(before), "the same stock really gone does change it");
+		helper.succeed();
+	}
+
+	/** At a tie the item that owns a chest stays; a stray small item coming and going does not move the big items' chests; entry matching. */
+	@GameTest
+	public void demotionTiesAndStraySmallItemsDoNotFlip(GameTestHelper helper) {
+		// n = 2: only one of two big items fits next to the shared chest; x owns, then y grows past x: x stays
+		Map<Long, List<String>> cur = ItemAssign.assign(chestIds(2), List.of(entry("x", 0.6, 1), entry("y", 0.59, 2), entry("z", 0.1, 3)), Map.of());
+		helper.assertTrue(!ownChests(cur, "x").isEmpty() && ownChests(cur, "y").isEmpty(), "x owns: " + cur);
+		for (double[] a : new double[][] {{0.59, 0.6}, {0.6, 0.6}, {0.58, 0.62}}) {
+			cur = ItemAssign.assign(chestIds(2), List.of(entry("x", a[0], 1), entry("y", a[1], 2), entry("z", 0.1, 3)), cur);
+			helper.assertTrue(!ownChests(cur, "x").isEmpty() && ownChests(cur, "y").isEmpty(), "x keeps its chest at " + a[0] + " / " + a[1] + ": " + cur);
+		}
+		// a stray small item appears and disappears: the big items keep their chests
+		List<ItemAssign.Entry> two = List.of(entry("a", 3.0, 1), entry("b", 3.0, 2));
+		List<ItemAssign.Entry> withStray = List.of(entry("a", 3.0, 1), entry("b", 3.0, 2), entry("s", 0.05, 3));
+		Map<Long, List<String>> base = ItemAssign.assign(chestIds(6), withStray, Map.of());
+		List<Long> aChests = ownChests(base, "a");
+		List<Long> bChests = ownChests(base, "b");
+		cur = base;
+		for (int i = 0; i < 4; i++) {
+			cur = ItemAssign.assign(chestIds(6), i % 2 == 0 ? two : withStray, cur);
+			helper.assertTrue(ownChests(cur, "a").equals(aChests) && ownChests(cur, "b").equals(bChests), "round " + i + " keeps the big items' chests: " + cur);
+		}
+		// the reserved chest is released once the small items stay away
+		for (int i = 0; i < ItemAssign.RESERVE_ROUNDS + 2; i++) cur = ItemAssign.assign(chestIds(6), two, cur);
+		helper.assertTrue(ownChests(cur, "a").size() + ownChests(cur, "b").size() == 6, "released after a while: " + cur);
+		helper.assertTrue(ItemAssign.match("minecraft:a", "minecraft:a") == 1 && ItemAssign.match("~minecraft:a", "minecraft:a") == 2
+			&& ItemAssign.match("minecraft:ab", "minecraft:a") == 0 && ItemAssign.match("~minecraft:ab", "minecraft:a") == 0 && ItemAssign.match("~minecraft:b", "minecraft:a") == 0, "entry matching");
+		helper.succeed();
+	}
 }

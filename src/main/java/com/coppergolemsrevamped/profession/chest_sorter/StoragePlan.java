@@ -470,7 +470,7 @@ public final class StoragePlan {
 			sd.revision++; // the cached views are stale now
 			sd.rebalanceAt = -1;
 		}
-		if (allLoaded && sd.hasPlan() && !dests.isEmpty() && (sd.rebalanceAt < 0 || now - sd.rebalanceAt >= REBALANCE_TICKS)) rebalance(level, sd, input, dests, now);
+		if (allLoaded && sd.hasPlan() && !dests.isEmpty() && (sd.rebalanceAt < 0 || now - sd.rebalanceAt >= REBALANCE_TICKS)) rebalance(level, sd, input, dests, now, AutoSorters.carriedAt(level, input));
 	}
 
 	/** Ticks between two re-balances of the item assignment (a plan change makes it due at once). */
@@ -479,9 +479,9 @@ public final class StoragePlan {
 	/**
 	 * Re-balances the item assignment ({@link ItemAssign}): per sub-category, the measured stock of every exact item (items in the
 	 * area's chests and the input chest, like the chest counts) gives the items with a big stock their own chests and packs the
-	 * small ones together. The earlier assignment is the hysteresis, so only a stock that crosses a threshold by a margin changes it.
+	 * small ones together. Items the hall's golems carry count too. The earlier assignment is the hysteresis, so only a stock that crosses a threshold by a margin changes it.
 	 */
-	static void rebalance(ServerLevel level, StoragePlanData sd, BlockPos input, List<Dest> dests, long now) {
+	public static void rebalance(ServerLevel level, StoragePlanData sd, BlockPos input, List<Dest> dests, long now, List<ItemStack> carried) {
 		Set<Long> present = new HashSet<>();
 		double slots = 0;
 		List<Container> all = new ArrayList<>();
@@ -494,6 +494,7 @@ public final class StoragePlan {
 		Container in = TransporterLogic.containerAt(level, input);
 		if (in != null) all.add(in);
 		Map<net.minecraft.world.item.Item, Double> stacks = new LinkedHashMap<>();
+		for (ItemStack st : carried) stacks.merge(st.getItem(), st.getCount() / (double) st.getMaxStackSize(), Double::sum); // stock in flight counts
 		for (Container c : all) {
 			for (int i = 0; i < c.getContainerSize(); i++) {
 				ItemStack st = c.getItem(i);
@@ -810,7 +811,8 @@ public final class StoragePlan {
 			if (own == null || own.isEmpty()) return 2;
 			boolean otherOwn = false;
 			for (String e : own) {
-				if (ItemAssign.key(e).equals(key)) return ItemAssign.shared(e) ? 1 : 0;
+				int m = ItemAssign.match(e, key);
+				if (m != 0) return m == 2 ? 1 : 0;
 				if (!ItemAssign.shared(e)) otherOwn = true;
 			}
 			return otherOwn ? 3 : 2;

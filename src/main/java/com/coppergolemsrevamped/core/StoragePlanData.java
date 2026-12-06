@@ -152,6 +152,7 @@ public final class StoragePlanData {
 		c.fillOrder = fillOrder;
 		c.direction = direction;
 		c.across = across;
+		c.rebalanceAt = rebalanceAt;
 		for (Map.Entry<Long, java.util.List<String>> e : owners.entrySet()) c.owners.put(e.getKey(), new ArrayList<>(e.getValue()));
 		c.spare = spare;
 		c.even = even;

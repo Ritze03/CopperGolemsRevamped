@@ -456,4 +456,29 @@ public class ReorderTest {
 			helper.assertTrue(count(a, Items.COPPER_INGOT) == 20 && count(b, Items.COPPER_INGOT) == 0, "copper stays in its own chest");
 		});
 	}
+
+	/** Two items locked in each other's full own chests (no other room): one steps out through Overflow, then everything ends up home. */
+	@GameTest(maxTicks = 3000)
+	public void itemsLockedInEachOthersChestsSwapThroughOverflow(GameTestHelper helper) {
+		floor(helper);
+		chest(helper, INPUT);
+		ChestBlockEntity a = chest(helper, A);
+		ChestBlockEntity b = chest(helper, B);
+		ChestBlockEntity c = chest(helper, C);
+		fill(a, Items.IRON_INGOT);
+		fill(b, Items.COPPER_INGOT);
+		StorageCategories.Slot s = StorageCategories.classify(new ItemStack(Items.IRON_INGOT));
+		int ingots = StoragePlanData.code(s.cat(), s.sub());
+		CopperGolem g = planned(helper, Map.of(A, ingots, B, ingots, C, OVER));
+		GolemData d = GolemData.get(g);
+		d.storage.owners.put(helper.absolutePos(A).asLong(), new java.util.ArrayList<>(java.util.List.of("minecraft:copper_ingot")));
+		d.storage.owners.put(helper.absolutePos(B).asLong(), new java.util.ArrayList<>(java.util.List.of("minecraft:iron_ingot")));
+		d.storage.rebalanceAt = Long.MAX_VALUE;
+		GolemData.save(g, d);
+		helper.succeedWhen(() -> {
+			helper.assertTrue(count(b, Items.IRON_INGOT) == 27 * 64 && count(a, Items.COPPER_INGOT) == 27 * 64, "swapped: A iron " + count(a, Items.IRON_INGOT) + ", copper " + count(a, Items.COPPER_INGOT)
+				+ "; B iron " + count(b, Items.IRON_INGOT) + ", copper " + count(b, Items.COPPER_INGOT) + "; C " + total(c));
+			helper.assertTrue(c.isEmpty() && carried(g) == 0, "nothing left in Overflow or the carry");
+		});
+	}
 }

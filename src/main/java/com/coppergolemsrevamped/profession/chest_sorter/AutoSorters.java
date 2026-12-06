@@ -81,6 +81,22 @@ public final class AutoSorters {
 		SorterTeam.clear();
 	}
 
+	/**
+	 * What the loaded Auto-sort golems of the hall with this input chest (a leader and its supporters) carry right now: stock in
+	 * flight, which the item re-balance counts so items on the move do not make an assignment flip.
+	 */
+	public static List<net.minecraft.world.item.ItemStack> carriedAt(ServerLevel level, BlockPos input) {
+		List<net.minecraft.world.item.ItemStack> out = new ArrayList<>();
+		purge(level);
+		for (Entry e : ENTRIES.values()) {
+			if (e.dimension() != level.dimension() || !input.equals(e.input())) continue;
+			if (level.getEntity(e.golem()) instanceof CopperGolem g && g.isAlive()) {
+				for (net.minecraft.world.item.ItemStack st : ChestSorterLogic.carry(GolemData.get(g))) if (!st.isEmpty()) out.add(st);
+			}
+		}
+		return out;
+	}
+
 	/** Live members of a team (its leader's entry first, then the supporters by UUID). */
 	public static List<Entry> members(ServerLevel level, @Nullable UUID team) {
 		List<Entry> out = new ArrayList<>();

@@ -63,6 +63,9 @@ final class Reorder {
 		// the plan's best chests include the source itself: the item is already where it would go (a spill or Overflow stack that stays)
 		if (t.stream().anyMatch(d -> d.pos().equals(source.pos()))) return List.of();
 		int tcode = code(data, t.get(0));
+		// a stack outside its sub (Overflow, spill) never goes into another item's own chest: it would only trade places with a stack that steps out
+		if ((overflowSrc || cc == s.cat()) && StoragePlanData.catOf(tcode) == s.cat() && StoragePlanData.subOf(tcode) == s.sub()
+			&& StoragePlan.tierOf(data.storage, t.get(0).pos(), s, StoragePlan.itemKey(stack.getItem())) == 3) return List.of();
 		int r;
 		if (overflowSrc) {
 			if (StoragePlanData.catOf(tcode) == StorageCategories.OVERFLOW) return List.of(); // its category has no room: it stays
@@ -88,9 +91,43 @@ final class Reorder {
 		int ts = StoragePlan.tierOf(data.storage, source.pos(), s, key);
 		if (ts <= 0) return List.of();
 		List<Dest> t = memo.full.computeIfAbsent(stack.getItem(), k -> StoragePlan.targets(dests, stack, data));
-		if (t.isEmpty() || StoragePlan.tierOf(data.storage, t.get(0).pos(), s, key) >= ts) return List.of();
-		if (rank != null) rank[0] = 1;
-		return t;
+		if (t.isEmpty()) return t;
+		int tt = StoragePlan.tierOf(data.storage, t.get(0).pos(), s, key);
+		if (tt < ts) {
+			if (rank != null) rank[0] = 1;
+			return t;
+		}
+		// Two items locked in each other's full own chests (the sub has no other room): the stack steps out to a spill or Overflow
+		// chest, which frees a slot for the other item to reach its own chest; the stack then drains back to its own chest. Steps
+		// out only when its own chest is blocked by the item this chest belongs to. Spill/Overflow stacks never go back into a
+		// foreign own chest (see rankedTargets), so nothing ping-pongs.
+		if (ts == 3 && lockedWith(dests, source, key, data, s)) {
+			// the source itself is not a way out: taking the stack frees room there, which must not count
+			List<Dest> others = new java.util.ArrayList<>(dests);
+			others.removeIf(d -> d.pos().equals(source.pos()));
+			List<Dest> out = StoragePlan.targets(others, stack, data);
+			if (!out.isEmpty() && StoragePlan.tierOf(data.storage, out.get(0).pos(), s, key) > ts) {
+				if (rank != null) rank[0] = 1;
+				return out;
+			}
+		}
+		return List.of();
+	}
+
+	/** True when {@code source} belongs to one item alone and an own chest of {@code key} holds a stack of that item (a mutual lock). */
+	private static boolean lockedWith(List<Dest> dests, Dest source, String key, GolemData data, StorageCategories.Slot s) {
+		List<String> entries = data.storage.owners.get(source.pos().asLong());
+		if (entries == null || entries.size() != 1) return false;
+		String owner = entries.get(0);
+		for (Dest d : dests) {
+			if (StoragePlan.tierOf(data.storage, d.pos(), s, key) != 0) continue;
+			Container c = d.container();
+			for (int i = 0; i < c.getContainerSize(); i++) {
+				ItemStack st = c.getItem(i);
+				if (!st.isEmpty() && StoragePlan.itemKey(st.getItem()).equals(owner)) return true;
+			}
+		}
+		return false;
 	}
 
 	/** A stack the golem can take out ({@code Keep layout (taking)} leaves 1 per slot: a stack of 1 then never moves). */
