@@ -108,7 +108,8 @@ public final class StoragePlanner {
 		}
 	}
 
-	private record Seq(BlockPos pos, int block, int unit) {}
+	/** {@code seg}: the walk segment (a new one starts at each {@link Block#restart()} block). */
+	private record Seq(BlockPos pos, int block, int unit, int seg) {}
 
 	/** The packing result: owner category per unpainted chest of the sequence (-1: nobody, becomes Overflow) and whether every category got all it wanted. */
 	private record Pack(int[] owner, boolean fits) {}
@@ -116,7 +117,9 @@ public final class StoragePlanner {
 	/**
 	 * Packs {@code counts} (chests per non-Overflow category, table order) into the sequence: a category that does not fit
 	 * in the rest of the current block starts at the next block when it fits in one block or the rest is tiny
-	 * ({@code < min(4, count / 3)}), the skipped chests going to the previous category. With {@code even}, a category
+	 * ({@code < min(4, count / 3)}), the skipped chests going to the previous category. Likewise a category that does not fit
+	 * in the rest of the current walk segment starts after the walk's jump back ({@link Block#restart()}), so no category
+	 * lies on both sides of the input. With {@code even}, a category
 	 * also takes the rest of the row (column) its last chest is in. It fits when every category got its chests and
 	 * {@code reserve} chests are left over (the spare).
 	 */
@@ -138,6 +141,14 @@ public final class StoragePlanner {
 			if (p >= lim) {
 				fits = false;
 				continue;
+			}
+			// a category that does not fit before the walk jumps back starts after the jump (skipped chests: previous category)
+			int restSeg = 0;
+			while (p + restSeg < n && seq.get(p + restSeg).seg() == seq.get(p).seg()) restSeg++;
+			boolean atSegStart = p == 0 || seq.get(p - 1).seg() != seq.get(p).seg();
+			if (!atSegStart && want > restSeg && p + restSeg < lim) {
+				for (int k = 0; k < restSeg; k++) owner[p + k] = prev;
+				p += restSeg;
 			}
 			boolean atStart = p == 0 || seq.get(p - 1).block() != seq.get(p).block();
 			int rest = 0;
@@ -210,13 +221,15 @@ public final class StoragePlanner {
 		List<BlockPos> all = new ArrayList<>();
 		List<Seq> seq = new ArrayList<>(); // the unpainted chests, block by block
 		Map<Long, Integer> order = new HashMap<>();
+		int seg = 0;
 		for (int b = 0; b < blocks.size(); b++) {
 			Block bl = blocks.get(b);
+			if (bl.restart()) seg++;
 			for (int i = 0; i < bl.chests().size(); i++) {
 				BlockPos p = bl.chests().get(i);
 				order.put(p.asLong(), all.size());
 				all.add(p);
-				if (!painted.containsKey(p.asLong())) seq.add(new Seq(p, b, bl.unit().get(i)));
+				if (!painted.containsKey(p.asLong())) seq.add(new Seq(p, b, bl.unit().get(i), seg));
 			}
 		}
 		int c = all.size();

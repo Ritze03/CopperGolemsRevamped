@@ -536,4 +536,62 @@ public class StorageMenuTest {
 		helper.assertTrue(menu.inStorage() && isChestCell(menu, 1, 3) && !isChestCell(menu, 1, 4), "the 4-chest block is still shown, got " + name(at(menu, 0, 2)));
 		helper.succeed();
 	}
+
+	/**
+	 * A real hall with the input in the middle: four walls of 6 x 6 chests (x = 0, 2, 4, 6; z 0..5; y 1..6), the input at
+	 * the aisle end between the two middle walls. The overview lists the blocks in walk order (a middle wall, the other
+	 * middle wall, outwards, then the jump back to the far outer wall), each cell's lore matches the planned categories of
+	 * that physical wall, and every category lies in one physically contiguous run of walls.
+	 */
+	@GameTest
+	public void overviewFollowsTheWorldWithAMidHallInput(GameTestHelper helper) {
+		for (int x = 0; x < 8; x++) for (int z = 0; z < 8; z++) helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
+		for (int x = 0; x < 8; x++) for (int y = 1; y < 8; y++) for (int z = 0; z < 8; z++) helper.setBlock(new BlockPos(x, y, z), Blocks.AIR);
+		BlockPos input = new BlockPos(3, 1, 7);
+		helper.setBlock(input, Blocks.CHEST);
+		for (int x = 0; x <= 6; x += 2) for (int y = 1; y <= 6; y++) for (int z = 0; z <= 5; z++) helper.setBlock(new BlockPos(x, y, z), Blocks.CHEST);
+		CopperGolem g = helper.spawnWithNoFreeWill(EntityTypes.COPPER_GOLEM, new BlockPos(3, 1, 6));
+		GolemService.changeProfession(helper.getLevel(), g, ChestSorterProfession.ID);
+		GolemData d = GolemData.get(g);
+		d.assignments.put(ChestSorterProfession.INPUT, helper.absolutePos(input));
+		d.assignments.put("area_a", helper.absolutePos(new BlockPos(0, 0, 0)));
+		d.assignments.put("area_b", helper.absolutePos(new BlockPos(6, 4, 5)));
+		d.autoSort = true;
+		GolemData.save(g, d);
+		helper.assertTrue(StoragePlan.replan(helper.getLevel(), g), "the plan is made");
+		Map<Long, Integer> plan = GolemData.get(g).storage.plan;
+		helper.assertTrue(plan.size() == 144, "planned chests " + plan.size());
+		// categories per physical wall (index x / 2)
+		int[][] per = new int[4][StorageCategories.ALL.size()];
+		for (int x = 0; x <= 6; x += 2) for (int y = 1; y <= 6; y++) for (int z = 0; z <= 5; z++) {
+			per[x / 2][StoragePlanData.catOf(plan.get(helper.absolutePos(new BlockPos(x, y, z)).asLong()))]++;
+		}
+		for (int cat = 0; cat < StorageCategories.ALL.size(); cat++) {
+			int lo = -1, hi = -1;
+			for (int w = 0; w < 4; w++) if (per[w][cat] > 0) {
+				if (lo < 0) lo = w;
+				hi = w;
+			}
+			for (int w = lo; w >= 0 && w <= hi; w++) helper.assertTrue(per[w][cat] > 0, StorageCategories.catName(cat) + " is split across the walls: " + java.util.Arrays.deepToString(per));
+		}
+		// the overview: cell i shows the wall at walk position i
+		GolemMenu menu = open(helper, g, player(helper, g));
+		java.util.List<String> shown = new java.util.ArrayList<>();
+		for (int i = 0; i < 4; i++) {
+			StringBuilder sb = new StringBuilder();
+			for (var line : at(menu, 1, i).get(DataComponents.LORE).lines()) if (line.getString().contains(": ") && line.getString().matches(".*chests?")) sb.append(line.getString()).append("; ");
+			shown.add(sb.toString());
+		}
+		java.util.List<String> byWall = new java.util.ArrayList<>();
+		for (int w = 0; w < 4; w++) {
+			StringBuilder sb = new StringBuilder();
+			for (int cat = 0; cat < per[w].length; cat++) if (per[w][cat] > 0) sb.append(StorageCategories.catName(cat)).append(": ").append(per[w][cat]).append(per[w][cat] == 1 ? " chest" : " chests").append("; ");
+			byWall.add(sb.toString());
+		}
+		java.util.List<String> walkA = java.util.List.of(byWall.get(1), byWall.get(2), byWall.get(3), byWall.get(0));
+		java.util.List<String> walkB = java.util.List.of(byWall.get(2), byWall.get(1), byWall.get(0), byWall.get(3));
+		helper.assertTrue(shown.equals(walkA) || shown.equals(walkB), "overview " + shown + " vs walls by x " + byWall);
+		helper.assertTrue(!name(at(menu, 1, 4)).startsWith("Block"), "four blocks");
+		helper.succeed();
+	}
 }

@@ -35,9 +35,14 @@ shows "No chests to plan".
 ## Pages
 
 - **Overview** (rows 1..5): one cell per block, wool in the dominant category's dye colour, count badge = chests (max 99,
-  `MAX_STACK_SIZE` set to 99 so the badge shows above 64), name "Block N" (N from 1, nearest the input first), lore = chests per
+  `MAX_STACK_SIZE` set to 99 so the badge shows above 64), name "Block N" (N from 1, in the plan's block order: the walk from the input, see [storage-plan.md](storage-plan.md), Blocks), lore = chests per
   category. Left opens the block. Shift+left paints the whole block with the selected brush. Right flashes the block's chests
   (`Highlights:flash`, 200 ticks, through walls, each chest in its category's colour).
+  Why the plan's order and not a spatial map: the overview is a list of what the golem fills in which order; since the block
+  order is a walk, consecutive cells are neighbouring blocks in the world (one jump back where the hall continues on the
+  other side of the input), so the cell sequence reads like the hall (`StorageMenuTest:overviewFollowsTheWorldWithAMidHallInput`).
+  It used to be the distance order, which alternated sides around a mid-hall input and made the overview look unrelated to
+  the world.
 - **Block**: rows 1..3 the chests, rows 4..5 the legend. Chest cell = concrete / wool / terracotta by sub-category index
   (neighbouring subs differ) in the category's dye colour, name "Category › Sub-category", lore: chest number, category
   painted by you / chosen by the golem, sub-category chosen by the golem, status (Sorted / Wrong items / Empty), the top three

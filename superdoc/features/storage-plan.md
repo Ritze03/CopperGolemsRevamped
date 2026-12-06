@@ -47,8 +47,17 @@ stay Overflow. The "added" subs came from the QC round, to keep common survival 
 
 `ChestSorterLogic:destinations` gives the chests and barrels of the area (loaded chunks, a double chest once, the input
 chest excluded). Chests that touch by a face (6 neighbours, up and down included; both halves of a double chest count) form
-one **block**. Aisles, pillars and walls split blocks. Blocks are ordered by the distance from the input chest to the
-block's nearest chest (block 0 = nearest), ties by reading order. The input chest is never in a block.
+one **block**. Aisles, pillars and walls split blocks. Blocks are ordered as a **walk**: block 0 is the block whose nearest
+chest is nearest the input chest (ties by reading order); each next block is the unvisited block nearest the *current* one
+(gap between the bounding boxes; ties: nearer the input, then reading order). A block that lies nearer to an earlier
+block than to the one before it is a jump back (`Block:restart`), e.g. the other side of an input standing in the middle of
+the hall; the planner keeps categories from running across it (Plan, step 4). The input chest is never in a block.
+Why: blocks used to be ordered by their distance to the input alone. With the input in the middle of a hall that order
+alternates between both sides, so categories that are contiguous in plan order were scattered in the world (user report:
+"They are sorted, but the order of groups is plain wrong. Earth/Wood/Stone/Wood/Colour/Plants... is the actual order"; Wood
+on both sides of Stone). The walk keeps consecutive blocks physical neighbours (`StoragePlanTest:midHallInputKeepsCategoriesContiguousInTheWorld`).
+An existing plan keeps its chests; only the block order (overview, packing on the next re-plan) changes, so a hall
+planned with the old order needs a **Re-plan** to become contiguous.
 A block has a bounding size `w` (along its longer horizontal axis), `h`, `d` and its chests in **fill order**:
 
 - `rows` (default): top layer first (y descending), then along the longer horizontal axis starting at the end nearer the
@@ -73,7 +82,10 @@ Pure: blocks + painted chests + weights + settings in, chest position to (catego
 3. **Small halls** (fewer chests than sub-categories, about 118 with the default spare): the plan is made per *category* first (each at least one chest, Overflow keeps at least `max(1, spare)`, the rest by category weight), the subs are split inside; with fewer chests than subs the heaviest subs get a chest and the others spill into their category's other chests at placement. Before that, a hall that does not fit retries without even sorting.
 4. **Packing** in block order and fill order, categories in table order. A category that does not fit in the rest of the
    current block *and* (fits in one block *or* the remainder is tiny, `< min(4, count / 3)`) starts at the next block; the
-   skipped chests go to the previous category. If the total does not fit (or the spare would not be left), the extra share
+   skipped chests go to the previous category. Likewise a category that does not fit in the rest of the current walk
+   segment (up to the next `restart` block) starts after the jump back, the skipped chests going to the previous category.
+   Why: a category running across the jump would lie at the far end of one side and next to the input on the other.
+   If the total does not fit (or the spare would not be left), the extra share
    shrinks in 5% steps until it does. If even the minimum does not fit, what fits is placed and the other subs have no chest
    (`View.unplaced`). Leftover chests are Overflow.
 5. **Even sorting** (setting `even`, default on): after a category's last chest it also takes the rest of that row (columns

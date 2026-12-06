@@ -166,6 +166,51 @@ public class StoragePlanTest {
 		helper.succeed();
 	}
 
+	/**
+	 * The user's hall: 14 blocks of 6 wide x 3 high in one line along x (block k at x = 100 + 7k, a pillar between), the
+	 * input in front of the middle block. Blocks come in walk order (each the physical neighbour of the one before, one jump
+	 * back to the other side of the input, marked {@code restart}), and every category occupies one physically contiguous
+	 * run of blocks. Before the walk order, blocks went by distance to the input and alternated sides: Wood lay on both
+	 * sides of Stone ("Earth/Wood/Stone/Wood/Colour/Plants").
+	 */
+	@GameTest
+	public void midHallInputKeepsCategoriesContiguousInTheWorld(GameTestHelper helper) {
+		List<Chest> chests = new ArrayList<>();
+		for (int b = 0; b < 14; b++) for (int y = 0; y < 3; y++) for (int x = 0; x < 6; x++) chests.add(new Chest(new BlockPos(100 + 7 * b + x, 64 + y, 100), null));
+		BlockPos input = new BlockPos(100 + 7 * 6 + 2, 64, 97);
+		for (FillOrder order : FillOrder.values()) for (boolean even : new boolean[] {true, false}) {
+			List<Block> blocks = StorageBlocks.detect(chests, input, order);
+			int[] phys = new int[blocks.size()]; // walk position -> physical block index (0..13 along x)
+			for (int i = 0; i < blocks.size(); i++) phys[i] = (blocks.get(i).chests().get(0).getX() - 100) / 7;
+			helper.assertTrue(phys[0] == 6, order + ": the block at the input comes first, walk " + java.util.Arrays.toString(phys));
+			int restarts = 0;
+			for (int i = 1; i < phys.length; i++) {
+				boolean neighbour = Math.abs(phys[i] - phys[i - 1]) == 1;
+				helper.assertTrue(neighbour != blocks.get(i).restart(), order + ": walk " + java.util.Arrays.toString(phys) + ", step " + i + " restart flag " + blocks.get(i).restart());
+				if (!neighbour) restarts++;
+			}
+			helper.assertTrue(restarts == 1, order + ": one jump back, walk " + java.util.Arrays.toString(phys));
+			float[] ones = new float[13];
+			java.util.Arrays.fill(ones, 1f);
+			StoragePlanner.Result r = StoragePlanner.plan(blocks, Map.of(), StoragePlanner.weights(ones, null), 0.1, even);
+			// per physical block: the categories in it; each category's blocks must form one run along x
+			List<Set<Integer>> cats = new ArrayList<>();
+			for (int b = 0; b < 14; b++) cats.add(new HashSet<>());
+			for (Map.Entry<Long, Integer> e : r.plan().entrySet()) cats.get((BlockPos.of(e.getKey()).getX() - 100) / 7).add(StoragePlanData.catOf(e.getValue()));
+			for (int cat = 0; cat < 13; cat++) {
+				int lo = -1, hi = -1;
+				for (int b = 0; b < 14; b++) if (cats.get(b).contains(cat)) {
+					if (lo < 0) lo = b;
+					hi = b;
+				}
+				for (int b = lo; b >= 0 && b <= hi; b++) {
+					helper.assertTrue(cats.get(b).contains(cat), order + " even=" + even + ": " + StorageCategories.catName(cat) + " is split along the hall, blocks by x: " + cats);
+				}
+			}
+		}
+		helper.succeed();
+	}
+
 	// -- plan -------------------------------------------------------------------------------------------------------
 
 	private static StoragePlanner.Result plan(List<Chest> chests, Map<Long, Integer> painted, double spare, boolean even) {

@@ -15,8 +15,8 @@ import net.minecraft.core.BlockPos;
 /**
  * Pure block detection for the storage plan (superdoc/features/storage-plan.md, Blocks): chests that touch by a face
  * (6 neighbours, up and down included; both halves of a double chest count) form one block. Aisles, pillars and walls
- * split blocks. Blocks are ordered by the distance from the input chest to their nearest chest, the chests inside a block
- * by the fill order.
+ * split blocks. Blocks are ordered as a walk: the block nearest the input chest first, then always the nearest unvisited
+ * block to the current one; the chests inside a block by the fill order.
  */
 public final class StorageBlocks {
 	private StorageBlocks() {}
@@ -29,8 +29,18 @@ public final class StorageBlocks {
 	 * ({@code unit}, equal numbers share a row: rows order = same y and same face, i.e. same depth position), and the bounding size: {@code w} along the longer horizontal axis,
 	 * {@code h} in y, {@code d} along the other horizontal axis.
 	 * {@code xLong}: the long axis is x (else z); {@code longSign}/{@code otherSign}: +1 when the fill starts at the low end of that axis, -1 at the high end (the end nearer the input chest).
+	 * {@code restart}: the walk jumps back here (this block lies nearer to an earlier block than to the one before it, e.g. the
+	 * other side of an input in the middle of the hall); the planner does not let a category run across such a jump.
 	 */
-	public record Block(List<BlockPos> chests, List<Integer> unit, int w, int h, int d, boolean xLong, int longSign, int otherSign) {}
+	public record Block(List<BlockPos> chests, List<Integer> unit, int w, int h, int d, boolean xLong, int longSign, int otherSign, boolean restart) {
+		public Block(List<BlockPos> chests, List<Integer> unit, int w, int h, int d, boolean xLong, int longSign, int otherSign) {
+			this(chests, unit, w, h, d, xLong, longSign, otherSign, false);
+		}
+
+		Block withRestart() {
+			return new Block(chests, unit, w, h, d, xLong, longSign, otherSign, true);
+		}
+	}
 
 	private static int find(int[] parent, int i) {
 		while (parent[i] != i) {
@@ -63,12 +73,67 @@ public final class StorageBlocks {
 		}
 		Map<Integer, List<Integer>> groups = new HashMap<>();
 		for (int i = 0; i < n; i++) groups.computeIfAbsent(find(parent, i), k -> new ArrayList<>()).add(i);
-		// block order: nearest chest to the input first, ties by reading order (the smallest chest index)
-		List<List<Integer>> sorted = new ArrayList<>(groups.values());
-		sorted.sort(Comparator.<List<Integer>, Double>comparing(g -> nearest(chests, g, input)).thenComparing(g -> g.get(0)));
+		// block order, a walk: the block nearest the input first (ties: reading order, the smallest chest index), then always the
+		// nearest unvisited block to the current one (gap between bounding boxes; ties: nearer the input, then reading order).
+		// Why: ordering every block by its distance to the input zig-zags between both sides of an input in the middle of the
+		// hall, so one category ended up on both sides of another (user report: "Earth/Wood/Stone/Wood/Colour").
+		List<List<Integer>> groupList = new ArrayList<>(groups.values());
+		groupList.sort(Comparator.comparing(g -> g.get(0)));
+		int m = groupList.size();
+		int[][] box = new int[m][];
+		double[] toInput = new double[m];
+		for (int k = 0; k < m; k++) {
+			box[k] = bounds(chests, groupList.get(k));
+			toInput[k] = nearest(chests, groupList.get(k), input);
+		}
+		boolean[] used = new boolean[m];
 		List<Block> out = new ArrayList<>();
-		for (List<Integer> g : sorted) out.add(block(chests, g, input, order));
+		int cur = -1;
+		for (int step = 0; step < m; step++) {
+			int best = -1;
+			for (int k = 0; k < m; k++) {
+				if (used[k]) continue;
+				if (best < 0) {
+					best = k;
+					continue;
+				}
+				long gk = cur < 0 ? 0 : gap(box[cur], box[k]), gb = cur < 0 ? 0 : gap(box[cur], box[best]);
+				if (gk < gb || gk == gb && toInput[k] < toInput[best]) best = k;
+			}
+			long bestGap = cur < 0 ? 0 : gap(box[cur], box[best]);
+			boolean restart = false;
+			if (cur >= 0) for (int k = 0; k < m; k++) if (used[k] && k != cur && gap(box[k], box[best]) < bestGap) restart = true;
+			used[best] = true;
+			Block b = block(chests, groupList.get(best), input, order);
+			out.add(restart ? b.withRestart() : b);
+			cur = best;
+		}
 		return out;
+	}
+
+	/** {minX, minY, minZ, maxX, maxY, maxZ} over both halves of the group's chests. */
+	private static int[] bounds(List<Chest> chests, List<Integer> g) {
+		int[] b = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
+		for (int i : g) {
+			for (BlockPos c : cells(chests.get(i))) {
+				int[] v = {c.getX(), c.getY(), c.getZ()};
+				for (int a = 0; a < 3; a++) {
+					b[a] = Math.min(b[a], v[a]);
+					b[a + 3] = Math.max(b[a + 3], v[a]);
+				}
+			}
+		}
+		return b;
+	}
+
+	/** Squared gap between two bounding boxes (0 when they overlap on every axis). */
+	private static long gap(int[] a, int[] b) {
+		long s = 0;
+		for (int k = 0; k < 3; k++) {
+			long d = Math.max(0, Math.max(a[k] - b[k + 3], b[k] - a[k + 3]));
+			s += d * d;
+		}
+		return s;
 	}
 
 	private static List<BlockPos> cells(Chest c) {
