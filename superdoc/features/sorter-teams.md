@@ -93,6 +93,7 @@ Switching to Supporter throws away the golem's own plan and layout slots (the le
   cannot hold room forever. Taking from the input is atomic per tick, so it needs no lock.
 - **Reorder claims**: a source chest a member starts a reorder trip from is claimed for `CLAIM_TICKS` (200); the others skip
   claimed chests in `Reorder:findSource`. A member drops its claims when its next cycle starts.
+- **Sort claims**: a chest a member walks to for content sorting (chest-sorter.md, "Sorting chest contents") is claimed the same way, so members never sort one chest at once.
 - **Reorder.Foreign** ignores teammates (same team id); any other hall's input and area stays foreign.
 - Unreachable-chest blocks (`WalkWatch`) stay per golem; area chunk tickets (`GolemChunkLoader:keepArea`) are per golem and
   refcounted per chunk, so releasing one member keeps the others'.

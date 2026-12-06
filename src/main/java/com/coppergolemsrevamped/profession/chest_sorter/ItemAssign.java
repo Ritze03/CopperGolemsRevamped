@@ -110,12 +110,14 @@ public final class ItemAssign {
 		for (Entry e : sorted) total += e.units();
 		int poolMin = small.isEmpty() && !reserved ? 0 : 1;
 		int[] cnt = new int[big.size()];
+		int[] cap = new int[big.size()]; // never more own chests than the stock needs (ceil), spare chests stay free instead of splitting an item
 		double[] want = new double[big.size()];
 		int sum = 0;
 		for (int i = 0; i < cnt.length; i++) {
 			want[i] = big.get(i).units() * n / total;
 			int p = ownedBefore.getOrDefault(big.get(i).key(), List.of()).size();
-			cnt[i] = p > 0 && Math.abs(want[i] - p) < COUNT_MARGIN ? p : Math.max(1, (int) Math.round(want[i]));
+			cap[i] = Math.max(1, (int) Math.ceil(big.get(i).units() - 1e-6));
+			cnt[i] = Math.min(cap[i], p > 0 && Math.abs(want[i] - p) < COUNT_MARGIN ? p : Math.max(1, (int) Math.round(want[i])));
 			sum += cnt[i];
 		}
 		while (sum > n - poolMin) { // too many: the one furthest over its share gives one back
@@ -124,9 +126,10 @@ public final class ItemAssign {
 			cnt[pick]--;
 			sum--;
 		}
-		while (poolMin == 0 && sum < n && cnt.length > 0) { // nothing shared: the spare chests go to the biggest shares
-			int pick = 0;
-			for (int i = 1; i < cnt.length; i++) if (want[i] - cnt[i] > want[pick] - cnt[pick]) pick = i;
+		while (poolMin == 0 && sum < n && cnt.length > 0) { // nothing shared: spare chests go to the biggest shares, but only up to ceil(stock)
+			int pick = -1;
+			for (int i = 0; i < cnt.length; i++) if (cnt[i] < cap[i] && (pick < 0 || want[i] - cnt[i] > want[pick] - cnt[pick])) pick = i;
+			if (pick < 0) break; // every item has all the chests its stock needs; the rest stay free
 			cnt[pick]++;
 			sum++;
 		}

@@ -40,6 +40,59 @@ final class Reorder {
 		/** The lock rule per item key, and the step-out targets per item key and source chest (see sameSub). */
 		final Map<String, Boolean> locked = new HashMap<>();
 		final Map<String, List<Dest>> step = new HashMap<>();
+		/** Per item: the chests holding it with their count, in plan order (built on first use, see consolidate). */
+		@Nullable Map<Item, List<Hold>> holds;
+	}
+
+	/** A chest holding an item: its index in the scan's chest list (plan order) and how many of the item it holds. */
+	private record Hold(Dest dest, int idx, int count) {}
+
+	private static Map<Item, List<Hold>> holds(List<Dest> dests, Memo memo) {
+		if (memo.holds != null) return memo.holds;
+		Map<Item, List<Hold>> out = new HashMap<>();
+		for (int idx = 0; idx < dests.size(); idx++) {
+			Container c = dests.get(idx).container();
+			Map<Item, Integer> here = new HashMap<>();
+			for (int i = 0; i < c.getContainerSize(); i++) {
+				ItemStack st = c.getItem(i);
+				if (!st.isEmpty()) here.merge(st.getItem(), st.getCount(), Integer::sum);
+			}
+			for (Map.Entry<Item, Integer> e : here.entrySet()) out.computeIfAbsent(e.getKey(), k -> new ArrayList<>()).add(new Hold(dests.get(idx), idx, e.getValue()));
+		}
+		return memo.holds = out;
+	}
+
+	/**
+	 * Consolidation, rank 2 (the lowest): an item that lies in two chests of its sub-category at the same tier (or a worse one than
+	 * the target's), with all of the source's share fitting into the other chest, moves its portion from the chest that holds less
+	 * of it to the one that holds more (equal amounts: from the later chest in plan order to the earlier one). That strictly
+	 * lowers the number of chests the item occupies and always runs in one direction, so nothing ping-pongs. Never into a worse tier.
+	 */
+	private static List<Dest> consolidate(List<Dest> dests, Dest source, ItemStack stack, GolemData data, Memo memo, int @Nullable [] rank, StorageCategories.Slot s) {
+		String key = StoragePlan.itemKey(stack.getItem());
+		int ts = StoragePlan.tierOf(data.storage, source.pos(), s, key);
+		List<Hold> hs = holds(dests, memo).get(stack.getItem());
+		if (ts < 0 || ts > 3 || hs == null) return List.of();
+		Hold me = null;
+		for (Hold h : hs) if (h.dest().pos().equals(source.pos())) me = h;
+		// me == null: the source holds none of it any more, the stack is on its way (a trip's delivery): any holder with room will do
+		if (me == null ? hs.isEmpty() : hs.size() < 2) return List.of();
+		int mine = me == null ? stack.getCount() : me.count();
+		List<Hold> cand = new ArrayList<>();
+		for (Hold h : hs) {
+			if (h == me) continue;
+			int tt = StoragePlan.tierOf(data.storage, h.dest().pos(), s, key);
+			if (tt < 0 || tt > ts) continue;
+			if (me != null && (h.count() < me.count() || (h.count() == me.count() && h.idx() > me.idx()))) continue; // only towards the chest holding more
+			if (TransporterLogic.roomFor(h.dest().container(), stack, ChestSorterLogic.store(data, h.dest().container())) < mine) continue;
+			cand.add(h);
+		}
+		if (cand.isEmpty()) return List.of();
+		cand.sort(java.util.Comparator.comparingInt(Hold::count).reversed().thenComparingInt(Hold::idx));
+		if (rank != null) rank[0] = 2;
+		List<Dest> out = new ArrayList<>(cand.size());
+		for (Hold h : cand) out.add(h.dest());
+		return out;
 	}
 
 	/** The chest's plan code (chests not in the plan count as Overflow). */
@@ -60,7 +113,10 @@ final class Reorder {
 		StorageCategories.Slot s = StorageCategories.classify(stack);
 		boolean overflowSrc = cc == StorageCategories.OVERFLOW;
 		if (overflowSrc && s.cat() == StorageCategories.OVERFLOW) return List.of();
-		if (cc == s.cat() && StoragePlanData.subOf(code) == s.sub()) return sameSub(dests, source, stack, data, memo, rank, s);
+		if (cc == s.cat() && StoragePlanData.subOf(code) == s.sub()) {
+			List<Dest> t = sameSub(dests, source, stack, data, memo, rank, s);
+			return t.isEmpty() ? consolidate(dests, source, stack, data, memo, rank, s) : t;
+		}
 		List<Dest> t = memo.full.computeIfAbsent(stack.getItem(), k -> StoragePlan.targets(dests, stack, data));
 		if (t.isEmpty()) return t;
 		// the plan's best chests include the source itself: the item is already where it would go (a spill or Overflow stack that stays)
@@ -193,17 +249,17 @@ final class Reorder {
 		Memo memo = new Memo();
 		int[] rank = new int[1];
 		Dest best = null;
-		int bestRank = 2;
+		int bestRank = 3;
 		double bd = Double.MAX_VALUE;
 		for (Dest d : dests) {
-			int r = 2;
+			int r = 3;
 			if (skip.test(d.pos())) continue;
 			Container c = d.container();
 			for (int i = 0; i < c.getContainerSize() && r > 0; i++) {
 				ItemStack st = c.getItem(i);
 				if (movable(c, st, data) && !rankedTargets(dests, d, st, data, memo, rank).isEmpty()) r = Math.min(r, rank[0]);
 			}
-			if (r == 2) continue;
+			if (r == 3) continue;
 			double dd = golem.distanceToSqr(Vec3.atCenterOf(d.pos()));
 			if (r < bestRank || (r == bestRank && dd < bd)) {
 				best = d;

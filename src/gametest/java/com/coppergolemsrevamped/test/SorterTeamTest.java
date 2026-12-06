@@ -523,6 +523,26 @@ public class SorterTeamTest {
 		});
 	}
 
+	/** A chest claimed for content sorting by one member is left alone by the others until the claim expires, then sorted. */
+	@GameTest(maxTicks = 700)
+	public void contentSortClaimsKeepMembersOffTheSameChest(GameTestHelper helper) {
+		floor(helper);
+		chest(helper, INPUT);
+		ChestBlockEntity a = chest(helper, A);
+		a.setItem(0, new ItemStack(Items.STONE, 10));
+		a.setItem(1, new ItemStack(Items.STONE, 5));
+		CopperGolem[] t = team(helper);
+		plan(helper, t[0], A, STONE);
+		freeze(t[0], true);
+		BlockPos src = helper.absolutePos(A);
+		SorterTeam.claim(helper.getLevel(), t[0], src);
+		helper.runAfterDelay(120, () -> helper.assertTrue(a.getItem(0).getCount() == 10 && a.getItem(1).getCount() == 5, "the supporter left the claimed chest unsorted"));
+		helper.runAfterDelay((int) SorterTeam.CLAIM_TICKS + 300, () -> {
+			helper.assertTrue(a.getItem(0).getCount() == 15 && a.getItem(1).isEmpty(), "after the claim expired the supporter sorted it: " + a.getItem(0).getCount() + "/" + a.getItem(1).getCount());
+			helper.succeed();
+		});
+	}
+
 	/** Painting through a supporter's storage plan changes the leader's plan; the menu names the team; a supporter cannot edit when the leader is unloaded. */
 	@GameTest(maxTicks = 100)
 	public void paintingFromASupporterChangesTheLeadersPlan(GameTestHelper helper) {

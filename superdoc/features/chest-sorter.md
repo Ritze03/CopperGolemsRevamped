@@ -202,6 +202,23 @@ chests that are like five or six blocks high."
 - Not carried over: the Transporter's far-walk give-up for chests in unloaded chunks. The sorter treats an unloaded input
   chest as "missing" and retries in 40 ticks; the area is at most 64x64 and assigned near the golem (see Auto sort, Large areas, for chunks).
 
+## Sorting chest contents
+
+With Auto sort and a plan, a golem that is otherwise idle (the input holds nothing placeable, no reorder or consolidation trip is
+left) walks to a chest whose contents are not in canonical order and sorts it in place, one chest per visit (`ChestSorterLogic:findUnsorted`,
+`Mode.SORT`, `sortHere`; the order is `ChestContents`). Canonical order: stacks of the identical item (same item and same
+components) merged up to the max stack size, slots ordered by the numeric registry id of the item ascending
+(`BuiltInRegistries.ITEM.getId`, "lowest item ID first"; alphabetical by namespaced id would be the alternative), ties by the
+components' hash, then count descending, empty slots last. A double chest is one 54-slot container, sorted as one. Nothing leaves
+the chest, so no item can be lost. The golem approaches and opens the chest like any other visit (lid animation).
+- **Cheap check**: round robin from a per-golem cursor, at most `SORT_BUDGET` (128) chests per tick; a whole pass that finds
+  everything in order rests `SORT_REST` (200) ticks, so a 504-chest hall is never rescanned every tick.
+- **Teams**: the chest is claimed (`SorterTeam:claim`, 200 ticks) like a reorder source, and claimed chests are skipped, so two
+  golems never sort the same chest; supporters sort too (they share the leader's plan).
+- **Keep layout**: off when Keep layout (taking or storing) is on, because sorting rearranges slots and would destroy a human's layout. There is no
+  separate toggle (the setting lives in `GolemData`, the codec and the Settings tab, mirrored for supporters: not trivial); Keep layout is the opt-out.
+Why: user, "make the copper golems sort the chests. From lowest item ID first to highest". Test `ConsolidateTest:idleGolemSortsAChestAndLeavesSortedOnesAlone`, `SorterTeamTest:contentSortClaimsKeepMembersOffTheSameChest`.
+
 ## Keep layout
 
 Same semantics as the Transporter ([keep-layout.md](keep-layout.md)): **Take** on leaves 1 in each input slot

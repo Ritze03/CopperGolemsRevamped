@@ -170,7 +170,7 @@ the plan, painted chests and remembered items (`GolemService:changeProfession`);
 3. else Overflow chests with room (chests not in the plan count as Overflow);
 4. else the item stays in the input chest (never picked up).
 
-Inside the tier, chests that already hold (or remember) the item win; the golem then goes to the nearest. In planned mode
+Inside the tier, chests that already hold (or remember) the item win, the one holding the most of it first (gathering, see Consolidation); with none holding it the golem goes to the nearest. In planned mode
 there is no "one group per chest" and no "one new type per trip": the plan decides. The toggles Group similar items, Stack
 vertically and Remember items matter only without Auto sort (remembered items are still recorded when that setting is on).
 `takePlaceable` promises room per chest (what the carry holds and what it takes this call), so two item types never count
@@ -210,7 +210,7 @@ carried 27 stacks of it.
    (hysteresis, see below). The rest is **small**. If the sub has too few chests (every big item and the shared group need one),
    the smallest big items become small.
 2. Big items get a number of chests in proportion to their stock (`stock x chests / total stock`, rounded, at least 1; any
-   spare chests of the sub go to the largest shares, so a sub that is only iron is all iron). Biggest first, they take the first
+   spare chests of the sub go to the largest shares, but never more than `ceil(stock)` chests per item: spare chests stay free). Biggest first, they take the first
    free chests in plan order, so the largest stock sits at the front of the sub. A chest an item already owns stays its own.
 3. The chests left over are the **shared** chests. Small items, sorted by relatedness (first `ItemGroups` group of the item: ingots
    and raw metals together, gems together, saplings together, ... items in no group sort by id), are packed first-fit into them,
@@ -265,6 +265,21 @@ drains back less (an Overflow stack whose only room is a foreign own chest stays
 nothing is lost, the stack just waits for room in its own chest. The lock test and the step-out targets are memoised per scan
 (`Reorder.Memo`), because `findSource` and `Reorder.count` ask for every stack. Tests `itemsLockedInEachOthersChestsSwapThroughOverflow`,
 `threeItemsLockedInACycleResolve`.
+
+**Consolidation** (`Reorder:consolidate`, rank 2, the lowest). An item should occupy as few chests as its stock needs. Why: user
+report on 0.3.6, "Some items are still split between different chests, even though they dont have to be." Root causes found:
+(1) Reorder only moved to a *strictly better tier*, so two chests of the same tier (two own chests, two shared, two free) never
+merged; (2) `ItemAssign` gave a big item `max(1, round(share))` own chests and handed spare chests to the largest shares, so an item
+with 0.6 chests of stock could own several chests; (3) placement picked the *nearest* holder, not the fullest.
+Fixes: (a) `StoragePlan:targets` lists the chest holding the most of the item first (ties keep plan order) and
+`ChestSorterLogic:choose` takes the first when it really holds the item (else nearest); (b) a stack moves from a chest of its
+sub-category (tier 0 to 3) into another chest of the same or a better tier that already holds the item, only when that chest holds
+more of it (equal amounts: the later chest in plan order moves into the earlier one) and has room for the source's whole share, so the
+item then occupies strictly fewer chests and every move goes one way (no ping-pong). Delivery of such a trip accepts any such holder
+once the source no longer holds the item (the carry is in flight). Same idle-only rules, team claims (source chest) and `reorderFrom`
+handling as the other ranks; (c) own chests per big item = `min(ceil(stock), proportional share with hysteresis)`; spare chests stay
+free (tier 2) instead of splitting an item, so a sub that is only iron owns exactly as many chests as iron needs.
+Tests `ConsolidateTest`.
 
 **Upgrade.** A hall planned before this feature has no assignment: the first sync with the whole area loaded builds it from the
 measured stock, and from then on Reorder moves every item that sits in the wrong item's chest, a hall-wide reorder that takes a
@@ -355,7 +370,7 @@ the category's `DyeColor`. WRONG is by category, so spill items in a chest of th
 
 ## Tests
 
-`ReorderTest` covers Reorder. `StoragePlanTest` (see [../architecture/testing.md](../architecture/testing.md)): classify table, blocks (aisle split,
+`ReorderTest` and `ConsolidateTest` cover Reorder and consolidation. `StoragePlanTest` (see [../architecture/testing.md](../architecture/testing.md)): classify table, blocks (aisle split,
 nearest first, vertical/horizontal joins, double chest once, fill orders), plan (every sub a chest, spare, even sorting, painted,
 too few chests), growth, shrink, emptied category, no re-plan while partly unloaded, placement (sub chest, spill, overflow,
 stays in input, layout marker), shared-slot promise, timing, pruning, codec. Not covered by a test: the unreachable-chest

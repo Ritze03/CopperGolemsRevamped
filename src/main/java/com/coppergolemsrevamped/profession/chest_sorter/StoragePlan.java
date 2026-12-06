@@ -793,6 +793,11 @@ public final class StoragePlan {
 			if (ok.isEmpty()) continue;
 			List<Dest> holding = new ArrayList<>();
 			for (Dest d : ok) if (d.known().contains(stack.getItem())) holding.add(d);
+			if (holding.size() > 1) { // the chest that holds the most of the item first (ties keep plan order): an item is gathered, not spread
+				Map<Dest, Integer> held = new java.util.IdentityHashMap<>();
+				for (Dest d : holding) held.put(d, ChestContents.count(d.container(), stack.getItem()));
+				holding.sort((a, b) -> Integer.compare(held.get(b), held.get(a)));
+			}
 			return holding.isEmpty() ? ok : holding;
 		}
 		return List.of();

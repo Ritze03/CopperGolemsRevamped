@@ -14,6 +14,7 @@
 			"com.coppergolemsrevamped.test.ChestSorterTest",
 			"com.coppergolemsrevamped.test.StoragePlanTest",
 			"com.coppergolemsrevamped.test.ReorderTest",
+			"com.coppergolemsrevamped.test.ConsolidateTest",
 			"com.coppergolemsrevamped.test.SorterTeamTest",
 			"com.coppergolemsrevamped.test.CleanerTest",
 			"com.coppergolemsrevamped.test.ButcherTest",

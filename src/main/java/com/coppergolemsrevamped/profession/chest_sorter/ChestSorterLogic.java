@@ -50,7 +50,7 @@ public final class ChestSorterLogic {
 	/** Vertical reach in blocks (above or below): stacks of chests 5-6 high work from the floor. See chest-sorter.md, Reach. */
 	static final int REACH = ChestSorterProfession.REACH;
 
-	private enum Mode { TAKE, DELIVER, BACK, REORDER }
+	private enum Mode { TAKE, DELIVER, BACK, REORDER, SORT }
 
 	/** Transient per-golem state; the persistent state is only GolemData items + assignments. */
 	private static final class State {
@@ -70,6 +70,10 @@ public final class ChestSorterLogic {
 		@Nullable BlockPos reorderFrom;
 		/** Other Auto-sort golems' chests, refreshed at each reorder scan (never reordered, see {@link Reorder.Foreign}). */
 		Reorder.Foreign foreign = Reorder.Foreign.NONE;
+		/** Content sorting (see {@link #findUnsorted}): the next chest index to check, chests checked in the running pass, and whether a pass is under way. */
+		int sortCursor;
+		int sortChecked;
+		boolean sortPass;
 	}
 
 	private static final Map<CopperGolem, State> STATES = new WeakHashMap<>();
@@ -142,7 +146,8 @@ public final class ChestSorterLogic {
 					if (planned(data) && level.getGameTime() >= s.reorderAt) { // the input has priority; only when it holds nothing placeable
 						List<Dest> dests = usable(level, box, in, data, s);
 						Dest r = null;
-						if (!placeable(src, dests, data)) {
+						boolean idle = !placeable(src, dests, data);
+						if (idle && !s.sortPass) {
 							s.foreign = Reorder.foreign(level, golem, data);
 							r = Reorder.findSource(golem, s.foreign.filter(dests), data, p -> SorterTeam.claimedByOther(level, golem, p));
 						}
@@ -151,7 +156,17 @@ public final class ChestSorterLogic {
 							s.target = r.pos();
 							s.reorderFrom = r.pos();
 							SorterTeam.claim(level, golem, r.pos());
+						} else if (idle && sortsContents(data)) { // nothing to move: put the chests' contents in order, a few chests checked per tick
+							Dest u = findUnsorted(level, golem, s, s.foreign.filter(dests));
+							if (u != null) {
+								s.mode = Mode.SORT;
+								s.target = u.pos();
+								SorterTeam.claim(level, golem, u.pos());
+							} else if (!s.sortPass) {
+								s.reorderAt = level.getGameTime() + RETRY_TICKS;
+							}
 						} else {
+							s.sortPass = false;
 							s.reorderAt = level.getGameTime() + RETRY_TICKS;
 						}
 					}
@@ -197,6 +212,7 @@ public final class ChestSorterLogic {
 				}
 			}
 			case REORDER -> reorderTake(level, golem, data, s, box, in, carry);
+			case SORT -> sortHere(level, golem, data, s, box, in);
 		}
 		GolemData.save(golem, data);
 	}
@@ -300,15 +316,7 @@ public final class ChestSorterLogic {
 		Reorder.Memo rm = new Reorder.Memo();
 		for (ItemStack st : carry) {
 			if (st.isEmpty()) continue;
-			Dest best = null;
-			double bd = Double.MAX_VALUE;
-			for (Dest d : Reorder.targets(dests, src, st, data, rm)) {
-				double dd = golem.distanceToSqr(Vec3.atCenterOf(d.pos()));
-				if (dd < bd) {
-					bd = dd;
-					best = d;
-				}
-			}
+			Dest best = choose(golem, Reorder.targets(dests, src, st, data, rm), st);
 			if (best != null) return best;
 		}
 		return null;
@@ -342,6 +350,51 @@ public final class ChestSorterLogic {
 			s.reorderFrom = null;
 			s.reorderAt = level.getGameTime() + RETRY_TICKS;
 		}
+	}
+
+	/** Chests checked per tick when looking for an unsorted one (a 504-chest hall is covered in about nine ticks, not scanned at once). */
+	static final int SORT_BUDGET = 64;
+
+	/** Contents are sorted only in Auto sort with a plan, and never under Keep layout (a human's layout of placeholder stacks must stay). */
+	static boolean sortsContents(GolemData data) {
+		return planned(data) && !data.keepLayoutTake && !data.keepLayoutStore;
+	}
+
+	/**
+	 * The next chest (round robin from {@code s.sortCursor}) whose contents are not in canonical order ({@link ChestContents}) and
+	 * that no other team member works on, looking at most {@link #SORT_BUDGET} chests per call. A pass over all chests that finds
+	 * nothing ends the pass (the next look is {@code RETRY_TICKS} later); a pass that is not over resumes next tick.
+	 */
+	private static @Nullable Dest findUnsorted(ServerLevel level, CopperGolem golem, State s, List<Dest> dests) {
+		if (dests.isEmpty()) {
+			s.sortPass = false;
+			return null;
+		}
+		if (!s.sortPass) {
+			s.sortPass = true;
+			s.sortChecked = 0;
+		}
+		for (int n = 0; n < SORT_BUDGET && s.sortChecked < dests.size(); n++) {
+			s.sortCursor = (s.sortCursor + 1) % dests.size();
+			s.sortChecked++;
+			Dest d = dests.get(s.sortCursor);
+			if (SorterTeam.claimedByOther(level, golem, d.pos()) || ChestContents.sorted(d.container())) continue;
+			s.sortPass = false; // found one: the pass goes on after the trip with a fresh count
+			return d;
+		}
+		if (s.sortChecked >= dests.size()) s.sortPass = false; // all looked at, all in order
+		return null;
+	}
+
+	/** At the chest: opens it (lid) and puts its contents in order in one go. Nothing leaves the chest. */
+	private static void sortHere(ServerLevel level, CopperGolem golem, GolemData data, State s, AABB box, BlockPos in) {
+		BlockPos pos = s.target;
+		Container c = TransporterLogic.containerAt(level, pos);
+		boolean changed = c != null && !SorterTeam.claimedByOther(level, golem, pos) && sortsContents(data) && ChestContents.sort(c);
+		if (changed) Interact.openChest(level, golem, pos, Interact.Action.TAKE, Interact.TALL_CLOSE_DIST);
+		s.target = null;
+		s.walk.reset();
+		s.cooldown = changed ? Interact.OPEN_TICKS : 5;
 	}
 
 	/** True when the input holds something the golem could take now (a target with room); then no reorder trip is made. */
@@ -498,22 +551,46 @@ public final class ChestSorterLogic {
 		return grouped && (ItemGroups.mask(stack.getItem()) & d.groups()) != 0;
 	}
 
-	/** The nearest target of the first carried stack that has one, or null when none of the carry can be placed. */
+	/**
+	 * The chest to go to among {@code ts}: in planned mode the first one when it really holds the item (the plan lists the chest with
+	 * the most of it first, so an item is gathered), else the nearest.
+	 */
+	static @Nullable Dest choose(CopperGolem golem, List<Dest> ts, ItemStack stack) {
+		if (!ts.isEmpty() && holds(ts.get(0).container(), stack)) return ts.get(0);
+		Dest best = null;
+		double bd = Double.MAX_VALUE;
+		for (Dest d : ts) {
+			double dd = golem.distanceToSqr(Vec3.atCenterOf(d.pos()));
+			if (dd < bd) {
+				bd = dd;
+				best = d;
+			}
+		}
+		return best;
+	}
+
+	/** The target of the first carried stack that has one, or null when none of the carry can be placed. */
 	private static @Nullable Dest pick(CopperGolem golem, List<ItemStack> carry, List<Dest> dests, GolemData data) {
 		for (ItemStack st : carry) {
 			if (st.isEmpty()) continue;
-			Dest best = null;
-			double bd = Double.MAX_VALUE;
-			for (Dest d : targets(dests, st, data)) {
-				double dd = golem.distanceToSqr(Vec3.atCenterOf(d.pos()));
-				if (dd < bd) {
-					bd = dd;
-					best = d;
-				}
-			}
+			List<Dest> ts = targets(dests, st, data);
+			Dest best = planned(data) ? choose(golem, ts, st) : nearest(golem, ts);
 			if (best != null) return best;
 		}
 		return null;
+	}
+
+	private static @Nullable Dest nearest(CopperGolem golem, List<Dest> ts) {
+		Dest best = null;
+		double bd = Double.MAX_VALUE;
+		for (Dest d : ts) {
+			double dd = golem.distanceToSqr(Vec3.atCenterOf(d.pos()));
+			if (dd < bd) {
+				bd = dd;
+				best = d;
+			}
+		}
+		return best;
 	}
 
 	/** {@link #destinations} without the chests this golem gave up reaching ({@code s.watch}, expiring). */
@@ -627,6 +704,7 @@ public final class ChestSorterLogic {
 		}
 		return switch (s.mode) {
 			case REORDER -> "Reordering the area's chests";
+			case SORT -> "Sorting the contents of a chest";
 			case TAKE -> "Taking placeable items from the input chest";
 			case DELIVER -> "Putting items into the area's chests";
 			case BACK -> "Returning items to the input chest";
