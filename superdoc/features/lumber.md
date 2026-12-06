@@ -63,7 +63,7 @@ level that contains T (`LumberLogic:bottomSquare`), else just T. The footprint i
    `REACH_H` 5.5), else the lowest log overall. For a log farther than 3.5 from T it first walks to a ground cell near
    that log's column (`LumberLogic:standCell`, within 3 blocks, near T's level) and approaches that; if it still is
    out of reach the log goes into `State.unreach` (and is retried once a new tree appears). Everything unreachable:
-   the tree is skipped for 1200 ticks.
+   the never-stuck escalation starts (see "Never stuck"); the 1200-tick skip is the last resort.
 3. Break: `LumberLogic:breakBlock` is the only code that removes a block. It requires `LumberLogic:breakAllowed`: the
    position is in the detected tree set and within `REACH_H` horizontally of the golem, and it is a log. Time per log
    `LumberLogic:breakTicks(hardness, speed)` = `max(1, ceil(hardness * 30 / speed))` (vanilla correct-tool formula;
@@ -136,9 +136,35 @@ breaking it, so the carry and the output chest get stripped logs. User request. 
 
 ## Leaves
 
-Leaves are **not** broken. After the logs are gone they decay naturally and drop saplings, sticks and apples on the
+Leaves are **not** broken in the normal cycle. After the logs are gone they decay naturally and drop saplings, sticks and apples on the
 ground, which the golem collects (below). Why: user spec "fell the tree"; shearing or axing hundreds of leaves would
-take minutes and the vanilla decay does it for free. Leaves that block the golem are not handled.
+take minutes and the vanilla decay does it for free. The one exception is the never-stuck escalation below.
+
+## Never stuck (unreachable trunk)
+
+When the golem makes no progress towards the trunk for `GIVE_UP_TICKS` (200, `LumberLogic:reach` with the tree spot as key, or
+every remaining log is in `State.unreach`) it escalates instead of skipping the tree (`LumberLogic:escalate`,
+`State:escalation`, reset when a new tree appears):
+
+1. Normal reach (stand spot, 2-block fallback).
+2. `escalation = 1`: `LumberLogic:breakLeaves` breaks the **leaves** (only `BlockTags.LEAVES`) in a 5x5 column from T's level up 3 and a
+   3x3 column around the golem (one below to two above), with the normal axe-break loot into the carry (`fitsAll` first: a leaf whose
+   drops do not fit stays). No axe wear. The walk restarts clean and gets another 200 ticks.
+3. `escalation = 2` ("cheat"): `LumberLogic:fell` stops walking and `breakAllowed(..., cheat)` drops the horizontal reach check, so the
+   golem fells the tree's own logs (still only members of the detected tree set, still the normal break time, strip setting, drops and
+   delivery) from wherever it stands, then the cycle goes on (deliver, plant, ...).
+4. The 1200-tick skip remains only when even that is impossible: the log's chunk is not loaded, or the break is denied (no axe).
+
+No block other than leaves (step 2) and the tree's own logs is ever broken; walls stay.
+Why: the user's decision ("It can just break through the wall, if needed, just so it never gets stuck.", then: "If it still can't
+reach the trunk, it should just mine the other logs through the wall and not check his range basically. So even though it would look
+broken, it's better than him getting stuck, so he can like basically cheat his way out of it.").
+Trigger case found by a stress test: a bone-meal-grown oak whose natural leaves surround the trunk occasionally left the golem under the
+canopy, wedged on the input chest or on top of leaves, with `reach` timing out and the 1200-tick skip repeating for ever. The exact
+wedge was not isolated (the golem stood under a 1-high leaf ceiling with a valid path it did not follow); the escalation fixes the symptom
+whatever the cause. Note a 2-high stone wall is not a wall: the golem jumps onto it and fells from the top (only a 3-high ring cuts it off).
+Tests: `LumberTest:leafBoxedTrunkIsFelledAfterBreakingLeaves` (step 2, stone next to the tree stays), `unreachableTreeIsFelledByCheating`
+(step 3, 3-high stone ring untouched, never skipped), `boneMealCyclesKeepTheSaplingStock` (natural leaves, never skipped).
 
 ## Collecting drops (waiting, and PICKUP)
 
@@ -333,7 +359,7 @@ leaves PLANT / BONEMEAL / FELL: with a carry it delivers, else it idles until th
 - `fullCarryDeliversMidTreeAndContinues`, `noAxeNoWork`, `plainAxeBreaksThenNextIsFetched` (iron axe at 1 durability breaks, the diamond axe is
   fetched, no axe is parked in the chest; was `wornAxeIsSwapped`).
 - `walledInTrunkIsFelledFromTwoBlocks`: all T neighbours stone: the 2-block fallback still fells it.
-- `unreachableTreeIsSkipped`: tree inside a closed stone ring: skipped after the give-up time, nothing breaks.
+- `unreachableTreeIsFelledByCheating`, `leafBoxedTrunkIsFelledAfterBreakingLeaves`: see "Never stuck".
 - Strip logs: `stripLogsGivesStrippedLogs` (5 stripped logs, damage 10), `stripLogsIsVisibleStep` (a stripped log stands in the tree for at least 8 ticks per log), `fellsMixedPlainAndStrippedTree`, `stripLogsOffByDefault` (plain logs, damage 5), `stripLogsNeverBreaksMendingAxe`,
   `strippedStateFollowsVanilla` (mapping, axis, wood/stems/hyphae, no strip for stripped log / bare / off / last point), `fellsAlreadyStrippedTree`,
   `stripLogsSurvivesSaveLoad`; the toggle: `MenuTest:settingsStripLogsToggleIsLumberOnly`.
@@ -345,8 +371,8 @@ leaves PLANT / BONEMEAL / FELL: with a carry it delivers, else it idles until th
 - Mid-felling state (known logs, footprint) is transient: after a server restart the footprint falls back to T (a
   2x2 tree is replanted as 1x1, or four dark oak when they are in the slot) and a tree whose T is already gone is not
   found.
-- Leaves are never cleared, so they can block the golem's path or a stand spot.
-- The tree needs a standable ground spot within reach of T (1 block, or 2 as fallback); otherwise it is skipped.
+- Leaves are only broken by the never-stuck escalation; before that they can block the golem's path or a stand spot for 200 ticks.
+- The tree needs a standable ground spot within reach of T (1 block, or 2 as fallback); otherwise the golem breaks leaves, then cheats ("Never stuck").
 - Any item in the drop box is picked up, including items a player dropped there (once their pickup delay has run out).
 - An obstructed sapling that gave up on bone meal (16 unchanged uses) gets none again until it is replanted or the server restarts.
 - With nothing in the supply slots and no saplings in the input chest, saplings that drop from leaves are taken into

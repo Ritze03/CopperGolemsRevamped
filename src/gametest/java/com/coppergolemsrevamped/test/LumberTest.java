@@ -47,18 +47,6 @@ public class LumberTest {
 		helper.setBlock(OUT, Blocks.CHEST);
 	}
 
-	/**
-	 * Removes the natural (decaying) leaves of a bone-meal-grown tree. Why: with the leaves standing a golem occasionally
-	 * wedged itself on the input chest or a branch and never reached the trunk (FELL for 40000 ticks, see lumber.md), and the
-	 * tests that grow trees are not about leaves. Their drops are simulated by the tests themselves.
-	 */
-	private static void clearNaturalLeaves(GameTestHelper helper) {
-		for (int x = 0; x < 8; x++) for (int y = 1; y < 8; y++) for (int z = 0; z < 8; z++) {
-			BlockPos p = new BlockPos(x, y, z);
-			if (helper.getBlockState(p).is(Blocks.OAK_LEAVES)) helper.setBlock(p, Blocks.AIR);
-		}
-	}
-
 	/** Straight oak: {@code logs} logs from T up, then {@code topLeaves} persistent leaves in the column. */
 	private static void tree(GameTestHelper helper, int logs, int topLeaves) {
 		for (int k = 0; k < logs; k++) helper.setBlock(T.above(k), Blocks.OAK_LOG);
@@ -379,23 +367,33 @@ public class LumberTest {
 	}
 
 	/**
-	 * The tree stands inside a closed 3-high stone ring the golem cannot enter: no stand spot is reachable, so after the
-	 * give-up time the tree is skipped (not retried every tick) and nothing breaks.
+	 * Never stuck, step 3 (user rule: "he can basically cheat his way out of it", looking broken is better than stuck): the tree
+	 * stands inside a closed 3-high stone ring the golem cannot enter or climb, so no stand spot is reachable and breaking
+	 * leaves cannot help (there are none). After the two give-up windows the golem fells the tree's own logs from outside
+	 * the ring without the reach rule; the stone ring is never touched and the tree is never skipped.
 	 */
-	@GameTest(maxTicks = 900)
-	public void unreachableTreeIsSkipped(GameTestHelper helper) {
+	@GameTest(maxTicks = 2400)
+	public void unreachableTreeIsFelledByCheating(GameTestHelper helper) {
 		world(helper);
 		tree(helper, 3, 1);
 		for (int x = 1; x <= 5; x++) for (int z = 1; z <= 5; z++) {
 			if (x != 1 && x != 5 && z != 1 && z != 5) continue;
 			for (int y = 1; y <= 3; y++) helper.setBlock(new BlockPos(x, y, z), Blocks.STONE);
 		}
-		give(chest(helper, IN), Items.IRON_AXE, Items.OAK_SAPLING, 4);
+		ChestBlockEntity in = chest(helper, IN), out = chest(helper, OUT);
+		give(in, Items.IRON_AXE, Items.OAK_SAPLING, 4);
 		CopperGolem golem = lumber(helper, new BlockPos(6, 1, 3));
-		helper.runAfterDelay(600, () -> {
-			helper.assertTrue(LumberLogic.isSkipped(golem, helper.absolutePos(T), helper.getLevel().getGameTime()), "tree not skipped");
-			for (int k = 0; k < 3; k++) helper.assertBlockPresent(Blocks.OAK_LOG, T.above(k));
-			helper.succeed();
+		helper.onEachTick(() -> {
+			helper.assertTrue(!LumberLogic.isSkipped(golem, helper.absolutePos(T), helper.getLevel().getGameTime()), "tree skipped");
+			for (int x = 1; x <= 5; x++) for (int z = 1; z <= 5; z++) {
+				if (x != 1 && x != 5 && z != 1 && z != 5) continue;
+				for (int y = 1; y <= 3; y++) helper.assertBlockPresent(Blocks.STONE, new BlockPos(x, y, z));
+			}
+		});
+		helper.succeedWhen(() -> {
+			helper.assertTrue(count(out, Items.OAK_LOG) == 3, "oak logs in output: " + count(out, Items.OAK_LOG));
+			helper.assertTrue(LumberLogic.escalationOf(golem) == 2, "escalation " + LumberLogic.escalationOf(golem));
+			helper.assertTrue(axeDamage(golem) == 3, "axe damage: " + axeDamage(golem));
 		});
 	}
 
@@ -421,7 +419,6 @@ public class LumberTest {
 		};
 		BlockPos at = helper.absolutePos(T);
 		helper.onEachTick(() -> {
-			if (!seq.isEmpty() && seq.get(seq.size() - 1) == LumberLogic.Phase.FELL) clearNaturalLeaves(helper);
 			if (helper.getBlockState(T).is(net.minecraft.tags.BlockTags.SAPLINGS)) helper.assertTrue(!golem.blockPosition().equals(at), "golem stands in the sapling");
 			if (!dropped[0] && seq.contains(LumberLogic.Phase.FELL)) {
 				dropped[0] = true;
@@ -558,10 +555,10 @@ public class LumberTest {
 		// polled, not phaseListener: that hook is static and the tests run side by side
 		helper.onEachTick(() -> {
 			LumberLogic.Phase p = LumberLogic.phaseOf(golem);
+			helper.assertTrue(!LumberLogic.isSkipped(golem, helper.absolutePos(T), helper.getLevel().getGameTime()), "tree skipped: the golem could not reach the trunk (escalation " + LumberLogic.escalationOf(golem) + ")");
 			if (p != last[0]) {
 				last[0] = p;
 				if (p == LumberLogic.Phase.FELL) {
-					clearNaturalLeaves(helper);
 					trees[0]++;
 					pendingFell[0] = true;
 					helper.assertTrue(drop[0] == null || drop[0].isRemoved(), "tree " + trees[0] + " grew while the last drop still lay there: drop " + (drop[0] == null ? "none" : drop[0].blockPosition().subtract(helper.absolutePos(BlockPos.ZERO)).toString()) + " golem " + golem.blockPosition().subtract(helper.absolutePos(BlockPos.ZERO)));
@@ -575,6 +572,33 @@ public class LumberTest {
 		});
 		helper.succeedWhen(() -> {
 			helper.assertTrue(trees[0] >= 5, "trees felled: " + trees[0]);
+		});
+	}
+
+	/**
+	 * Never stuck, step 2: the trunk is boxed in by leaves (every stand spot beside it is a leaf block, a leaf roof on top, the
+	 * golem outside the canopy). After the reach timeout the golem breaks the leaves around the trunk (their loot goes to
+	 * its carry like any tree drop), walks in and fells the tree normally: no cheat, no skip, and no block other than leaves
+	 * and the tree's logs is touched (a stone block next to the trunk stays).
+	 */
+	@GameTest(maxTicks = 3000)
+	public void leafBoxedTrunkIsFelledAfterBreakingLeaves(GameTestHelper helper) {
+		world(helper);
+		tree(helper, 4, 0);
+		BlockPos stone = new BlockPos(7, 1, 7);
+		helper.setBlock(stone, Blocks.STONE);
+		for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++) for (int y = 1; y <= 5; y++) {
+			BlockPos p = T.offset(dx, y - 1, dz);
+			if (!(dx == 0 && dz == 0 && y <= 4)) helper.setBlock(p, LEAVES);
+		}
+		ChestBlockEntity in = chest(helper, IN), out = chest(helper, OUT);
+		give(in, Items.IRON_AXE, Items.OAK_SAPLING, 8);
+		CopperGolem golem = lumber(helper, new BlockPos(7, 1, 4));
+		helper.succeedWhen(() -> {
+			helper.assertTrue(count(out, Items.OAK_LOG) == 4, "oak logs in output: " + count(out, Items.OAK_LOG));
+			helper.assertTrue(LumberLogic.escalationOf(golem) == 1, "escalation " + LumberLogic.escalationOf(golem));
+			helper.assertBlockPresent(Blocks.STONE, stone);
+			helper.assertTrue(axeDamage(golem) == 4, "axe damage: " + axeDamage(golem));
 		});
 	}
 

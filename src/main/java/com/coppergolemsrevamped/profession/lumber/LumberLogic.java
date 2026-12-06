@@ -171,6 +171,8 @@ public final class LumberLogic {
 		List<BlockPos> footprint = List.of();
 		/** Logs this golem could not reach from a spot it tried (tried again once the tree is gone and a new one grows). */
 		final Set<BlockPos> unreach = new HashSet<>();
+		/** Unreachable-tree escalation (see lumber.md "Never stuck"): 0 normal, 1 leaves around the golem and trunk were broken, 2 cheat (logs broken without the reach rule). */
+		int escalation;
 		int boneCooldown;
 		/** Given-up targets (tree spot, chest or item UUID) -> game time until which they are ignored. */
 		final Map<Object, Long> skip = new HashMap<>();
@@ -204,7 +206,13 @@ public final class LumberLogic {
 	 * {@code tree} and at most {@link #REACH_H} away horizontally. Height is free: the golem reaches up the trunk.
 	 */
 	public static boolean breakAllowed(double gx, double gz, Set<BlockPos> tree, BlockPos pos) {
+		return breakAllowed(gx, gz, tree, pos, false);
+	}
+
+	/** {@code cheat}: the last-resort escalation, the reach check is dropped (the log must still be one of the tree's own). */
+	static boolean breakAllowed(double gx, double gz, Set<BlockPos> tree, BlockPos pos, boolean cheat) {
 		if (!tree.contains(pos)) return false;
+		if (cheat) return true;
 		double dx = gx - (pos.getX() + 0.5), dz = gz - (pos.getZ() + 0.5);
 		return dx * dx + dz * dz <= REACH_H * REACH_H;
 	}
@@ -367,6 +375,7 @@ public final class LumberLogic {
 			if (s.known.isEmpty() && !logs.isEmpty()) { // a tree appears: remember its footprint for replanting
 				s.footprint = bottomSquare(logs, t);
 				s.unreach.clear();
+				s.escalation = 0;
 				s.anchored = false;
 				s.boneFails = 0;
 				if (s.footprint.size() == 4) markSite2x2(data, t); // saved by the next GolemData.save
@@ -725,13 +734,19 @@ public final class LumberLogic {
 			s.breakPos = null;
 			target = pickNext(s, golem, logs);
 			if (target == null) { // every remaining log was out of reach from every spot tried
-				s.skip.put(t, now + SKIP_TICKS);
 				s.unreach.clear();
 				s.anchored = false;
+				if (s.escalation < 2) escalate(s, level, golem, data, t, now);
+				else s.skip.put(t, now + SKIP_TICKS);
 				return;
 			}
 		}
-		if (!s.anchored || hdist(golem, target) > REACH_H) {
+		if (s.escalation >= 2) { // cheat: break the tree's own logs from wherever the golem stands, no walking, no reach rule
+			if (!Interact.loaded(level, target)) {
+				s.skip.put(t, now + SKIP_TICKS);
+				return;
+			}
+		} else if (!s.anchored || hdist(golem, target) > REACH_H) {
 			s.breakPos = null;
 			BlockPos spot = hdist(target, t) <= NEAR_TREE ? t : standCell(level, golem, target, t);
 			if (spot == null) {
@@ -786,7 +801,7 @@ public final class LumberLogic {
 		if (--s.breakLeft > 0) return;
 		s.breakPos = null;
 		ToolSwing.clearCrack(level, golem); // the state carries over to the next log; a longer walk ends it via the hook
-		switch (breakBlock(level, golem, data, logs, target, bare)) {
+		switch (breakBlock(level, golem, data, logs, target, bare, s.escalation >= 2)) {
 			case BROKEN -> GolemData.save(golem, data);
 			case FULL -> s.mustDeliver = true;
 			case DENIED -> s.unreach.add(target);
@@ -818,12 +833,12 @@ public final class LumberLogic {
 	 * when the drops would not fit, so nothing is ever dropped on the ground or lost. Leaves are never broken.
 	 */
 	public static Result breakBlock(ServerLevel level, CopperGolem golem, GolemData data, Set<BlockPos> tree, BlockPos pos) {
-		return breakBlock(level, golem, data, tree, pos, false);
+		return breakBlock(level, golem, data, tree, pos, false, false);
 	}
 
 	/** {@code bare}: no usable axe because an enchanted axe is resting; the log is then broken by hand (no tool, no wear). */
-	static Result breakBlock(ServerLevel level, CopperGolem golem, GolemData data, Set<BlockPos> tree, BlockPos pos, boolean bare) {
-		if (!breakAllowed(golem.getX(), golem.getZ(), tree, pos)) return Result.DENIED;
+	static Result breakBlock(ServerLevel level, CopperGolem golem, GolemData data, Set<BlockPos> tree, BlockPos pos, boolean bare, boolean cheat) {
+		if (!breakAllowed(golem.getX(), golem.getZ(), tree, pos, cheat)) return Result.DENIED;
 		BlockState st = level.getBlockState(pos);
 		// capture the slot once: after the axe breaks axeSlot() finds nothing and returns -1 (crash on 2026-11-15)
 		int slot = axeSlot(data);
@@ -892,6 +907,11 @@ public final class LumberLogic {
 			s.bestDist = dist;
 			s.stuck = 0;
 		} else if (++s.stuck >= GIVE_UP_TICKS) {
+			if (skipKey.equals(s.tree) && s.phase == Phase.FELL && s.escalation < 2) { // the trunk cannot be reached: leaves, then cheat
+				GolemData data = GolemData.get(golem);
+				escalate(s, level, golem, data, skipKey, now);
+				return false;
+			}
 			s.skip.put(skipKey, now + SKIP_TICKS);
 			s.goalKey = null;
 			s.stuck = 0;
@@ -900,6 +920,57 @@ public final class LumberLogic {
 			golem.getNavigation().stop();
 		}
 		return false;
+	}
+
+	/**
+	 * The golem cannot reach the trunk (see lumber.md "Never stuck"). First time: break the leaves that may box it in or
+	 * block the way (around the golem and around the trunk), then walk again. Second time: cheat, fell the tree's logs
+	 * from where it stands. Both leave the walk state clean for a fresh try.
+	 */
+	private static void escalate(State s, ServerLevel level, CopperGolem golem, GolemData data, BlockPos t, long now) {
+		s.goalKey = null;
+		s.stuck = 0;
+		s.breakPos = null;
+		s.walk.reset();
+		s.unreach.clear();
+		s.anchored = false;
+		golem.getNavigation().stop();
+		if (s.escalation == 0) {
+			s.escalation = 1;
+			breakLeaves(level, golem, data, t);
+			GolemData.save(golem, data);
+		} else {
+			s.escalation = 2;
+		}
+	}
+
+	/**
+	 * Breaks leaves (and only leaves) with the normal loot of an axe break: a 5x5 column of cells from the tree spot's level up
+	 * to 3 above, and a 3x3 column around the golem (its own level up to 2 above, one below). Drops go to the carry like every
+	 * tree drop; what does not fit stays standing (nothing is dropped or lost).
+	 */
+	static void breakLeaves(ServerLevel level, CopperGolem golem, GolemData data, BlockPos t) {
+		int slot = axeSlot(data);
+		ItemStack tool = slot < 0 ? ItemStack.EMPTY : data.items.get(slot);
+		Set<BlockPos> cells = new LinkedHashSet<>();
+		for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++) for (int dy = 0; dy <= 3; dy++) cells.add(t.offset(dx, dy, dz));
+		BlockPos g = golem.blockPosition();
+		for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) for (int dy = -1; dy <= 2; dy++) cells.add(g.offset(dx, dy, dz));
+		for (BlockPos p : cells) {
+			if (!Interact.loaded(level, p)) continue;
+			BlockState st = level.getBlockState(p);
+			if (!st.is(BlockTags.LEAVES)) continue;
+			List<ItemStack> drops = Block.getDrops(st, level, p, null, null, tool);
+			if (!fitsAll(data, drops)) continue;
+			level.destroyBlock(p, false, golem);
+			storeAll(data, drops);
+		}
+	}
+
+	/** Test hook: the unreachable-tree escalation of this golem (0 normal, 1 leaves broken, 2 cheat). */
+	public static int escalationOf(CopperGolem golem) {
+		State st = STATES.get(golem);
+		return st == null ? 0 : st.escalation;
 	}
 
 	/** Test hook: is {@code pos} currently ignored by this golem. */
