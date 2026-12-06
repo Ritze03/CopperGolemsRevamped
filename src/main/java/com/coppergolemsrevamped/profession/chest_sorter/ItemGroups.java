@@ -90,6 +90,12 @@ public final class ItemGroups {
 		return (mask(a.getItem()) & mask(b.getItem())) != 0;
 	}
 
+	/** The first group of {@code item} (its index in {@code ALL}) as a sort key, 64 when it is in none: items with one key are "related". */
+	public static int firstGroup(Item item) {
+		long m = mask(item);
+		return m == 0 ? 64 : Long.numberOfTrailingZeros(m);
+	}
+
 	/** Per item: bit i set when the item is in group {@code ALL[i]} (at most 64 groups); cleared when tags reload. */
 	private static final java.util.Map<Item, Long> MASKS = new java.util.concurrent.ConcurrentHashMap<>();
 

@@ -627,4 +627,20 @@ public class StorageMenuTest {
 		}
 		helper.succeed();
 	}
+
+	/** The Plan settings page has "Across the wall" next to Start side: it toggles West/East (for a North/South start side) and re-plans. */
+	@GameTest
+	public void acrossTheWallToggleOnTheSettingsPage(GameTestHelper helper) {
+		CopperGolem g = hall(helper);
+		ServerPlayer p = player(helper, g);
+		helper.assertTrue(StoragePlan.setDirection(helper.getLevel(), g, StoragePlanData.Direction.NORTH), "set north");
+		helper.assertTrue(StoragePlan.setAcross(helper.getLevel(), g, StoragePlanData.Direction.WEST), "set west");
+		GolemMenu menu = open(helper, g, p);
+		click(menu, p, 0, 4, 0, PICKUP); // Plan settings
+		helper.assertTrue(name(at(menu, 2, 6)).equals("Across the wall: West"), "shows west: " + name(at(menu, 2, 6)));
+		click(menu, p, 2, 6, 0, PICKUP);
+		helper.assertTrue(GolemData.get(g).storage.across == StoragePlanData.Direction.EAST, "the click turned to east");
+		helper.assertTrue(name(at(menu, 2, 6)).equals("Across the wall: East"), "shows east: " + name(at(menu, 2, 6)));
+		helper.succeed();
+	}
 }

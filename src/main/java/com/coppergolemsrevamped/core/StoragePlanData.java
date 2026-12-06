@@ -67,6 +67,22 @@ public final class StoragePlanData {
 		}
 	}
 
+	/** True for the high-coordinate side of the across axis (east for x, south for z). */
+	public static boolean high(Direction across) {
+		return across == Direction.EAST || across == Direction.SOUTH;
+	}
+
+	/**
+	 * The "across the wall" side for a start side as a concrete compass side: perpendicular to {@code side} (north/south start:
+	 * west or east; east/west start: north or south). The stored value only says low or high ({@link #high}), so it stays
+	 * meaningful when the start side turns.
+	 */
+	public static Direction acrossFor(Direction side, Direction across) {
+		boolean ns = side == Direction.NORTH || side == Direction.SOUTH;
+		boolean hi = high(across);
+		return ns ? (hi ? Direction.EAST : Direction.WEST) : (hi ? Direction.SOUTH : Direction.NORTH);
+	}
+
 	public static int code(int cat, int sub) {
 		return cat << 8 | sub;
 	}
@@ -98,6 +114,16 @@ public final class StoragePlanData {
 	public Map<Long, Integer> painted = new LinkedHashMap<>();
 	public FillOrder fillOrder = FillOrder.ROWS;
 	public Direction direction = Direction.NORTH;
+	/** Across the wall: which end of each wall the fill starts at, see {@link #acrossFor}; default the low-coordinate side (West / North). */
+	public Direction across = Direction.WEST;
+	/**
+	 * One item per chest ({@code profession/chest_sorter/ItemAssign}): chest position to entry strings, {@code key} = that item's
+	 * own chest, {@code ~key} = a shared chest the item is packed into. Empty = no assignment (every chest of a sub is free).
+	 * Saved, so the hysteresis survives a restart.
+	 */
+	public Map<Long, java.util.List<String>> owners = new LinkedHashMap<>();
+	/** Runtime only: game time of the last item re-balance, -1 = due now (set by every plan change). */
+	public long rebalanceAt = -1;
 	/** Fraction of the chests kept free (0, 0.1 or 0.2). */
 	public float spare = 0.1f;
 	/** Even sorting: a category ends on a full row (column). Default on. */
@@ -125,6 +151,8 @@ public final class StoragePlanData {
 		c.painted = new LinkedHashMap<>(painted);
 		c.fillOrder = fillOrder;
 		c.direction = direction;
+		c.across = across;
+		for (Map.Entry<Long, java.util.List<String>> e : owners.entrySet()) c.owners.put(e.getKey(), new ArrayList<>(e.getValue()));
 		c.spare = spare;
 		c.even = even;
 		c.multipliers = multipliers.clone();
@@ -169,6 +197,8 @@ public final class StoragePlanData {
 		painted = new LinkedHashMap<>(l.painted);
 		fresh.clear();
 		missing.clear();
+		owners.clear();
+		rebalanceAt = -1;
 		return true;
 	}
 
@@ -186,6 +216,8 @@ public final class StoragePlanData {
 		painted.clear();
 		fresh.clear();
 		missing.clear();
+		owners.clear();
+		rebalanceAt = -1;
 		anchor = null;
 	}
 
@@ -255,6 +287,14 @@ public final class StoragePlanData {
 		painted.values().removeIf(v -> v < 0 || v >= com.coppergolemsrevamped.profession.chest_sorter.StorageCategories.ALL.size());
 	}
 
+	/** One chest's item assignment, saved as {@code p} (position) and {@code i} (entry strings). */
+	private record OwnerEntry(long pos, List<String> items) {}
+
+	private static final Codec<OwnerEntry> OWNER = RecordCodecBuilder.create(i -> i.group(
+		Codec.LONG.lenientOptionalFieldOf("p", 0L).forGetter(OwnerEntry::pos),
+		Codec.STRING.listOf().lenientOptionalFieldOf("i", List.of()).forGetter(OwnerEntry::items)
+	).apply(i, OwnerEntry::new));
+
 	public static final Codec<StoragePlanData> CODEC = RecordCodecBuilder.create(i -> i.group(
 		ENTRIES.lenientOptionalFieldOf("plan", Map.of()).forGetter(d -> d.plan),
 		ENTRIES.lenientOptionalFieldOf("painted", Map.of()).forGetter(d -> d.painted),
@@ -274,13 +314,22 @@ public final class StoragePlanData {
 		LONGS.lenientOptionalFieldOf("anchor").forGetter(d -> java.util.Optional.ofNullable(d.anchor)),
 		LONGS.lenientOptionalFieldOf("fresh", new long[0]).forGetter(d -> d.fresh.stream().mapToLong(Long::longValue).toArray()),
 		Codec.INT.lenientOptionalFieldOf("table", 0).forGetter(d -> tableSignature()),
-		Codec.STRING.lenientOptionalFieldOf("direction", Direction.NORTH.id).forGetter(d -> d.direction.id)
-	).apply(i, (p, q, fo, sp, ev, mu, sl, an, fr, table, dir) -> {
+		Codec.STRING.lenientOptionalFieldOf("direction", Direction.NORTH.id).forGetter(d -> d.direction.id),
+		Codec.STRING.lenientOptionalFieldOf("across", Direction.WEST.id).forGetter(d -> d.across.id),
+		OWNER.listOf().lenientOptionalFieldOf("owners", List.of()).forGetter(d -> {
+			List<OwnerEntry> l = new ArrayList<>();
+			for (Map.Entry<Long, List<String>> e : d.owners.entrySet()) l.add(new OwnerEntry(e.getKey(), e.getValue()));
+			return l;
+		})
+	).apply(i, (p, q, fo, sp, ev, mu, sl, an, fr, table, dir, acr, own) -> {
 		StoragePlanData d = new StoragePlanData();
 		d.plan.putAll(p);
 		d.painted.putAll(q);
 		d.fillOrder = FillOrder.parse(fo);
 		d.direction = Direction.parse(dir);
+		d.across = Direction.WEST; // a missing or unknown value reads the low-coordinate side
+		for (Direction x : Direction.values()) if (x.id.equals(acr)) d.across = x;
+		for (OwnerEntry o : own) if (!o.items().isEmpty()) d.owners.put(o.pos(), new ArrayList<>(o.items()));
 		d.spare = sp >= 0f && sp <= 0.5f ? sp : 0.1f;
 		d.even = ev;
 		for (int k = 0; k < CATEGORIES && k < mu.size(); k++) if (mu.get(k) > 0f) d.multipliers[k] = mu.get(k);
@@ -292,6 +341,7 @@ public final class StoragePlanData {
 			d.plan.clear();
 			d.painted.clear();
 			d.fresh.clear();
+			d.owners.clear();
 			d.anchor = null;
 			for (Layout l : d.slots) if (l != null) {
 				l.plan.clear();

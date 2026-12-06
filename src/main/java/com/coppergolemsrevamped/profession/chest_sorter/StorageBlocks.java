@@ -57,6 +57,14 @@ public final class StorageBlocks {
 	 *        highest x); the input chest takes no part, see superdoc/features/storage-plan.md, Blocks.
 	 */
 	public static List<Block> detect(List<Chest> chests, FillOrder order, Direction side) {
+		return detect(chests, order, side, Direction.WEST);
+	}
+
+	/**
+	 * As above; {@code across} (east or south = the high end, else the low end of the axis perpendicular to {@code side}) is
+	 * the end of each wall the chests inside a block are filled from, see storage-plan.md, "Across the wall".
+	 */
+	public static List<Block> detect(List<Chest> chests, FillOrder order, Direction side, Direction across) {
 		int n = chests.size();
 		Map<Long, Integer> cell = new HashMap<>();
 		for (int i = 0; i < n; i++) {
@@ -99,7 +107,7 @@ public final class StorageBlocks {
 			boolean restart = false;
 			if (cur >= 0) for (int k = 0; k < m; k++) if (used[k] && k != cur && gap(box[k], box[best]) < bestGap) restart = true;
 			used[best] = true;
-			Block b = block(chests, groupList.get(best), side, order);
+			Block b = block(chests, groupList.get(best), side, across, order);
 			out.add(restart ? b.withRestart() : b);
 			cur = best;
 		}
@@ -150,7 +158,7 @@ public final class StorageBlocks {
 		return c.other() == null ? List.of(c.pos()) : List.of(c.pos(), c.other());
 	}
 
-	private static Block block(List<Chest> chests, List<Integer> g, Direction side, FillOrder order) {
+	private static Block block(List<Chest> chests, List<Integer> g, Direction side, Direction across, FillOrder order) {
 		int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE, minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
 		for (int i : g) {
 			for (BlockPos c : cells(chests.get(i))) {
@@ -165,8 +173,12 @@ public final class StorageBlocks {
 		boolean xLong = maxX - minX >= maxZ - minZ;
 		int longMin = xLong ? minX : minZ, longMax = xLong ? maxX : maxZ;
 		int otherMin = xLong ? minZ : minX, otherMax = xLong ? maxZ : maxX;
-		// fill starts at the start side's end of each axis: the low end, except for south (z) and east (x)
-		int xSign = side == Direction.EAST ? -1 : 1, zSign = side == Direction.SOUTH ? -1 : 1;
+		// fill starts at the start side's end of its own axis (the low end, except south (z) and east (x)) and, on the other axis,
+		// at the across side's end (the low end unless across is east / south)
+		boolean sideNs = side == Direction.NORTH || side == Direction.SOUTH;
+		boolean acrossHigh = com.coppergolemsrevamped.core.StoragePlanData.high(across);
+		int xSign = sideNs ? (acrossHigh ? -1 : 1) : (side == Direction.EAST ? -1 : 1);
+		int zSign = sideNs ? (side == Direction.SOUTH ? -1 : 1) : (acrossHigh ? -1 : 1);
 		int longSign = xLong ? xSign : zSign;
 		int otherSign = xLong ? zSign : xSign;
 		boolean rows = order == FillOrder.ROWS;

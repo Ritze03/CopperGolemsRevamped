@@ -57,7 +57,7 @@ final class Reorder {
 		StorageCategories.Slot s = StorageCategories.classify(stack);
 		boolean overflowSrc = cc == StorageCategories.OVERFLOW;
 		if (overflowSrc && s.cat() == StorageCategories.OVERFLOW) return List.of();
-		if (cc == s.cat() && StoragePlanData.subOf(code) == s.sub()) return List.of();
+		if (cc == s.cat() && StoragePlanData.subOf(code) == s.sub()) return sameSub(dests, source, stack, data, memo, rank, s);
 		List<Dest> t = memo.full.computeIfAbsent(stack.getItem(), k -> StoragePlan.targets(dests, stack, data));
 		if (t.isEmpty()) return t;
 		// the plan's best chests include the source itself: the item is already where it would go (a spill or Overflow stack that stays)
@@ -74,6 +74,22 @@ final class Reorder {
 			r = 1;
 		}
 		if (rank != null) rank[0] = r;
+		return t;
+	}
+
+	/**
+	 * A stack lying in a chest of its own sub-category: with one item per chest (storage-plan.md) it moves only into a strictly
+	 * better tier ({@link StoragePlan#tierOf}: own chest, shared chest assigned to it, free chest, another item's chest) that has
+	 * room, rank 1. In its own chest, or with no assignment, it stays.
+	 */
+	private static List<Dest> sameSub(List<Dest> dests, Dest source, ItemStack stack, GolemData data, Memo memo, int @Nullable [] rank, StorageCategories.Slot s) {
+		if (data.storage.owners.isEmpty()) return List.of();
+		String key = StoragePlan.itemKey(stack.getItem());
+		int ts = StoragePlan.tierOf(data.storage, source.pos(), s, key);
+		if (ts <= 0) return List.of();
+		List<Dest> t = memo.full.computeIfAbsent(stack.getItem(), k -> StoragePlan.targets(dests, stack, data));
+		if (t.isEmpty() || StoragePlan.tierOf(data.storage, t.get(0).pos(), s, key) >= ts) return List.of();
+		if (rank != null) rank[0] = 1;
 		return t;
 	}
 

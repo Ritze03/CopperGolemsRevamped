@@ -433,4 +433,27 @@ public class ReorderTest {
 		helper.assertTrue(StoragePlan.unpaint(level, golem, java.util.List.of(a, b)) == StoragePlan.EditResult.OK && GolemData.get(golem).storage.painted.isEmpty(), "batch unpaint");
 		helper.succeed();
 	}
+
+	/** One item per chest: iron lying in another item's own chest moves into iron's own chest (same sub-category, strictly better tier); items already home stay. */
+	@GameTest(maxTicks = 1200)
+	public void itemInAnotherItemsOwnChestMovesToItsOwn(GameTestHelper helper) {
+		floor(helper);
+		chest(helper, INPUT);
+		ChestBlockEntity a = chest(helper, A);
+		ChestBlockEntity b = chest(helper, B);
+		a.setItem(0, new ItemStack(Items.IRON_INGOT, 20));
+		a.setItem(1, new ItemStack(Items.COPPER_INGOT, 20));
+		StorageCategories.Slot s = StorageCategories.classify(new ItemStack(Items.IRON_INGOT));
+		int ingots = StoragePlanData.code(s.cat(), s.sub());
+		CopperGolem g = planned(helper, Map.of(A, ingots, B, ingots));
+		GolemData d = GolemData.get(g);
+		d.storage.owners.put(helper.absolutePos(A).asLong(), new java.util.ArrayList<>(java.util.List.of("minecraft:copper_ingot")));
+		d.storage.owners.put(helper.absolutePos(B).asLong(), new java.util.ArrayList<>(java.util.List.of("minecraft:iron_ingot")));
+		d.storage.rebalanceAt = Long.MAX_VALUE; // keep the hand-made assignment
+		GolemData.save(g, d);
+		helper.succeedWhen(() -> {
+			helper.assertTrue(count(b, Items.IRON_INGOT) == 20 && count(a, Items.IRON_INGOT) == 0, "iron: A " + count(a, Items.IRON_INGOT) + ", B " + count(b, Items.IRON_INGOT));
+			helper.assertTrue(count(a, Items.COPPER_INGOT) == 20 && count(b, Items.COPPER_INGOT) == 0, "copper stays in its own chest");
+		});
+	}
 }

@@ -10,7 +10,7 @@ pillars, about 60 blocks long, area up to 64x64. The earlier Auto sort (empty ch
 replaced; see [chest-sorter.md](chest-sorter.md), Auto sort.
 
 Code: `profession/chest_sorter/` `StorageCategories` (table), `StorageBlocks` (block detection and fill order, pure),
-`StoragePlanner` (plan algorithm, pure), `StoragePlan` (level-facing: sync, placement, API); data in
+`StoragePlanner` (plan algorithm, pure), `ItemAssign` (one item per chest, pure), `StoragePlan` (level-facing: sync, item re-balance, placement, API); data in
 `core/StoragePlanData` (nested codec on `GolemData:storage`, key `storage_plan`).
 
 ## Categories (`StorageCategories`)
@@ -155,7 +155,7 @@ Rows order: top layer first, then by *face* (the depth position, nearest the sta
 
 ### Layout slots and settings
 
-`StoragePlanData`: `plan`, `painted`, `fillOrder`, `direction`, `spare`, `even`, `multipliers[13]`, three layout `slots` (each a copy of plan +
+`StoragePlanData`: `plan`, `painted`, `fillOrder`, `direction`, `across`, `owners` (item assignment, below), `spare`, `even`, `multipliers[13]`, three layout `slots` (each a copy of plan +
 painted, `saveSlot(i)`, `loadSlot(i)`, `slotUsed(i)`, `clearSlot(i)`). Data only; the menu is described in [storage-menu.md](storage-menu.md). Saved compactly (positions as a long array, values as an int array, only used slots) with a fingerprint of the category table (`StorageCategories:signature`) and the input/area anchor; a plan with out-of-range codes or from another table is dropped on load (settings stay), so table edits never remap silently. Loading a slot
 into an area that changed is reconciled by growth/shrink on the next decision. Leaving the Chest Sorter profession clears
 the plan, painted chests and remembered items (`GolemService:changeProfession`); slots are kept.
@@ -163,7 +163,8 @@ the plan, painted chests and remembered items (`GolemService:changeProfession`);
 ## Placement (Auto sort with a plan)
 
 `ChestSorterLogic:targets` -> `StoragePlan:targets` (`takePlaceable`, `pick`, `deliver` all go through it): item -> classify ->
-1. planned chests of its (category, sub-category) with room;
+1. planned chests of its (category, sub-category) with room, best tier first (own chest of that exact item, a shared chest it is
+   assigned to, a free chest, another item's own chest; see "One item per chest" below);
 2. else **spill** into other chests of the same category with room (user: "if carpets is too full, it should still be able
    to overflow into other color chests as well, and basically dynamically adjust it");
 3. else Overflow chests with room (chests not in the plan count as Overflow);
@@ -181,6 +182,91 @@ hall: a Supporter Chest Sorter (bound by the same input chest) shares its leader
 A chest the golem cannot reach (walking to it 900 ticks without arriving, `WalkWatch`) is skipped for 1200 ticks and another target chosen; the counter restarts for the next target.
 Room is promised in slots (units of 1/64 stack), so a free slot promised to one item type is not promised again to another with a different stack size. Tier choice in `targets` is by classification first, room is asked only for the chests of the tier.
 
+## One item per chest (`ItemAssign`, `StoragePlan:rebalance`)
+
+Inside each sub-category's chests, every **exact item** (registry id) with a big stock gets its own chest(s); small stocks
+share the remaining chests with their closest relatives. Applies to every category and sub-category alike (Ores & metals,
+Stone, Wood, Colour, Food, Overflow ...), not only to ores: the rule is generic over the sub-category's chest list.
+Why: user, "we make it prioritize putting the same item, like the same exact item, for example, iron ingots mainly in a chest, so it
+isn't mixed with copper and gold, for example, if there is enough space left. So it automatically just readjusts it based on how
+much resources I have of the different stuff, and then also tries to prioritize putting it in the front ... it just shouldn't mix the
+chests as much. For example, right now I have lapis lazuli, emeralds, quartz and diamonds in a chest, and in a different chest iron,
+gold and copper. But the logical thing to do would be to put diamonds, gold and copper, plus netherite together, and then the
+different stuff like Lapis Lazuli just into different chests because I have a lot of it right now. So it should try to keep the
+items separate if possible. Should get their individual chests by default." Then: "Make sure to do this for all items, not just
+ores and metals." Clarified answers: small items = "Share by amount" (big stocks get their own chests sized by how much the player
+has; items too small to fill a chest share one with the closest related small items; re-balances automatically as amounts change);
+second direction = "Across the wall" (below).
+
+**Measure.** The planner already measures the contents (area chests plus the input chest). `rebalance` measures again per exact
+item: stock in chests = stacks (`count / maxStackSize`) divided by the average chest size (27 slots, 54 for a double chest), then
+classifies each item and works per (category, sub-category) over that sub's chests in plan order (front first).
+
+**Assign** (`ItemAssign:assign`, pure):
+1. An item is **big** when its stock is at least `OWN` = 0.5 chests, or at least `KEEP` = 0.35 if it already owned a chest
+   (hysteresis, see below). The rest is **small**. If the sub has too few chests (every big item and the shared group need one),
+   the smallest big items become small.
+2. Big items get a number of chests in proportion to their stock (`stock x chests / total stock`, rounded, at least 1; any
+   spare chests of the sub go to the largest shares, so a sub that is only iron is all iron). Biggest first, they take the first
+   free chests in plan order, so the largest stock sits at the front of the sub. A chest an item already owns stays its own.
+3. The chests left over are the **shared** chests. Small items, sorted by relatedness (first `ItemGroups` group of the item: ingots
+   and raw metals together, gems together, saplings together, ... items in no group sort by id), are packed first-fit into them,
+   a chest "full" at 1.0 chest of stock. A new small item prefers the chest of an already placed item of its group. So small
+   related items end up in one chest, and unrelated ones only share when they fit together: diamonds, emeralds and quartz share a
+   chest; gold, copper and netherite share another when they are all small.
+Group similar items (the setting) has no part in this: planned mode ignores that toggle (it was always for sorting without a
+plan) and the packing uses the same fixed `ItemGroups` list regardless. Why: separating items per chest is the default the user
+asked for ("by default"), so it cannot hang on a toggle that is off by default.
+
+**Persistence.** `StoragePlanData:owners`, chest position to entry strings (`key` = own chest of that item, `~key` = shared
+chest the item is packed into), saved as the lenient list field `owners` (13th of 16 fields of the sub-codec, `across` the 12th;
+unreadable entries are dropped, a save without it simply has no assignment). Saved, not recomputed on load, because the hysteresis
+needs the earlier assignment. Runtime-only `rebalanceAt` says when the next re-balance is due.
+
+**When.** Every plan change makes it due at once (`rebalanceAt = -1`: new plan, paint, settings, growth/shrink, slot load); else
+every `REBALANCE_TICKS` = 1200 (one minute) in `StoragePlan:syncCore`, which the golem runs through `destinations`, only while
+the whole area is loaded. A full re-plan (`planInto`, a setting change, Re-plan/apply) clears the assignment first, so it is made
+from scratch; every other re-balance starts from the previous assignment. A supporter never re-balances: it shares the leader's
+`StoragePlanData`.
+
+**Stability (no thrashing).** (a) the 0.5 / 0.35 band: an item at the threshold keeps whatever it is; (b) the chest count of a
+big item stays while its proportional share is within 0.75 of it (`COUNT_MARGIN`); (c) chests an item owns stay its own, extras
+are taken from the free ones; (d) a small item stays in its shared chest; (e) re-balance runs once a minute at most.
+Test `thresholdHasHysteresis` walks an item through 0.49, 0.51, 0.45, 0.50, 0.40, 0.36, 0.49, 0.34 ... and checks the flips.
+Why a band and not a plain threshold: items are added and removed all day, so stock hovers around any single threshold and the
+assignment (and with it every reorder trip) would flip each minute.
+
+**Placement** (`StoragePlan:targets`, `tierOf`). An item's chests, best tier first, the first tier with room wins (chests that
+already hold the item first within the tier, the golem takes the nearest):
+0. its own chest(s); 1. a shared chest it is assigned to; 2. a free chest of the sub-category (no assignment, or a shared chest of
+other small items); 3. another item's own chest of the sub-category (last resort, so nothing is ever refused while the sub has
+room); then, as before, 4. any chest of the category with room (spill); 5. Overflow chests; else the item stays in the input.
+A sub with no assignment (no `owners`, e.g. an old save before the first re-balance, or hand-made plans in tests) has only tier 2:
+exactly the earlier behaviour.
+
+**Reorder.** Rank 1 also covers an item lying at a worse tier than a chest with room offers (`Reorder:sameSub`): iron in a
+shared or another item's own chest moves into iron's own chest when it has room. Moves only go to a strictly better tier, so
+nothing ping-pongs; the idle-only rule, the input's priority, the team claims and `reorderFrom` rules are unchanged.
+
+Not done: small items never share across sub-categories (diamonds are Gems & minerals, gold Ingots), because a chest belongs to
+exactly one sub-category in the plan; the shared chest of a sub-category holds that sub's small items. If the user wants gold
+and diamonds in one chest, the sub-categories would have to merge (open question).
+
+## Across the wall (setting `across`)
+
+A second compass setting next to Start side, perpendicular to it: with Start side North or South it is West or East, with East
+or West it is North or South. Inside every block the chests are filled starting at that end of the wall, so the most important
+items (first in the sub's order, the biggest stocks) sit at that end of each wall. `StoragePlanData:across` (enum `Direction`,
+saved as `across`), only the low/high meaning is stored (`high`: East or South), so it stays valid when Start side turns
+(`acrossFor` gives the compass side shown on the button). Default and missing/unknown value: the low-coordinate side (West / North), which
+is what the fill did before, so existing layouts are unchanged. `StorageBlocks:detect(chests, order, side, across)` sets the sign of the axis
+perpendicular to the Start side (`longSign`/`otherSign` of the `Block`); Start side keeps the sign of its own axis. Like Start
+side it re-plans (`StoragePlan:setAcross`) and the Plan settings button is in [storage-menu.md](storage-menu.md). Supporters share the
+leader's `StoragePlanData`, so they follow it. Test `acrossTheWallPicksTheWithinBlockStartSide`, `acrossAndOwnersAreSavedLeniently`.
+Why: user, "I should be able to give a second direction where it prioritizes putting stuff, and then it just shouldn't mix the chests as
+much", clarified as "Across the wall (E/W)": a second compass setting perpendicular to Start side, chests inside each block filled
+from that side.
+
 ## Reorder (Auto sort with a plan)
 
 Items lying in the wrong planned chest are moved to where the plan puts them, so a changed layout or a re-plan sorts itself
@@ -193,8 +279,9 @@ changed."
 - **What is misplaced** (a stack that also has a target with room, `StoragePlan.targets` without the source chest):
   rank 0 = the item's category differs from the chest's category, or an Overflow chest holds something whose category chests
   have room now (Overflow drains back; an item whose category has no room never leaves Overflow, so no ping-pong);
-  rank 1 = right category, wrong sub-category chest, only moved into its own sub with room. An item already in its own
-  sub chest stays. Painted chests: their category is fixed, other categories in them are misplaced like anywhere.
+  rank 1 = right category, wrong sub-category chest, only moved into its own sub with room; or right sub-category but a worse
+  tier than a chest with room offers (see "One item per chest": e.g. iron lying in another item's own chest moves to iron's). An item already in its own
+  sub chest, own item chest or at the best tier it has room for stays. Painted chests: their category is fixed, other categories in them are misplaced like anywhere.
 - **Source choice**: `Reorder.findSource`, the chest nearest the golem that has a rank 0 stack, else the nearest with rank 1.
   The cost is one `StoragePlan.targets` call per item type (memo), not per stack. Stacks the golem cannot take (Keep layout
   (taking) leaves 1 per slot) are skipped in the scan and the counter, so the same chest is not chosen forever.
@@ -235,7 +322,7 @@ StoragePlan.countPresent(ServerLevel, CopperGolem, Collection<BlockPos>) -> int 
 StoragePlan.invalidate(CopperGolem)                                              // drops the cached View and misplaced count
 StoragePlan.misplacedStacks(ServerLevel, CopperGolem) -> int
 StoragePlan.canonical(ServerLevel, CopperGolem, BlockPos) -> BlockPos            // the listed half of a chest, null if not in the area
-StoragePlan.setFillOrder / setDirection / setSpare / setEven / setMultiplier(ServerLevel, CopperGolem, ...) -> boolean   // store the setting and replan (false: replan refused, setting stored)
+StoragePlan.setFillOrder / setDirection / setAcross / setSpare / setEven / setMultiplier(ServerLevel, CopperGolem, ...) -> boolean   // store the setting and replan (false: replan refused, setting stored)
 View.find(BlockPos) -> ChestView                                                  // by listed position
 StorageCategories.ALL / OVERFLOW / classify(ItemStack) -> Slot(cat, sub) / catName(cat) / subName(cat, sub) / color(cat) -> DyeColor
 GolemData.storage : StoragePlanData                                              // settings, slots (see above)

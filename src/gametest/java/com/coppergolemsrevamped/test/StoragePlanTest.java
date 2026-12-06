@@ -8,6 +8,7 @@ import com.coppergolemsrevamped.core.StoragePlanData.FillOrder;
 import com.coppergolemsrevamped.profession.chest_sorter.ChestSorterLogic;
 import com.coppergolemsrevamped.profession.chest_sorter.ChestSorterLogic.Dest;
 import com.coppergolemsrevamped.profession.chest_sorter.ChestSorterProfession;
+import com.coppergolemsrevamped.profession.chest_sorter.ItemAssign;
 import com.coppergolemsrevamped.profession.chest_sorter.StorageBlocks;
 import com.coppergolemsrevamped.profession.chest_sorter.StorageBlocks.Block;
 import com.coppergolemsrevamped.profession.chest_sorter.StorageBlocks.Chest;
@@ -1086,5 +1087,272 @@ public class StoragePlanTest {
 		DataResult<GolemData> r = GolemData.CODEC.parse(NbtOps.INSTANCE, bad);
 		helper.assertTrue(r.isSuccess() && r.getOrThrow().autoSort, "a bad seen_items key fails the save: " + r);
 		helper.succeed();
+	}
+
+	// -- one item per chest (ItemAssign, storage-plan.md "One item per chest") -------------------------------------------
+
+	private static ItemAssign.Entry entry(String key, double units, int group) {
+		return new ItemAssign.Entry(key, units, group);
+	}
+
+	private static List<Long> chestIds(int n) {
+		List<Long> l = new ArrayList<>();
+		for (long i = 0; i < n; i++) l.add(i);
+		return l;
+	}
+
+	private static List<Long> ownChests(Map<Long, List<String>> a, String key) {
+		List<Long> l = new ArrayList<>();
+		a.forEach((c, e) -> {
+			if (e.contains(key)) l.add(c);
+		});
+		return l;
+	}
+
+	/** Big stocks get their own chests sized by stock, biggest at the front; small ones share a chest; related ones stay together when they do not all fit. */
+	@GameTest
+	public void bigStocksGetOwnChestsAndSmallOnesShare(GameTestHelper helper) {
+		List<ItemAssign.Entry> items = List.of(entry("lapis", 4.0, 1), entry("iron", 3.0, 2), entry("diamond", 0.1, 1), entry("emerald", 0.1, 1),
+			entry("gold", 0.1, 2), entry("copper", 0.1, 2), entry("netherite", 0.05, 2));
+		Map<Long, List<String>> a = ItemAssign.assign(chestIds(10), items, Map.of());
+		List<Long> lapis = ownChests(a, "lapis");
+		List<Long> iron = ownChests(a, "iron");
+		helper.assertTrue(lapis.size() >= 4 && iron.size() >= 3 && lapis.size() > iron.size(), "own chests by stock: lapis " + lapis + ", iron " + iron);
+		helper.assertTrue(lapis.get(0) == 0L, "the biggest stock is at the front: " + lapis);
+		for (Long c : lapis) helper.assertTrue(a.get(c).size() == 1, "an own chest holds one item: " + a.get(c));
+		Long shared = null;
+		for (String k : List.of("diamond", "emerald", "gold", "copper", "netherite")) {
+			List<Long> c = ownChests(a, "~" + k);
+			helper.assertTrue(c.size() == 1, k + " is in one shared chest: " + c);
+			if (shared == null) shared = c.get(0);
+			helper.assertTrue(c.get(0).equals(shared), "small items that fit together share one chest: " + a);
+		}
+		helper.assertTrue(!lapis.contains(shared) && !iron.contains(shared), "the shared chest is not an own chest");
+		// small items that do not all fit into one chest: related ones (same group) stay together
+		List<ItemAssign.Entry> many = List.of(entry("a1", 0.4, 1), entry("a2", 0.4, 1), entry("b1", 0.4, 2), entry("b2", 0.4, 2));
+		Map<Long, List<String>> m = ItemAssign.assign(chestIds(4), many, Map.of());
+		helper.assertTrue(ownChests(m, "~a1").equals(ownChests(m, "~a2")) && ownChests(m, "~b1").equals(ownChests(m, "~b2")), "related small items share: " + m);
+		helper.assertTrue(!ownChests(m, "~a1").equals(ownChests(m, "~b1")), "unrelated ones go to another chest when full: " + m);
+		helper.succeed();
+	}
+
+	/** Few chests: the smallest big items give way to the shared chest; one chest takes everything. */
+	@GameTest
+	public void tooFewChestsDemoteTheSmallestBigItems(GameTestHelper helper) {
+		List<ItemAssign.Entry> items = List.of(entry("a", 3.0, 1), entry("b", 2.0, 1), entry("c", 0.9, 1), entry("d", 0.05, 1));
+		Map<Long, List<String>> a = ItemAssign.assign(chestIds(3), items, Map.of());
+		helper.assertTrue(ownChests(a, "a").size() + ownChests(a, "b").size() == 2, "a and b own one chest each: " + a);
+		helper.assertTrue(!ownChests(a, "~c").isEmpty() && !ownChests(a, "~d").isEmpty(), "c and d share the last chest: " + a);
+		Map<Long, List<String>> one = ItemAssign.assign(chestIds(1), items, Map.of());
+		helper.assertTrue(one.size() == 1 && one.get(0L).size() == 4 && one.get(0L).stream().allMatch(ItemAssign::shared), "one chest is one shared chest: " + one);
+		helper.assertTrue(ItemAssign.assign(chestIds(5), List.of(), Map.of()).isEmpty() && ItemAssign.assign(List.of(), items, Map.of()).isEmpty(), "nothing measured or no chest: no assignment");
+		helper.succeed();
+	}
+
+	/** An item at the threshold does not flip between own and shared: it gains a chest at 0.5, keeps it down to 0.35. */
+	@GameTest
+	public void thresholdHasHysteresis(GameTestHelper helper) {
+		List<Long> chests = chestIds(6);
+		Map<Long, List<String>> cur = Map.of();
+		double[] amounts = {0.49, 0.51, 0.45, 0.50, 0.40, 0.36, 0.49, 0.34, 0.45, 0.5};
+		boolean[] wantOwn = {false, true, true, true, true, true, true, false, false, true};
+		for (int i = 0; i < amounts.length; i++) {
+			cur = ItemAssign.assign(chests, List.of(entry("x", amounts[i], 1), entry("y", 3.0, 2)), cur);
+			helper.assertTrue(!ownChests(cur, "x").isEmpty() == wantOwn[i], "x at " + amounts[i] + " owns a chest: " + wantOwn[i] + ", assignment " + cur);
+		}
+		// the number of own chests stays while the share moves a little
+		Map<Long, List<String>> a = ItemAssign.assign(chestIds(8), List.of(entry("p", 4.0, 1), entry("q", 4.0, 2)), Map.of());
+		List<Long> pBefore = ownChests(a, "p");
+		Map<Long, List<String>> b = ItemAssign.assign(chestIds(8), List.of(entry("p", 4.4, 1), entry("q", 3.8, 2)), a);
+		helper.assertTrue(ownChests(b, "p").equals(pBefore), "a small change moves no chest: " + pBefore + " -> " + ownChests(b, "p"));
+		helper.succeed();
+	}
+
+	/**
+	 * Through the planner (syncCore over fabricated chests): lots of lapis and iron get own chests, the few diamonds, emeralds, gold,
+	 * copper and netherite share; a non-ore sub-category (wool) works the same way. Placement then follows the assignment.
+	 */
+	@GameTest
+	public void plannerAssignsOwnChestsPerItemAndPlacementFollows(GameTestHelper helper) {
+		GolemData data = new GolemData();
+		List<Dest> all = dests(helper, 20);
+		int k = 0;
+		Item[] bigs = {Items.LAPIS_LAZULI, Items.IRON_INGOT, Items.WOOL.white()};
+		for (Item big : bigs) {
+			int chests = big == Items.LAPIS_LAZULI ? 4 : 3;
+			for (int c = 0; c < chests; c++) {
+				for (int i = 0; i < 20; i++) all.get(k).container().setItem(i, new ItemStack(big, 64));
+				k++;
+			}
+		}
+		Item[] small = {Items.DIAMOND, Items.EMERALD, Items.GOLD_INGOT, Items.COPPER_INGOT, Items.NETHERITE_INGOT, Items.WOOL.red(), Items.WOOL.blue()};
+		for (int i = 0; i < small.length; i++) all.get(k).container().setItem(i, new ItemStack(small[i], 5));
+		sync(helper, data, all, true);
+		StoragePlanData sd = data.storage;
+		helper.assertTrue(!sd.owners.isEmpty(), "the items are assigned");
+		for (Item big : bigs) {
+			List<Long> own = ownChests(sd.owners, StoragePlan.itemKey(big));
+			helper.assertTrue(own.size() >= (big == Items.LAPIS_LAZULI ? 3 : 2), big + " has its own chests: " + own.size());
+			StorageCategories.Slot s = StorageCategories.classify(new ItemStack(big));
+			for (Long c : own) {
+				helper.assertTrue(sd.owners.get(c).size() == 1, "own chest holds one item");
+				int code = sd.plan.get(c);
+				helper.assertTrue(StoragePlanData.catOf(code) == s.cat() && StoragePlanData.subOf(code) == s.sub(), "own chest of " + big + " is in its sub-category");
+			}
+			helper.assertTrue(StoragePlan.targets(all, new ItemStack(big), data).stream().allMatch(d -> own.contains(d.pos().asLong())), "an incoming " + big + " goes to its own chest");
+		}
+		// the small ones share a chest with their sub-category's other small items
+		for (Item[] group : new Item[][] {{Items.GOLD_INGOT, Items.COPPER_INGOT, Items.NETHERITE_INGOT}, {Items.WOOL.red(), Items.WOOL.blue()}, {Items.DIAMOND, Items.EMERALD}}) {
+			Long first = null;
+			for (Item it : group) {
+				List<Long> c = ownChests(sd.owners, "~" + StoragePlan.itemKey(it));
+				helper.assertTrue(c.size() == 1, it + " is in one shared chest: " + c);
+				if (first == null) first = c.get(0);
+				helper.assertTrue(c.get(0).equals(first), "the small " + it + " shares with its group");
+				helper.assertTrue(sd.owners.get(c.get(0)).stream().allMatch(ItemAssign::shared), "a shared chest holds no own item");
+			}
+		}
+		List<Long> gold = ownChests(sd.owners, "~minecraft:gold_ingot");
+		helper.assertTrue(StoragePlan.targets(all, new ItemStack(Items.GOLD_INGOT), data).stream().allMatch(d -> gold.contains(d.pos().asLong())), "gold goes to the shared chest");
+		helper.succeed();
+	}
+
+	/** Amounts changing later re-balance only when due, and an item keeps its chests while another grows. */
+	@GameTest
+	public void rebalanceIsPeriodicAndStable(GameTestHelper helper) {
+		GolemData data = new GolemData();
+		List<Dest> all = dests(helper, 20);
+		for (int c = 0; c < 3; c++) for (int i = 0; i < 20; i++) all.get(c).container().setItem(i, new ItemStack(Items.IRON_INGOT, 64));
+		all.get(3).container().setItem(0, new ItemStack(Items.GOLD_INGOT, 64));
+		sync(helper, data, all, true);
+		Map<Long, List<String>> before = new java.util.LinkedHashMap<>(data.storage.owners);
+		helper.assertTrue(!ownChests(before, "minecraft:iron_ingot").isEmpty() && !ownChests(before, "~minecraft:gold_ingot").isEmpty(), "iron own, gold shared: " + before);
+		// gold grows to a big stock, but the re-balance is not due yet
+		for (int i = 0; i < 20; i++) all.get(3).container().setItem(i, new ItemStack(Items.GOLD_INGOT, 64));
+		StoragePlan.syncCore(helper.getLevel(), data, input(helper), all, true, 300);
+		helper.assertTrue(data.storage.owners.equals(before), "not due yet: nothing changes");
+		StoragePlan.syncCore(helper.getLevel(), data, input(helper), all, true, 2000);
+		helper.assertTrue(!ownChests(data.storage.owners, "minecraft:gold_ingot").isEmpty(), "gold now has its own chest: " + data.storage.owners);
+		helper.assertTrue(data.storage.owners.entrySet().containsAll(before.entrySet().stream().filter(e -> e.getValue().contains("minecraft:iron_ingot")).toList()), "iron keeps its chests");
+		helper.succeed();
+	}
+
+	/** Across the wall: the end of the wall the chests of a block are filled from. */
+	@GameTest
+	public void acrossTheWallPicksTheWithinBlockStartSide(GameTestHelper helper) {
+		for (StoragePlanData.Direction side : new StoragePlanData.Direction[] {StoragePlanData.Direction.NORTH, StoragePlanData.Direction.SOUTH}) {
+			// a wall along x: the first chest is at the west end for West, the east end for East
+			List<Chest> wall = List.of(new Chest(new BlockPos(0, 64, 0), null), new Chest(new BlockPos(1, 64, 0), null), new Chest(new BlockPos(2, 64, 0), null));
+			Block west = StorageBlocks.detect(wall, FillOrder.ROWS, side, StoragePlanData.Direction.WEST).get(0);
+			Block east = StorageBlocks.detect(wall, FillOrder.ROWS, side, StoragePlanData.Direction.EAST).get(0);
+			helper.assertTrue(west.chests().get(0).getX() == 0 && west.longSign() == 1, side + " / West starts at the west end");
+			helper.assertTrue(east.chests().get(0).getX() == 2 && east.longSign() == -1, side + " / East starts at the east end");
+		}
+		for (StoragePlanData.Direction side : new StoragePlanData.Direction[] {StoragePlanData.Direction.EAST, StoragePlanData.Direction.WEST}) {
+			List<Chest> wall = List.of(new Chest(new BlockPos(0, 64, 0), null), new Chest(new BlockPos(0, 64, 1), null), new Chest(new BlockPos(0, 64, 2), null));
+			Block north = StorageBlocks.detect(wall, FillOrder.ROWS, side, StoragePlanData.Direction.NORTH).get(0);
+			Block south = StorageBlocks.detect(wall, FillOrder.ROWS, side, StoragePlanData.Direction.SOUTH).get(0);
+			helper.assertTrue(north.chests().get(0).getZ() == 0, side + " / North starts at the north end");
+			helper.assertTrue(south.chests().get(0).getZ() == 2, side + " / South starts at the south end");
+		}
+		// the default is the low side, so the earlier layouts are unchanged
+		List<Chest> wall = List.of(new Chest(new BlockPos(0, 64, 0), null), new Chest(new BlockPos(1, 64, 0), null));
+		helper.assertTrue(StorageBlocks.detect(wall, FillOrder.ROWS, StoragePlanData.Direction.NORTH).get(0).chests().equals(
+			StorageBlocks.detect(wall, FillOrder.ROWS, StoragePlanData.Direction.NORTH, StoragePlanData.Direction.WEST).get(0).chests()), "default = low side");
+		// the compass side that follows the start side
+		helper.assertTrue(StoragePlanData.acrossFor(StoragePlanData.Direction.NORTH, StoragePlanData.Direction.WEST) == StoragePlanData.Direction.WEST
+			&& StoragePlanData.acrossFor(StoragePlanData.Direction.EAST, StoragePlanData.Direction.WEST) == StoragePlanData.Direction.NORTH
+			&& StoragePlanData.acrossFor(StoragePlanData.Direction.SOUTH, StoragePlanData.Direction.EAST) == StoragePlanData.Direction.EAST
+			&& StoragePlanData.acrossFor(StoragePlanData.Direction.WEST, StoragePlanData.Direction.EAST) == StoragePlanData.Direction.SOUTH, "perpendicular compass side");
+		helper.succeed();
+	}
+
+	/** across and the item assignment are saved; saves without them read the low side and no assignment; junk is tolerated. */
+	@GameTest
+	public void acrossAndOwnersAreSavedLeniently(GameTestHelper helper) {
+		GolemData d = new GolemData();
+		helper.assertTrue(d.storage.across == StoragePlanData.Direction.WEST && d.storage.owners.isEmpty(), "defaults");
+		d.storage.across = StoragePlanData.Direction.SOUTH;
+		d.storage.owners.put(5L, new ArrayList<>(List.of("minecraft:iron_ingot")));
+		d.storage.owners.put(6L, new ArrayList<>(List.of("~minecraft:gold_ingot", "~minecraft:copper_ingot")));
+		GolemData r = roundTrip(d);
+		helper.assertTrue(r.storage.across == StoragePlanData.Direction.SOUTH && r.storage.owners.equals(d.storage.owners), "round trip");
+		StoragePlanData c = d.storage.copy();
+		c.owners.get(5L).add("x");
+		helper.assertTrue(d.storage.owners.get(5L).size() == 1 && c.across == StoragePlanData.Direction.SOUTH, "copy is deep");
+		CompoundTag t = (CompoundTag) GolemData.CODEC.encodeStart(NbtOps.INSTANCE, d).getOrThrow();
+		CompoundTag st = t.getCompound("storage_plan").orElseThrow();
+		st.remove("across");
+		st.remove("owners");
+		GolemData old = GolemData.CODEC.parse(NbtOps.INSTANCE, t).getOrThrow();
+		helper.assertTrue(old.storage.across == StoragePlanData.Direction.WEST && old.storage.owners.isEmpty(), "missing fields read the low side and no assignment");
+		st.putString("across", "sideways");
+		st.putString("owners", "junk");
+		GolemData bad = GolemData.CODEC.parse(NbtOps.INSTANCE, t).getOrThrow();
+		helper.assertTrue(bad.storage.across == StoragePlanData.Direction.WEST && bad.storage.owners.isEmpty(), "junk reads the low side and no assignment");
+		helper.succeed();
+	}
+
+	private static int ingots() {
+		StorageCategories.Slot s = StorageCategories.classify(new ItemStack(Items.IRON_INGOT));
+		return StoragePlanData.code(s.cat(), s.sub());
+	}
+
+	/** A golem with owners set by hand (the periodic re-balance is switched off so they stay). */
+	private static CopperGolem owned(GameTestHelper helper, Map<BlockPos, Integer> plan, Map<BlockPos, List<String>> owners) {
+		CopperGolem g = planned(helper, plan);
+		GolemData d = GolemData.get(g);
+		owners.forEach((p, e) -> d.storage.owners.put(helper.absolutePos(p).asLong(), new ArrayList<>(e)));
+		d.storage.rebalanceAt = Long.MAX_VALUE;
+		GolemData.save(g, d);
+		return g;
+	}
+
+	/** An incoming iron ingot goes to iron's own chest, not to the chest of another item or the shared one. */
+	@GameTest(maxTicks = 1200)
+	public void incomingItemGoesToItsOwnChest(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		ChestBlockEntity a = chest(helper, A);
+		ChestBlockEntity b = chest(helper, B);
+		ChestBlockEntity c = chest(helper, C);
+		input.setItem(0, new ItemStack(Items.IRON_INGOT, 10));
+		owned(helper, Map.of(A, ingots(), B, ingots(), C, ingots()), Map.of(A, List.of("minecraft:copper_ingot"), B, List.of("minecraft:iron_ingot"), C, List.of("~minecraft:gold_ingot")));
+		helper.succeedWhen(() -> {
+			helper.assertTrue(input.isEmpty(), "input still holds " + total(input));
+			helper.assertTrue(count(b, Items.IRON_INGOT) == 10 && a.isEmpty() && c.isEmpty(), "iron in its own chest B: A " + total(a) + ", B " + total(b) + ", C " + total(c));
+		});
+	}
+
+	/** The own chest is full: the item goes to a shared or free chest of its sub-category first, and is never lost. */
+	@GameTest(maxTicks = 1200)
+	public void fullOwnChestSpillsWithoutLoss(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		ChestBlockEntity a = chest(helper, A);
+		ChestBlockEntity b = chest(helper, B);
+		ChestBlockEntity c = chest(helper, C);
+		fill(b, Items.IRON_INGOT);
+		input.setItem(0, new ItemStack(Items.IRON_INGOT, 30));
+		owned(helper, Map.of(A, ingots(), B, ingots(), C, ingots()), Map.of(A, List.of("minecraft:copper_ingot"), B, List.of("minecraft:iron_ingot"), C, List.of("~minecraft:gold_ingot")));
+		helper.succeedWhen(() -> {
+			helper.assertTrue(input.isEmpty(), "input still holds " + total(input));
+			helper.assertTrue(count(c, Items.IRON_INGOT) == 30 && a.isEmpty(), "spilled into the shared chest before another item's chest: A " + total(a) + ", C " + total(c));
+			helper.assertTrue(count(b, Items.IRON_INGOT) == 27 * 64, "own chest untouched");
+		});
+	}
+
+	/** Every chest of the sub-category belongs to an item: an item nobody owns still goes there (last resort), nothing is lost. */
+	@GameTest(maxTicks = 1200)
+	public void unknownItemTakesAnOwnedChestAsLastResort(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity input = chest(helper, INPUT);
+		ChestBlockEntity a = chest(helper, A);
+		ChestBlockEntity b = chest(helper, B);
+		input.setItem(0, new ItemStack(Items.GOLD_INGOT, 10));
+		owned(helper, Map.of(A, ingots(), B, ingots()), Map.of(A, List.of("minecraft:copper_ingot"), B, List.of("minecraft:iron_ingot")));
+		helper.succeedWhen(() -> {
+			helper.assertTrue(input.isEmpty() && count(a, Items.GOLD_INGOT) + count(b, Items.GOLD_INGOT) == 10, "nothing lost: A " + total(a) + ", B " + total(b));
+		});
 	}
 }

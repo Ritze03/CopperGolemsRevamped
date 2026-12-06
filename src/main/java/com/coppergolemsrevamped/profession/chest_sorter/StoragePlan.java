@@ -182,6 +182,7 @@ public final class StoragePlan {
 		sd.missing.clear();
 		sd.missing.putAll(c.missing);
 		sd.anchor = c.anchor;
+		sd.owners.clear(); // a re-plan assigns the items anew
 		GolemData.save(golem, data);
 		touch(golem);
 		return true;
@@ -211,7 +212,9 @@ public final class StoragePlan {
 
 	/** A change through this class: bumps the revision (so a {@link Preview} made before it is stale) and drops the caches. */
 	private static void touch(CopperGolem golem) {
-		GolemData.get(golem).storage.revision++;
+		StoragePlanData sd = GolemData.get(golem).storage;
+		sd.revision++;
+		sd.rebalanceAt = -1; // the plan changed: the item assignment is due again
 		invalidate(golem);
 	}
 
@@ -232,7 +235,7 @@ public final class StoragePlan {
 		Map<Long, Dest> at = new HashMap<>();
 		for (Dest d : dests) at.put(d.pos().asLong(), d);
 		List<BlockView> blocks = new ArrayList<>();
-		List<Block> detected = StorageBlocks.detect(chestsOf(level, dests, p -> ChestSorterLogic.otherHalf(level, p)), sd.fillOrder, sd.direction);
+		List<Block> detected = StorageBlocks.detect(chestsOf(level, dests, p -> ChestSorterLogic.otherHalf(level, p)), sd.fillOrder, sd.direction, sd.across);
 		int fresh = 0;
 		int[] perSub = new int[StorageCategories.FLAT_COUNT];
 		for (int b = 0; b < detected.size(); b++) {
@@ -382,6 +385,16 @@ public final class StoragePlan {
 		return replan(level, golem);
 	}
 
+	/** Sets across the wall (the end of each wall the chests are filled from, see {@link StoragePlanData#acrossFor}) and re-plans. */
+	public static boolean setAcross(ServerLevel level, CopperGolem golem, StoragePlanData.Direction across) {
+		GolemData data = GolemData.get(golem);
+		if (!SorterTeam.canEdit(golem, data)) return false;
+		data.storage.across = across;
+		data.storage.revision++;
+		GolemData.save(golem, data);
+		return replan(level, golem);
+	}
+
 	/** Sets the spare fraction (0, 0.1, 0.2) and re-plans. */
 	public static boolean setSpare(ServerLevel level, CopperGolem golem, float spare) {
 		GolemData data = GolemData.get(golem);
@@ -452,7 +465,66 @@ public final class StoragePlan {
 		StoragePlanData sd = data.storage;
 		int before = sd.plan.hashCode() * 31 + sd.fresh.hashCode();
 		syncInner(level, data, input, dests, allLoaded, now, otherHalf);
-		if (before != sd.plan.hashCode() * 31 + sd.fresh.hashCode()) sd.revision++; // the cached views are stale now
+		sd = data.storage; // syncInner may have swapped in a copy
+		if (before != sd.plan.hashCode() * 31 + sd.fresh.hashCode()) {
+			sd.revision++; // the cached views are stale now
+			sd.rebalanceAt = -1;
+		}
+		if (allLoaded && sd.hasPlan() && !dests.isEmpty() && (sd.rebalanceAt < 0 || now - sd.rebalanceAt >= REBALANCE_TICKS)) rebalance(level, sd, input, dests, now);
+	}
+
+	/** Ticks between two re-balances of the item assignment (a plan change makes it due at once). */
+	public static final long REBALANCE_TICKS = 1200;
+
+	/**
+	 * Re-balances the item assignment ({@link ItemAssign}): per sub-category, the measured stock of every exact item (items in the
+	 * area's chests and the input chest, like the chest counts) gives the items with a big stock their own chests and packs the
+	 * small ones together. The earlier assignment is the hysteresis, so only a stock that crosses a threshold by a margin changes it.
+	 */
+	static void rebalance(ServerLevel level, StoragePlanData sd, BlockPos input, List<Dest> dests, long now) {
+		Set<Long> present = new HashSet<>();
+		double slots = 0;
+		List<Container> all = new ArrayList<>();
+		for (Dest d : dests) {
+			present.add(d.pos().asLong());
+			all.add(d.container());
+			slots += d.container().getContainerSize();
+		}
+		double perChest = slots / dests.size();
+		Container in = TransporterLogic.containerAt(level, input);
+		if (in != null) all.add(in);
+		Map<net.minecraft.world.item.Item, Double> stacks = new LinkedHashMap<>();
+		for (Container c : all) {
+			for (int i = 0; i < c.getContainerSize(); i++) {
+				ItemStack st = c.getItem(i);
+				if (!st.isEmpty()) stacks.merge(st.getItem(), st.getCount() / (double) st.getMaxStackSize(), Double::sum);
+			}
+		}
+		Map<Integer, List<ItemAssign.Entry>> items = new HashMap<>();
+		for (Map.Entry<net.minecraft.world.item.Item, Double> e : stacks.entrySet()) {
+			StorageCategories.Slot s = StorageCategories.classify(e.getKey().getDefaultInstance());
+			items.computeIfAbsent(StorageCategories.flat(s.cat(), s.sub()), k -> new ArrayList<>())
+				.add(new ItemAssign.Entry(itemKey(e.getKey()), e.getValue() / perChest, ItemGroups.firstGroup(e.getKey())));
+		}
+		Map<Integer, List<Long>> bySub = new LinkedHashMap<>();
+		for (Map.Entry<Long, Integer> e : sd.plan.entrySet()) {
+			if (!present.contains(e.getKey())) continue;
+			bySub.computeIfAbsent(StorageCategories.flat(StoragePlanData.catOf(e.getValue()), StoragePlanData.subOf(e.getValue())), k -> new ArrayList<>()).add(e.getKey());
+		}
+		Map<Long, List<String>> next = new LinkedHashMap<>();
+		for (Map.Entry<Integer, List<Long>> e : bySub.entrySet()) {
+			next.putAll(ItemAssign.assign(e.getValue(), items.getOrDefault(e.getKey(), List.of()), sd.owners));
+		}
+		sd.rebalanceAt = now;
+		if (!next.equals(sd.owners)) {
+			sd.owners = next;
+			sd.revision++; // the cached misplaced count is stale
+		}
+	}
+
+	/** The registry id of an item as the assignment key. */
+	public static String itemKey(net.minecraft.world.item.Item item) {
+		return net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item).toString();
 	}
 
 	private static void syncInner(ServerLevel level, GolemData data, BlockPos input, List<Dest> dests, boolean allLoaded, long now, Function<BlockPos, BlockPos> otherHalf) {
@@ -589,12 +661,14 @@ public final class StoragePlan {
 
 	/** Plans into {@code sd} (the golem's own data, or a copy for {@link #preview}); {@code data} gives the anchor. */
 	private static void planInto(ServerLevel level, GolemData data, StoragePlanData sd, BlockPos input, List<Dest> dests, Function<BlockPos, BlockPos> otherHalf) {
-		List<Block> blocks = StorageBlocks.detect(chestsOf(level, dests, otherHalf), sd.fillOrder, sd.direction);
+		List<Block> blocks = StorageBlocks.detect(chestsOf(level, dests, otherHalf), sd.fillOrder, sd.direction, sd.across);
 		Set<Long> present = new HashSet<>();
 		for (Dest d : dests) present.add(d.pos().asLong());
 		sd.painted.keySet().retainAll(present);
 		StoragePlanner.Result r = StoragePlanner.plan(blocks, sd.painted, weights(level, sd, input, dests), sd.spare, sd.even);
 		sd.plan = new LinkedHashMap<>(r.plan());
+		sd.owners.clear(); // a new plan assigns the items anew (no hysteresis from the old layout)
+		sd.rebalanceAt = -1;
 		sd.fresh.clear();
 		sd.missing.clear();
 		sd.anchor = anchorOf(data, input);
@@ -608,7 +682,7 @@ public final class StoragePlan {
 	private static void shrink(ServerLevel level, GolemData data, BlockPos input, List<Dest> dests, Map<Integer, Set<Integer>> lost,
 		Map<Integer, Integer> goneCount, Function<BlockPos, BlockPos> otherHalf) {
 		StoragePlanData sd = data.storage;
-		List<Block> blocks = StorageBlocks.detect(chestsOf(level, dests, otherHalf), sd.fillOrder, sd.direction);
+		List<Block> blocks = StorageBlocks.detect(chestsOf(level, dests, otherHalf), sd.fillOrder, sd.direction, sd.across);
 		List<BlockPos> order = new ArrayList<>();
 		for (Block b : blocks) order.addAll(b.chests());
 		for (BlockPos p : order) if (sd.plan.putIfAbsent(p.asLong(), StoragePlanData.code(StorageCategories.OVERFLOW, 0)) == null) sd.fresh.add(p.asLong());
@@ -650,7 +724,7 @@ public final class StoragePlan {
 	 */
 	private static void reassign(ServerLevel level, GolemData data, BlockPos input, List<Dest> dests, Map<Integer, Integer> need, Function<BlockPos, BlockPos> otherHalf) {
 		StoragePlanData sd = data.storage;
-		List<Block> blocks = StorageBlocks.detect(chestsOf(level, dests, otherHalf), sd.fillOrder, sd.direction);
+		List<Block> blocks = StorageBlocks.detect(chestsOf(level, dests, otherHalf), sd.fillOrder, sd.direction, sd.across);
 		List<BlockPos> order = new ArrayList<>();
 		for (Block b : blocks) order.addAll(b.chests());
 		for (BlockPos p : order) if (sd.plan.putIfAbsent(p.asLong(), StoragePlanData.code(StorageCategories.OVERFLOW, 0)) == null) sd.fresh.add(p.asLong());
@@ -691,25 +765,22 @@ public final class StoragePlan {
 	// -- placement --------------------------------------------------------------------------------------------------
 
 	/**
-	 * Where {@code stack} may go in planned mode: planned chests of its (category, sub-category) with room; else other
-	 * chests of its category with room (spill); else Overflow chests with room (chests not in the plan count as Overflow);
-	 * else none (it stays in the input chest). Within the tier, chests already holding the item win; the caller picks the
-	 * nearest. The tier is chosen by classification first, room is only asked for the chests of a tier.
+	 * Where {@code stack} may go in planned mode, best tier first (see {@link #tierOf}): chests of its (category, sub-category)
+	 * that are its own, then shared chests assigned to it, then free ones, then chests that belong to another item; else other
+	 * chests of its category with room (spill); else Overflow chests with room (chests not in the plan count as Overflow); else
+	 * none (it stays in the input chest). Within the tier, chests already holding the item win; the caller picks the nearest.
+	 * The tier is chosen by classification first, room is only asked for the chests of a tier.
 	 */
 	public static List<Dest> targets(List<Dest> dests, ItemStack stack, GolemData data) {
 		StorageCategories.Slot s = StorageCategories.classify(stack);
-		List<Dest> exact = new ArrayList<>();
-		List<Dest> spill = new ArrayList<>();
-		List<Dest> over = new ArrayList<>();
+		String key = itemKey(stack.getItem());
+		List<List<Dest>> tiers = new ArrayList<>();
+		for (int i = 0; i < TIERS; i++) tiers.add(new ArrayList<>());
 		for (Dest d : dests) {
-			Integer code = data.storage.plan.get(d.pos().asLong());
-			int cat = code == null ? StorageCategories.OVERFLOW : StoragePlanData.catOf(code);
-			int sub = code == null ? 0 : StoragePlanData.subOf(code);
-			if (cat == s.cat() && sub == s.sub()) exact.add(d);
-			else if (cat == s.cat()) spill.add(d);
-			else if (cat == StorageCategories.OVERFLOW) over.add(d);
+			int t = tierOf(data.storage, d.pos(), s, key);
+			if (t >= 0) tiers.get(t).add(d);
 		}
-		for (List<Dest> tier : List.of(exact, spill, over)) {
+		for (List<Dest> tier : tiers) {
 			List<Dest> ok = new ArrayList<>();
 			for (Dest d : tier) if (TransporterLogic.roomFor(d.container(), stack, ChestSorterLogic.store(data, d.container())) > 0) ok.add(d);
 			if (ok.isEmpty()) continue;
@@ -718,5 +789,33 @@ public final class StoragePlan {
 			return holding.isEmpty() ? ok : holding;
 		}
 		return List.of();
+	}
+
+	/** Tiers of {@link #tierOf}: own, shared (assigned), free, another item's own, category spill, Overflow. */
+	static final int TIERS = 6;
+
+	/**
+	 * The placement tier of the chest at {@code pos} for an item of class {@code s} with registry id {@code key}: 0 its own
+	 * chest, 1 a shared chest it is assigned to, 2 a free chest of its sub-category (or a shared chest of other small items),
+	 * 3 a chest of its sub-category that belongs to another item alone, 4 another chest of its category, 5 an Overflow chest
+	 * (also chests not in the plan); -1 a chest of another category (never a target). Without an assignment (a plan with no
+	 * {@code owners}) every chest of the sub-category is tier 2, the earlier behaviour.
+	 */
+	static int tierOf(StoragePlanData sd, BlockPos pos, StorageCategories.Slot s, String key) {
+		Integer code = sd.plan.get(pos.asLong());
+		int cat = code == null ? StorageCategories.OVERFLOW : StoragePlanData.catOf(code);
+		int sub = code == null ? 0 : StoragePlanData.subOf(code);
+		if (cat == s.cat() && sub == s.sub()) {
+			List<String> own = sd.owners.get(pos.asLong());
+			if (own == null || own.isEmpty()) return 2;
+			boolean otherOwn = false;
+			for (String e : own) {
+				if (ItemAssign.key(e).equals(key)) return ItemAssign.shared(e) ? 1 : 0;
+				if (!ItemAssign.shared(e)) otherOwn = true;
+			}
+			return otherOwn ? 3 : 2;
+		}
+		if (cat == s.cat()) return 4;
+		return cat == StorageCategories.OVERFLOW ? 5 : -1;
 	}
 }

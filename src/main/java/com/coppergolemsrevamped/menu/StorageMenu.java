@@ -616,6 +616,16 @@ final class StorageMenu {
 				if (!StoragePlan.setDirection(level(), m.golem(), GolemData.get(m.golem()).storage.direction.next())) notLoaded(p);
 				refresh();
 			}));
+		StoragePlanData.Direction across = StoragePlanData.acrossFor(side, sd.across);
+		StoragePlanData.Direction other = StoragePlanData.acrossFor(side, StoragePlanData.high(across) ? StoragePlanData.Direction.WEST : StoragePlanData.Direction.EAST);
+		String acrossName = across.id.substring(0, 1).toUpperCase() + across.id.substring(1);
+		set(cells, 2, 6, icon(item(Items.LEAD, name("Across the wall: " + acrossName, ChatFormatting.WHITE),
+			lore("Inside a block the chests are filled from the " + across.id + " end of the wall,", "so the most important items sit at that end", "Click: " + other.id + "; this re-plans the hall"), false, 1), (p, b) -> {
+				StoragePlanData cur = GolemData.get(m.golem()).storage;
+				boolean hi = StoragePlanData.high(cur.across);
+				if (!StoragePlan.setAcross(level(), m.golem(), hi ? StoragePlanData.Direction.WEST : StoragePlanData.Direction.EAST)) notLoaded(p);
+				refresh();
+			}));
 		int pct = Math.round(sd.spare * 100);
 		set(cells, 2, 5, icon(item(Items.CHEST, name("Spare chests: " + pct + "%", ChatFormatting.WHITE),
 			lore("Chests kept free for new items", "Click: 0%, 10%, 20%; this re-plans the hall"), false, 1), (p, b) -> {

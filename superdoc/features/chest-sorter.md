@@ -74,7 +74,8 @@ targets).
 The plan is made when Auto sort runs with no plan and the whole area is loaded (the first `destinations` call), or on
 `StoragePlan:replan`. Without a plan (no chests in the area, or part of the area not loaded yet) the exact-holder rules
 above apply, so nothing is placed blindly.
-The toggles Group similar items, Stack vertically and Remember items only matter with Auto sort off.
+The toggles Group similar items, Stack vertically and Remember items only matter with Auto sort off (with a plan, the item groups of Group similar are still used internally to pack small items together, see [storage-plan.md](storage-plan.md), "One item per chest").
+Inside a sub-category the plan also gives every item with a big stock its own chest(s) and lets the small ones share: see [storage-plan.md](storage-plan.md), "One item per chest".
 With a plan the golem also reorders items that lie in the wrong chest, when the input has nothing to place: see [storage-plan.md](storage-plan.md), Reorder.
 Why replaced: the first Auto sort filled empty chests per item group in creative-menu order; with a plan the user gets
 categories he can read and paint, and growth/shrink handling. The `home` pred/succ rule, `ItemOrder` and the "one group per

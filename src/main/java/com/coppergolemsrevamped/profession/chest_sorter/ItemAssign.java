@@ -1,0 +1,145 @@
+package com.coppergolemsrevamped.profession.chest_sorter;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * One item per chest (superdoc/features/storage-plan.md, "One item per chest"): inside one sub-category's chests, every exact
+ * item with a big stock gets its own chest(s), sized by its stock; the small ones share the remaining chests, related items
+ * together. Pure: chest ids and measured amounts in, an assignment out, so it is unit-testable and never touches the level.
+ * <p>
+ * An assignment maps a chest to entry strings: {@code key} = the chest belongs to that item alone, {@code ~key} = a shared
+ * chest the item is packed into. A chest with no entry is free (any item of the sub-category may use it).
+ */
+public final class ItemAssign {
+	private ItemAssign() {}
+
+	/** An item with at least this many chests of stock (stacks / stacks per chest) gets its own chest(s). */
+	public static final double OWN = 0.5;
+	/** An item that already has its own chest keeps it until its stock falls under this (hysteresis: no flip-flop at {@link #OWN}). */
+	public static final double KEEP = 0.35;
+	/** A chest of a shared group is "full" at this much stock (the next small item goes to a related or emptier chest). */
+	public static final double SHARED_CAP = 1.0;
+	/** An item keeps its count of own chests while the stock-proportional share stays within this of it. */
+	public static final double COUNT_MARGIN = 0.75;
+
+	/** A measured item: registry id, stock in chests, and the relatedness group (items with the same group are packed together; sort key). */
+	public record Entry(String key, double units, int group) {}
+
+	public static boolean shared(String entry) {
+		return entry.startsWith("~");
+	}
+
+	public static String key(String entry) {
+		return shared(entry) ? entry.substring(1) : entry;
+	}
+
+	/**
+	 * @param chests the sub-category's chests in plan order (front first)
+	 * @param items measured items of the sub-category (stock 0 or less is ignored)
+	 * @param prev the earlier assignment (any chests); its own chests give the hysteresis, its shared chests keep small items put
+	 */
+	public static Map<Long, List<String>> assign(List<Long> chests, List<Entry> items, Map<Long, List<String>> prev) {
+		Map<Long, List<String>> out = new LinkedHashMap<>();
+		int n = chests.size();
+		List<Entry> sorted = new ArrayList<>();
+		for (Entry e : items) if (e.units() > 0) sorted.add(e);
+		if (n == 0 || sorted.isEmpty()) return out;
+		sorted.sort(Comparator.comparingDouble(Entry::units).reversed().thenComparing(Entry::key));
+
+		Map<String, List<Long>> ownedBefore = new HashMap<>();
+		Map<String, Long> pooledBefore = new HashMap<>();
+		for (Long c : chests) {
+			for (String e : prev.getOrDefault(c, List.of())) {
+				if (shared(e)) pooledBefore.put(key(e), c);
+				else ownedBefore.computeIfAbsent(e, k -> new ArrayList<>()).add(c);
+			}
+		}
+		List<Entry> big = new ArrayList<>();
+		List<Entry> small = new ArrayList<>();
+		for (Entry e : sorted) {
+			if (e.units() >= OWN || (ownedBefore.containsKey(e.key()) && e.units() >= KEEP)) big.add(e);
+			else small.add(e);
+		}
+		// every big item needs a chest and the shared items one: the smallest big ones give way when there are not enough chests
+		while (!big.isEmpty() && big.size() + (small.isEmpty() ? 0 : 1) > n) small.add(big.remove(big.size() - 1));
+
+		double total = 0;
+		for (Entry e : sorted) total += e.units();
+		int poolMin = small.isEmpty() ? 0 : 1;
+		int[] cnt = new int[big.size()];
+		double[] want = new double[big.size()];
+		int sum = 0;
+		for (int i = 0; i < cnt.length; i++) {
+			want[i] = big.get(i).units() * n / total;
+			int p = ownedBefore.getOrDefault(big.get(i).key(), List.of()).size();
+			cnt[i] = p > 0 && Math.abs(want[i] - p) < COUNT_MARGIN ? p : Math.max(1, (int) Math.round(want[i]));
+			sum += cnt[i];
+		}
+		while (sum > n - poolMin) { // too many: the one furthest over its share gives one back
+			int pick = -1;
+			for (int i = 0; i < cnt.length; i++) if (cnt[i] > 1 && (pick < 0 || cnt[i] - want[i] > cnt[pick] - want[pick])) pick = i;
+			cnt[pick]--;
+			sum--;
+		}
+		while (poolMin == 0 && sum < n && cnt.length > 0) { // nothing shared: the spare chests go to the biggest shares
+			int pick = 0;
+			for (int i = 1; i < cnt.length; i++) if (want[i] - cnt[i] > want[pick] - cnt[pick]) pick = i;
+			cnt[pick]++;
+			sum++;
+		}
+
+		java.util.Set<Long> taken = new java.util.HashSet<>();
+		List<List<Long>> mine = new ArrayList<>();
+		for (int i = 0; i < cnt.length; i++) { // chests it already owns stay its own
+			List<Long> keep = new ArrayList<>();
+			for (Long c : chests) if (keep.size() < cnt[i] && ownedBefore.getOrDefault(big.get(i).key(), List.of()).contains(c)) keep.add(c);
+			taken.addAll(keep);
+			mine.add(keep);
+		}
+		for (int i = 0; i < cnt.length; i++) { // the rest: the first free chests, biggest item first
+			for (Long c : chests) {
+				if (mine.get(i).size() >= cnt[i]) break;
+				if (taken.add(c)) mine.get(i).add(c);
+			}
+		}
+		for (int i = 0; i < cnt.length; i++) for (Long c : mine.get(i)) out.put(c, new ArrayList<>(List.of(big.get(i).key())));
+
+		List<Long> pool = new ArrayList<>();
+		for (Long c : chests) if (!taken.contains(c)) pool.add(c);
+		if (small.isEmpty() || pool.isEmpty()) return out;
+		small.sort(Comparator.comparingInt(Entry::group).thenComparing(Entry::key));
+		Map<Long, Double> load = new HashMap<>();
+		Map<String, Long> placed = new HashMap<>();
+		Map<Integer, Long> groupChest = new HashMap<>();
+		for (Entry e : small) { // small items stay where they were
+			Long c = pooledBefore.get(e.key());
+			if (c != null && pool.contains(c)) {
+				placed.put(e.key(), c);
+				load.merge(c, e.units(), Double::sum);
+				groupChest.putIfAbsent(e.group(), c);
+			}
+		}
+		for (Entry e : small) {
+			if (placed.containsKey(e.key())) continue;
+			Long c = groupChest.get(e.group());
+			if (c == null || load.getOrDefault(c, 0.0) + e.units() > SHARED_CAP) {
+				c = null;
+				for (Long p : pool) if (load.getOrDefault(p, 0.0) + e.units() <= SHARED_CAP) {
+					c = p;
+					break;
+				}
+				if (c == null) for (Long p : pool) if (c == null || load.getOrDefault(p, 0.0) < load.getOrDefault(c, 0.0)) c = p;
+			}
+			placed.put(e.key(), c);
+			load.merge(c, e.units(), Double::sum);
+			groupChest.put(e.group(), c);
+		}
+		for (Entry e : small) out.computeIfAbsent(placed.get(e.key()), k -> new ArrayList<>()).add("~" + e.key());
+		return out;
+	}
+}
