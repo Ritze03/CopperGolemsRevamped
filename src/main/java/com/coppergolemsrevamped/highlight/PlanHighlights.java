@@ -77,6 +77,8 @@ public final class PlanHighlights implements PlanHighlightSource {
 			View v = StoragePlan.get(level, golem);
 			if (!v.planned()) continue;
 			now.add(e.golem());
+			// labels only while the player's feet block is within one block of the area's Y range (not through floors)
+			boolean labelsInHeight = Highlights.labelHeightVisible((int) Math.floor(box.minY), (int) Math.ceil(box.maxY) - 1, player.blockPosition().getY());
 			for (BlockView b : v.blocks()) {
 				List<ChestView> shown = new ArrayList<>();
 				for (ChestView c : b.chests()) {
@@ -88,7 +90,7 @@ public final class PlanHighlights implements PlanHighlightSource {
 					BlockPos other = otherHalf(level, c.pos());
 					if (other != null) add(out, seen, Highlight.block(other, color, true));
 				}
-				if (s.labels()) {
+				if (s.labels() && labelsInHeight) {
 					for (Highlight l : labels(shown, s.show(), p -> otherHalf(level, p), s.hideEmpty())) {
 						if (!labelSeen.add(l)) continue; // overlapping halls: the same label once
 						Vec3 at = l.at();

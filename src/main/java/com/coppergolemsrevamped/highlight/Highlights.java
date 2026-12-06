@@ -165,6 +165,11 @@ public final class Highlights {
 		return ll > 0 && d.dot(look) / (len * ll) >= LABEL_CONE_COS;
 	}
 
+	/** Labels of a hall show only while {@code lowestY - 1 <= playerY <= highestY + 1} (area block Y range; not through floors). */
+	public static boolean labelHeightVisible(int lowestY, int highestY, int playerY) {
+		return lowestY - 1 <= playerY && playerY <= highestY + 1;
+	}
+
 	public record Diff<T>(List<T> add, List<T> remove) {}
 
 	/** What to send to go from {@code sent} to {@code wanted}: new items to add, vanished items to remove. */

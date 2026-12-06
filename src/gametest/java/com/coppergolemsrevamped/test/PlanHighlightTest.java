@@ -279,6 +279,38 @@ public class PlanHighlightTest {
 		helper.succeed();
 	}
 
+	/** Pure Y rule: labels show from lowest-1 to highest+1. */
+	@GameTest
+	public void labelHeightRangeBoundaries(GameTestHelper helper) {
+		helper.assertTrue(Highlights.labelHeightVisible(10, 14, 9), "lowest-1 shown");
+		helper.assertTrue(!Highlights.labelHeightVisible(10, 14, 8), "lowest-2 hidden");
+		helper.assertTrue(Highlights.labelHeightVisible(10, 14, 15), "highest+1 shown");
+		helper.assertTrue(!Highlights.labelHeightVisible(10, 14, 16), "highest+2 hidden");
+		helper.assertTrue(Highlights.labelHeightVisible(10, 14, 12), "inside shown");
+		helper.succeed();
+	}
+
+	/** In the pipeline: a player far below or above the area gets outlines but no labels; inside, labels. */
+	@GameTest
+	public void labelsNeedThePlayerAtTheAreasHeight(GameTestHelper helper) {
+		hall(helper);
+		HighlightSettings hs = new HighlightSettings(Show.CATEGORIES, 16, true, false, -1, true);
+		java.util.function.Predicate<Highlight> mine = h -> h.kind() == Highlight.Kind.TEXT && helper.getBounds().inflate(1).contains(h.a().getX(), h.a().getY(), h.a().getZ());
+		for (double dy : new double[] {-3, 3}) {
+			ServerPlayer p = player(helper, new Vec3(4, 1 + dy, 7.5)); // area is y 0 only: feet block -2 or 4
+			HighlightSettings.set(p, hs);
+			p.setYRot(180);
+			Highlights.update(p);
+			helper.assertTrue(Highlights.wanted(p).stream().noneMatch(mine), "dy " + dy + ": no labels");
+		}
+		ServerPlayer in = player(helper, new Vec3(4, 1, 7.5));
+		HighlightSettings.set(in, hs);
+		in.setYRot(180);
+		Highlights.update(in);
+		helper.assertTrue(Highlights.wanted(in).stream().anyMatch(mine), "inside: labels");
+		helper.succeed();
+	}
+
 	/** In the pipeline: looking away, plan labels vanish (outlines stay); looking at the hall they show. */
 	@GameTest
 	public void labelsAreConeFilteredPerPlayer(GameTestHelper helper) {
