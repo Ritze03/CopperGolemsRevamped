@@ -32,7 +32,7 @@ Colour, Brewing & magic, Overflow (always last). Packing (`StoragePlanner:pack`,
 size page, the re-plan comparison, the overview lore and the highlight dialog use the importance order. Classification
 (first matching sub in table order) stays in id order, so items classify exactly as before.
 Why: user, "lets adjust the default order of groups, most important to least"; agreed order, most important first, packed
-nearest the input chest (= first in fill order). Why a separate list: ids are persisted, reordering the table would have remapped
+nearest the walk start (= first in fill order). Why a separate list: ids are persisted, reordering the table would have remapped
 or (table signature mismatch) dropped every saved plan and painted chest. An existing plan keeps its chests: only a **Re-plan**
 applies the new order (also the colours stay with their category). Highlight command numbers (`category 0..12`) are ids, not ranks.
 
@@ -59,35 +59,40 @@ stay Overflow. The "added" subs came from the QC round, to keep common survival 
 
 `ChestSorterLogic:destinations` gives the chests and barrels of the area (loaded chunks, a double chest once, the input
 chest excluded). Chests that touch by a face (6 neighbours, up and down included; both halves of a double chest count) form
-one **block**. Aisles, pillars and walls split blocks. Blocks are ordered as a **walk**: block 0 is the block nearest the input
-chest (distance from the input to the block's bounding box, both halves of double chests included, so ties are real ties; a
-tie goes to the block with the larger min z, then the larger min x); each next block is the unvisited block nearest the *current* one
-(gap between the bounding boxes; ties: nearer the input, then reading order). A block that lies nearer to an earlier
-block than to the one before it is a jump back (`Block:restart`), e.g. the other side of an input standing in the middle of
-the hall; the planner keeps categories from running across it (Plan, step 4). The input chest is never in a block.
-Why: blocks used to be ordered by their distance to the input alone. With the input in the middle of a hall that order
-alternates between both sides, so categories that are contiguous in plan order were scattered in the world (user report:
-"They are sorted, but the order of groups is plain wrong. Earth/Wood/Stone/Wood/Colour/Plants... is the actual order"; Wood
-on both sides of Stone). The walk keeps consecutive blocks physical neighbours (`StoragePlanTest:midHallInputKeepsCategoriesContiguousInTheWorld`).
-An existing plan keeps its chests; only the block order (overview, packing on the next re-plan) changes, so a hall
-planned with the old order needs a **Re-plan** to become contiguous.
-**Direction** (setting `direction` in `StoragePlanData`, Normal default; `StorageBlocks:detect` with `Direction`): Normal starts the
-walk as above. **Reversed** takes the other way first: it starts the walk at the first `restart` block of the Normal walk, i.e.
-the nearest block on the far side of an input in the middle of the hall, and runs it from there (the blocks of Normal's first
-segment come last, after a jump back). If the Normal walk has no jump back (input at one end) Reversed starts at the block
-the Normal walk ends with (the far end) and walks back towards the input. Fill order inside a block is unaffected.
-Why: user, "But yeah, add an option to reverse the order", after the hall's walk (14 wall blocks along a line, input in an
-aisle between the 4th-last south block and the north side) started at the short south side: Normal reads Tools & weapons,
-Food, Tools & weapons, Ores & metals | Stone ... Overflow from the south end; Reversed gives N1..N10 first (Ores & metals at the
-block nearest the input, going north) and the rest on the south blocks (`StoragePlanTest:directionReversesTheWalkOfAWallHall`).
-Why this rule: "the other side first" is what the user asked for; for an input at one end there is no other side, and filling from
-the far end is the only distinct generic order. Like fill order, a change goes through `StoragePlan:setDirection`, which stores
-it, bumps `revision` and re-plans at once. Supporters share the leader's `StoragePlanData` (the same object), so they follow it.
-Layout slots hold only plan + painted, not settings.
+one **block**. Aisles, pillars and walls split blocks. Blocks are ordered as a **walk** that depends on the area and the
+**Start side** setting alone, never on the input chest: block 0 is the block at the start side's edge of the area (North =
+the block with the lowest min z, South = highest max z, West = lowest min x, East = highest max x of its bounding box, both
+halves of double chests included; a tie goes to the lower coordinate of the other horizontal axis, then reading order); each
+next block is the unvisited block nearest the *current* one (gap between the bounding boxes; ties: reading order). So a line
+hall is read in one straight sequence from that end, and a grid hall as a nearest-neighbour sweep from its edge (a snake only
+as far as nearest-neighbour makes one). A block that lies nearer to an earlier block than to the one before it is a jump back
+(`Block:restart`), which only a hall that is not one line has; the planner keeps categories from running across it (Plan,
+step 4). The input chest is never in a block and takes no part in any order.
+**Start side** (setting `direction` in `StoragePlanData`, enum `Direction` = NORTH, EAST, SOUTH, WEST; default North;
+`StorageBlocks:detect(chests, fillOrder, side)`): the hall is filled from that end toward the opposite one. The Plan settings
+button (cell row 2 col 4, "Starts at: North", tooltip "The hall is filled from its north end toward the south") cycles
+N, E, S, W. The side also fixes the start end of the fill order inside a block: the low end of each axis, except the high end
+for South (z) and East (x). Saved as the string field `direction` (`north|east|south|west`), read leniently: a missing
+field, an unknown value and the earlier values "normal" / "reversed" all read as North. Like fill order, a change goes
+through `StoragePlan:setDirection`, which stores it, bumps `revision` and re-plans at once. Supporters share the leader's
+`StoragePlanData` (the same object), so they follow it. Layout slots hold only plan + painted, not settings.
+Why: user, "Add reversed and dont make the order dependant on where the input chest is. The area is the area. The input chest is
+just where to get it from. Two seperate things", then, replacing the reverse button: "In the UI instead of just having a
+reverse button, we can basically tell it from which direction. So now north, east, south, and west, the trading hall should
+start. And then it can easily use that to order the chests accordingly." (trading hall = storage hall). History: blocks were
+first ordered by distance to the input alone, which alternated between both sides of a mid-hall input
+("Earth/Wood/Stone/Wood/Colour/Plants"); then a walk from the block nearest the input fixed the scatter but still began at
+the input and jumped back there, so a 14-block wall hall read "Tools, Food/Tools, Tools, Ores | Stone ..." along the wall.
+Now the player says where the hall starts and categories in importance order lie in one straight sequence
+(`StoragePlanTest:everyStartSideRunsTheLineHallStraight`, `gridHallStartsAtTheChosenEdge`, `aJumpingWalkIsMarkedRestart`,
+`startSideIsSavedAndOldValuesReadNorth`; `StorageMenuTest:overviewFollowsTheAreaCornersNotTheInput`, which also moves the
+input chest and expects the same plan). Default North, not derived from the area corners: a fixed default is predictable and the
+setting is one click. An existing plan keeps its chests; only the block order (overview, packing on the next re-plan)
+changes, so a hall planned with an older order needs a **Re-plan**.
 A block has a bounding size `w` (along its longer horizontal axis), `h`, `d` and its chests in **fill order**:
 
 - `rows` (default): top layer first (y descending), then along the longer horizontal axis starting at the end nearer the
-  input chest, then along the other axis nearer-input first.
+  start side's end (see Start side), then along the other axis the same way.
 - `columns`: along the longer axis first, then y descending, then the other axis.
 
 Each chest also gets a row (column) number (`unit`) inside its block, used by even sorting.
@@ -110,7 +115,7 @@ Pure: blocks + painted chests + weights + settings in, chest position to (catego
    current block *and* (fits in one block *or* the remainder is tiny, `< min(4, count / 3)`) starts at the next block; the
    skipped chests go to the previous category. Likewise a category that does not fit in the rest of the current walk
    segment (up to the next `restart` block) starts after the jump back, the skipped chests going to the previous category.
-   Why: a category running across the jump would lie at the far end of one side and next to the input on the other.
+   Why: a category running across the jump would lie at the far end of one arm and next to the start on the other.
    If the total does not fit (or the spare would not be left), the extra share
    shrinks in 5% steps until it does. If even the minimum does not fit, what fits is placed and the other subs have no chest
    (`View.unplaced`). Leftover chests are Overflow.
@@ -129,7 +134,7 @@ When the plan is made: Auto sort on with no plan (the first `destinations` call,
 (`StoragePlan:areaLoaded`): the golem's chunk ticket (radius 3) can leave a 64-wide area partly unloaded, and chests there
 are merely unseen, not gone. Why: otherwise a half-loaded area would look like a mass removal and re-plan the hall.
 
-Rows order: top layer first, then by *face* (the depth position, nearest the input first), then along the long axis; a row for even sorting is one (y, face), so deep blocks (2+ chests) read like walls, not zig-zag. Columns order is long axis, y, depth.
+Rows order: top layer first, then by *face* (the depth position, nearest the start side first), then along the long axis; a row for even sorting is one (y, face), so deep blocks (2+ chests) read like walls, not zig-zag. Columns order is long axis, y, depth.
 
 **Loaded area**: the plan is made or changed only when every chunk of the area box plus a one block margin is loaded (`StoragePlan:areaLoaded`, `guardBox`; the margin because a double chest on the edge has its other half just outside). While Auto sort has an area, the sorter keeps those chunks loaded itself (`GolemChunkLoader:keepArea`, radius-0 tickets, at most 6x6 chunks, see [chunk-loading.md](chunk-loading.md)), because the golem's own ticket (radius 3) can leave a 64-long area partly unloaded and no plan would ever be made. `paint`, `unpaint`, `replan` return false while the area is not loaded.
 
@@ -169,7 +174,7 @@ there is no "one group per chest" and no "one new type per trip": the plan decid
 vertically and Remember items matter only without Auto sort (remembered items are still recorded when that setting is on).
 `takePlaceable` promises room per chest (what the carry holds and what it takes this call), so two item types never count
 the same free slots twice. Keep layout (storing) still protects non-empty chests; Auto sort may fill an empty one.
-Busiest items are not pulled forward (the creative/table order starts at the block nearest the input chest). One plan per
+Busiest items are not pulled forward (the creative/table order starts at the block at the start side). One plan per
 hall: a Supporter Chest Sorter (bound by the same input chest) shares its leader's plan and room booking, see
 [sorter-teams.md](sorter-teams.md); any other overlapping hall has its own plan.
 
@@ -214,7 +219,7 @@ changed."
 ```java
 StoragePlan.get(ServerLevel, CopperGolem) -> View
 record View(boolean planned, List<BlockView> blocks, int newChestCount, List<StorageCategories.Slot> unplaced)
-record BlockView(int index, List<ChestView> chests, int w, int h, int d, boolean xLong, int longSign, int otherSign)  // chests in fill order, index 0 = nearest the input; xLong = long axis is x; signs: +1 fill starts at the low end of the axis, -1 at the high end (StorageBlocks)
+record BlockView(int index, List<ChestView> chests, int w, int h, int d, boolean xLong, int longSign, int otherSign)  // chests in fill order, index 0 = the walk start; xLong = long axis is x; signs: +1 fill starts at the low end of the axis, -1 at the high end (StorageBlocks)
 record ChestView(BlockPos pos, int cat, int sub, boolean painted, Status status, boolean fresh, int unit)  // unit = row (columns order: column) number inside the block, equal = same row; + color(), catName(), subName(); fresh = never planned (joined as Overflow on growth)
 enum Status { SORTED, WRONG, EMPTY }   // all contents belong to its category / holds another category / empty
 StoragePlan.replan(ServerLevel, CopperGolem) -> boolean                          // false: part of the area unloaded, or no chest

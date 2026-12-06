@@ -43,9 +43,13 @@ public final class StoragePlanData {
 		}
 	}
 
-	/** Which side of the input the walk over the blocks takes first (see {@code StorageBlocks:detect}). */
+	/**
+	 * Start side: the edge of the area the block walk starts at (north = lowest z, south = highest z, west = lowest x, east =
+	 * highest x) and proceeds away from, see {@code StorageBlocks:detect}. Saved as {@code id}; old saves ("normal",
+	 * "reversed") and unknown values read as North.
+	 */
 	public enum Direction {
-		NORMAL("normal"), REVERSED("reversed");
+		NORTH("north"), EAST("east"), SOUTH("south"), WEST("west");
 
 		public final String id;
 
@@ -55,7 +59,11 @@ public final class StoragePlanData {
 
 		public static Direction parse(String id) {
 			for (Direction d : values()) if (d.id.equals(id)) return d;
-			return NORMAL;
+			return NORTH;
+		}
+
+		public Direction next() {
+			return values()[(ordinal() + 1) % values().length];
 		}
 	}
 
@@ -89,7 +97,7 @@ public final class StoragePlanData {
 	/** Painted chests: position to category (never a sub-category: the golem assigns those). */
 	public Map<Long, Integer> painted = new LinkedHashMap<>();
 	public FillOrder fillOrder = FillOrder.ROWS;
-	public Direction direction = Direction.NORMAL;
+	public Direction direction = Direction.NORTH;
 	/** Fraction of the chests kept free (0, 0.1 or 0.2). */
 	public float spare = 0.1f;
 	/** Even sorting: a category ends on a full row (column). Default on. */
@@ -266,7 +274,7 @@ public final class StoragePlanData {
 		LONGS.lenientOptionalFieldOf("anchor").forGetter(d -> java.util.Optional.ofNullable(d.anchor)),
 		LONGS.lenientOptionalFieldOf("fresh", new long[0]).forGetter(d -> d.fresh.stream().mapToLong(Long::longValue).toArray()),
 		Codec.INT.lenientOptionalFieldOf("table", 0).forGetter(d -> tableSignature()),
-		Codec.STRING.lenientOptionalFieldOf("direction", Direction.NORMAL.id).forGetter(d -> d.direction.id)
+		Codec.STRING.lenientOptionalFieldOf("direction", Direction.NORTH.id).forGetter(d -> d.direction.id)
 	).apply(i, (p, q, fo, sp, ev, mu, sl, an, fr, table, dir) -> {
 		StoragePlanData d = new StoragePlanData();
 		d.plan.putAll(p);

@@ -603,10 +603,17 @@ final class StorageMenu {
 				if (!StoragePlan.setFillOrder(level(), m.golem(), rows ? FillOrder.COLUMNS : FillOrder.ROWS)) notLoaded(p);
 				refresh();
 			}));
-		boolean rev = sd.direction == StoragePlanData.Direction.REVERSED;
-		set(cells, 2, 4, icon(item(rev ? Items.ARROW : Items.SPECTRAL_ARROW, name("Direction: " + (rev ? "reversed" : "normal"), ChatFormatting.WHITE),
-			lore("Which side of the input the hall is filled first", "Reversed: the other side first (or from the far end)", "Click to switch; this re-plans the hall"), rev, 1), (p, b) -> {
-				if (!StoragePlan.setDirection(level(), m.golem(), rev ? StoragePlanData.Direction.NORMAL : StoragePlanData.Direction.REVERSED)) notLoaded(p);
+		StoragePlanData.Direction side = sd.direction;
+		String sideName = side.id.substring(0, 1).toUpperCase() + side.id.substring(1);
+		String toward = switch (side) {
+			case NORTH -> "south";
+			case SOUTH -> "north";
+			case WEST -> "east";
+			case EAST -> "west";
+		};
+		set(cells, 2, 4, icon(item(Items.COMPASS, name("Starts at: " + sideName, ChatFormatting.WHITE),
+			lore("The hall is filled from its " + side.id + " end toward the " + toward, "Click to turn: north, east, south, west; this re-plans the hall"), false, 1), (p, b) -> {
+				if (!StoragePlan.setDirection(level(), m.golem(), GolemData.get(m.golem()).storage.direction.next())) notLoaded(p);
 				refresh();
 			}));
 		int pct = Math.round(sd.spare * 100);

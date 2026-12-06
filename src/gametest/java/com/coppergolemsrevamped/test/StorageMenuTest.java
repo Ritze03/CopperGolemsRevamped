@@ -41,7 +41,7 @@ public class StorageMenuTest {
 		for (int x = 0; x <= 7; x++) for (int y = 1; y <= 5; y++) for (int z = 0; z <= 7; z++) helper.setBlock(new BlockPos(x, y, z), Blocks.AIR);
 	}
 
-	/** Auto-sort Chest Sorter with block 1 = chests (2,3)..(3,3) and block 2 = chests (2,1)..(5,1); the plan exists (replanned once). */
+	/** Auto-sort Chest Sorter, start side South, with block 1 = chests (2,3)..(3,3) and block 2 = chests (2,1)..(5,1); the plan exists (replanned once). */
 	private static CopperGolem hall(GameTestHelper helper) {
 		floor(helper);
 		helper.setBlock(INPUT, Blocks.CHEST);
@@ -53,6 +53,7 @@ public class StorageMenuTest {
 		d.assignments.put(ChestSorterProfession.INPUT, helper.absolutePos(INPUT));
 		d.assignments.put("area_a", helper.absolutePos(new BlockPos(2, 0, 1)));
 		d.assignments.put("area_b", helper.absolutePos(new BlockPos(7, 0, 3)));
+		d.storage.direction = StoragePlanData.Direction.SOUTH; // block 1 (z = 3) is the southern one, so it is first
 		d.autoSort = true;
 		GolemData.save(g, d);
 		helper.assertTrue(StoragePlan.replan(helper.getLevel(), g), "the plan is made");
@@ -225,17 +226,24 @@ public class StorageMenuTest {
 	}
 
 	@GameTest
-	public void directionToggleOnTheSettingsPage(GameTestHelper helper) {
+	public void startSideCyclesOnTheSettingsPage(GameTestHelper helper) {
 		CopperGolem g = hall(helper);
 		ServerPlayer p = player(helper, g);
+		helper.assertTrue(new GolemData().storage.direction == StoragePlanData.Direction.NORTH, "north by default");
+		helper.assertTrue(StoragePlan.setDirection(helper.getLevel(), g, StoragePlanData.Direction.NORTH), "set north");
 		GolemMenu menu = open(helper, g, p);
-		helper.assertTrue(GolemData.get(g).storage.direction == StoragePlanData.Direction.NORMAL, "normal by default");
 		click(menu, p, 0, 4, 0, PICKUP); // Plan settings
-		helper.assertTrue(name(at(menu, 2, 4)).contains("normal"), "the button shows normal");
-		click(menu, p, 2, 4, 0, PICKUP);
-		helper.assertTrue(GolemData.get(g).storage.direction == StoragePlanData.Direction.REVERSED, "toggle reversed the direction");
-		helper.assertTrue(name(at(menu, 2, 4)).contains("reversed"), "the button shows reversed");
-		helper.succeed();
+		helper.assertTrue(name(at(menu, 2, 4)).equals("Starts at: North"), "the button shows north: " + name(at(menu, 2, 4)));
+		StoragePlanData.Direction[] want = {StoragePlanData.Direction.EAST, StoragePlanData.Direction.SOUTH, StoragePlanData.Direction.WEST, StoragePlanData.Direction.NORTH};
+		for (int i = 0; i < want.length; i++) {
+			StoragePlanData.Direction d = want[i];
+			helper.runAfterDelay(5L * (i + 1) - 1, () -> { // 5 ticks apart: past the double-click debounce
+				click(menu, p, 2, 4, 0, PICKUP);
+				helper.assertTrue(GolemData.get(g).storage.direction == d, "the click turned to " + d);
+				helper.assertTrue(name(at(menu, 2, 4)).toLowerCase().contains(d.id), "the button shows " + d.id);
+				if (d == StoragePlanData.Direction.NORTH) helper.succeed();
+			});
+		}
 	}
 
 	@GameTest
@@ -556,12 +564,12 @@ public class StorageMenuTest {
 
 	/**
 	 * A real hall with the input in the middle: four walls of 6 x 6 chests (x = 0, 2, 4, 6; z 0..5; y 1..6), the input at
-	 * the aisle end between the two middle walls. The overview lists the blocks in walk order (a middle wall, the other
-	 * middle wall, outwards, then the jump back to the far outer wall), each cell's lore matches the planned categories of
-	 * that physical wall, and every category lies in one physically contiguous run of walls.
+	 * the aisle end between the two middle walls. The block order ignores the input: the overview lists the walls from the
+	 * default start side (North: all walls tie on z, the lowest x first, x = 0) to the other end, each cell's lore matches the planned categories of that wall, every
+	 * category lies in one run of walls, and moving the input chest changes no chest's category.
 	 */
 	@GameTest
-	public void overviewFollowsTheWorldWithAMidHallInput(GameTestHelper helper) {
+	public void overviewFollowsTheAreaCornersNotTheInput(GameTestHelper helper) {
 		for (int x = 0; x < 8; x++) for (int z = 0; z < 8; z++) helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
 		for (int x = 0; x < 8; x++) for (int y = 1; y < 8; y++) for (int z = 0; z < 8; z++) helper.setBlock(new BlockPos(x, y, z), Blocks.AIR);
 		BlockPos input = new BlockPos(3, 1, 7);
@@ -605,10 +613,18 @@ public class StorageMenuTest {
 			for (int r = 0; r < per[w].length; r++) if (per[w][StorageCategories.ORDER[r]] > 0) sb.append(StorageCategories.catName(StorageCategories.ORDER[r])).append(": ").append(per[w][StorageCategories.ORDER[r]]).append(per[w][StorageCategories.ORDER[r]] == 1 ? " chest" : " chests").append("; ");
 			byWall.add(sb.toString());
 		}
-		java.util.List<String> walkA = java.util.List.of(byWall.get(1), byWall.get(2), byWall.get(3), byWall.get(0));
-		java.util.List<String> walkB = java.util.List.of(byWall.get(2), byWall.get(1), byWall.get(0), byWall.get(3));
-		helper.assertTrue(shown.equals(walkA) || shown.equals(walkB), "overview " + shown + " vs walls by x " + byWall);
+		helper.assertTrue(shown.equals(byWall), "overview " + shown + " vs walls by x " + byWall);
 		helper.assertTrue(!name(at(menu, 1, 4)).startsWith("Block"), "four blocks");
+		// the input is only a pickup point: other input chests give the same plan
+		Map<Long, Integer> before = new java.util.HashMap<>(plan);
+		for (BlockPos other : new BlockPos[] {new BlockPos(1, 1, 7), new BlockPos(7, 1, 3)}) {
+			helper.setBlock(other, Blocks.CHEST);
+			GolemData d2 = GolemData.get(g);
+			d2.assignments.put(ChestSorterProfession.INPUT, helper.absolutePos(other));
+			GolemData.save(g, d2);
+			helper.assertTrue(StoragePlan.replan(helper.getLevel(), g), "re-planned");
+			helper.assertTrue(GolemData.get(g).storage.plan.equals(before), "the plan does not depend on the input at " + other);
+		}
 		helper.succeed();
 	}
 }

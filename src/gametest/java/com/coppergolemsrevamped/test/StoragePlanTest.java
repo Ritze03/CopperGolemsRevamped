@@ -120,7 +120,7 @@ public class StoragePlanTest {
 	@GameTest
 	public void blocksSplitByAnAisleAndFindTheNearestFirst(GameTestHelper helper) {
 		List<Chest> chests = hall(3);
-		List<Block> blocks = StorageBlocks.detect(chests, new BlockPos(98, 64, 104), FillOrder.ROWS); // near block 3
+		List<Block> blocks = StorageBlocks.detect(chests, FillOrder.ROWS, StoragePlanData.Direction.SOUTH); // block 3 is at the south (high z) end
 		helper.assertTrue(blocks.size() == 3, "blocks " + blocks.size());
 		helper.assertTrue(blocks.get(0).chests().get(0).getZ() == 104 && blocks.get(2).chests().get(0).getZ() == 100, "nearest block first");
 		for (Block b : blocks) helper.assertTrue(b.chests().size() == 18 && b.w() == 6 && b.h() == 3 && b.d() == 1, "block size " + b.w() + "x" + b.h() + "x" + b.d());
@@ -135,7 +135,7 @@ public class StoragePlanTest {
 			new Chest(a.east().above(), null), // touches the double chest's second half from above
 			new Chest(a.east(2).north(), null), // diagonal only: its own block
 			new Chest(a.east(1).south(2), null)); // an aisle away: its own block
-		List<Block> blocks = StorageBlocks.detect(chests, new BlockPos(-5, 64, 0), FillOrder.ROWS);
+		List<Block> blocks = StorageBlocks.detect(chests, FillOrder.ROWS, StoragePlanData.Direction.WEST);
 		helper.assertTrue(blocks.size() == 3, "blocks " + blocks.size());
 		helper.assertTrue(blocks.get(0).chests().size() == 2 && blocks.get(0).w() == 2 && blocks.get(0).h() == 2, "first block: " + blocks.get(0));
 		int total = 0;
@@ -152,159 +152,143 @@ public class StoragePlanTest {
 
 	@GameTest
 	public void fillOrders(GameTestHelper helper) {
-		// rows, input at the low end: top layer first, low x first
-		Block r = StorageBlocks.detect(small(), new BlockPos(-5, 64, 0), FillOrder.ROWS).get(0);
+		// rows, start side west (low x): top layer first, low x first
+		Block r = StorageBlocks.detect(small(), FillOrder.ROWS, StoragePlanData.Direction.WEST).get(0);
 		helper.assertTrue(r.chests().get(0).equals(new BlockPos(0, 65, 0)) && r.chests().get(2).equals(new BlockPos(2, 65, 0)) && r.chests().get(3).equals(new BlockPos(0, 64, 0)), "rows " + r.chests());
 		helper.assertTrue(r.unit().get(0).equals(r.unit().get(2)) && !r.unit().get(2).equals(r.unit().get(3)), "row numbers " + r.unit());
-		// rows, input at the high end: starts at the near end
-		Block rr = StorageBlocks.detect(small(), new BlockPos(9, 64, 0), FillOrder.ROWS).get(0);
+		// rows, start side east: starts at the high end
+		Block rr = StorageBlocks.detect(small(), FillOrder.ROWS, StoragePlanData.Direction.EAST).get(0);
 		helper.assertTrue(rr.chests().get(0).equals(new BlockPos(2, 65, 0)) && rr.chests().get(3).equals(new BlockPos(2, 64, 0)), "rows from the high end " + rr.chests());
 		// columns: along the long axis first, then top down
-		Block c = StorageBlocks.detect(small(), new BlockPos(-5, 64, 0), FillOrder.COLUMNS).get(0);
+		Block c = StorageBlocks.detect(small(), FillOrder.COLUMNS, StoragePlanData.Direction.WEST).get(0);
 		helper.assertTrue(c.chests().get(0).equals(new BlockPos(0, 65, 0)) && c.chests().get(1).equals(new BlockPos(0, 64, 0)) && c.chests().get(2).equals(new BlockPos(1, 65, 0)), "columns " + c.chests());
 		helper.assertTrue(c.unit().get(0).equals(c.unit().get(1)) && !c.unit().get(1).equals(c.unit().get(2)), "column numbers " + c.unit());
 		helper.succeed();
 	}
 
-	/**
-	 * The user's hall: 14 blocks of 6 wide x 3 high in one line along x (block k at x = 100 + 7k, a pillar between), the
-	 * input in front of the middle block. Blocks come in walk order (each the physical neighbour of the one before, one jump
-	 * back to the other side of the input, marked {@code restart}), and every category occupies one physically contiguous
-	 * run of blocks. Before the walk order, blocks went by distance to the input and alternated sides: Wood lay on both
-	 * sides of Stone ("Earth/Wood/Stone/Wood/Colour/Plants").
-	 */
-	@GameTest
-	public void midHallInputKeepsCategoriesContiguousInTheWorld(GameTestHelper helper) {
+	/** 14 blocks of 6 x 3 double chests in a line along z (alternating 1 and 3 wide aisles) or, {@code alongZ} false, along x. */
+	private static List<Chest> line(boolean alongZ) {
 		List<Chest> chests = new ArrayList<>();
-		for (int b = 0; b < 14; b++) for (int y = 0; y < 3; y++) for (int x = 0; x < 6; x++) chests.add(new Chest(new BlockPos(100 + 7 * b + x, 64 + y, 100), null));
-		BlockPos input = new BlockPos(100 + 7 * 6 + 2, 64, 97);
-		for (FillOrder order : FillOrder.values()) for (boolean even : new boolean[] {true, false}) {
-			List<Block> blocks = StorageBlocks.detect(chests, input, order);
-			int[] phys = new int[blocks.size()]; // walk position -> physical block index (0..13 along x)
-			for (int i = 0; i < blocks.size(); i++) phys[i] = (blocks.get(i).chests().get(0).getX() - 100) / 7;
-			helper.assertTrue(phys[0] == 6, order + ": the block at the input comes first, walk " + java.util.Arrays.toString(phys));
-			int restarts = 0;
-			for (int i = 1; i < phys.length; i++) {
-				boolean neighbour = Math.abs(phys[i] - phys[i - 1]) == 1;
-				helper.assertTrue(neighbour != blocks.get(i).restart(), order + ": walk " + java.util.Arrays.toString(phys) + ", step " + i + " restart flag " + blocks.get(i).restart());
-				if (!neighbour) restarts++;
+		int at = 100;
+		for (int k = 0; k < 14; k++) {
+			for (int y = 0; y < 3; y++) for (int w = 0; w < 6; w++) {
+				BlockPos p = alongZ ? new BlockPos(100 + w, 64 + y, at) : new BlockPos(at, 64 + y, 100 + w);
+				chests.add(new Chest(p, alongZ ? p.south() : p.east()));
 			}
-			helper.assertTrue(restarts == 1, order + ": one jump back, walk " + java.util.Arrays.toString(phys));
-			float[] ones = new float[13];
-			java.util.Arrays.fill(ones, 1f);
-			StoragePlanner.Result r = StoragePlanner.plan(blocks, Map.of(), StoragePlanner.weights(ones, null), 0.1, even);
-			// per physical block: the categories in it; each category's blocks must form one run along x
-			List<Set<Integer>> cats = new ArrayList<>();
-			for (int b = 0; b < 14; b++) cats.add(new HashSet<>());
-			for (Map.Entry<Long, Integer> e : r.plan().entrySet()) cats.get((BlockPos.of(e.getKey()).getX() - 100) / 7).add(StoragePlanData.catOf(e.getValue()));
-			for (int cat = 0; cat < 13; cat++) {
-				int lo = -1, hi = -1;
-				for (int b = 0; b < 14; b++) if (cats.get(b).contains(cat)) {
-					if (lo < 0) lo = b;
-					hi = b;
-				}
-				for (int b = lo; b >= 0 && b <= hi; b++) {
-					helper.assertTrue(cats.get(b).contains(cat), order + " even=" + even + ": " + StorageCategories.catName(cat) + " is split along the hall, blocks by x: " + cats);
-				}
-			}
+			at += 2 + (k % 2 == 0 ? 1 : 3);
 		}
-		helper.succeed();
+		return chests;
+	}
+
+	/** The coordinate of a block along the hall's line (z when {@code alongZ}, else x): its lowest chest. */
+	private static int pos(Block b, boolean alongZ) {
+		int m = Integer.MAX_VALUE;
+		for (BlockPos c : b.chests()) m = Math.min(m, alongZ ? c.getZ() : c.getX());
+		return m;
 	}
 
 	/**
-	 * The user's wall hall: 14 blocks (6 wide x 3 high, double chests along z) in a line along z, alternating 1 and 3 wide
-	 * aisles, the input in a 3-wide aisle between S1 and N1, below them. Both blocks are equally near (a real tie, both
-	 * halves of the double chests measured), the tie goes to the larger z (S1). Normal walks S1..S4, jumps to N1, N1..N10;
-	 * Reversed N1..N10, then S1..S4. Categories stay contiguous either way.
+	 * The user's wall hall (14 blocks in a line, an input mid-hall is irrelevant: detect has no input): the start side picks
+	 * the end the walk starts at. North = increasing z, South = decreasing z for a hall along z; West = increasing x, East =
+	 * decreasing x for a hall along x. Never a jump (restart), and the categories lie in importance order along the walk
+	 * (Ores & metals first). Before, the walk started next to the input and jumped back at it.
 	 */
 	@GameTest
-	public void directionReversesTheWalkOfAWallHall(GameTestHelper helper) {
-		List<Chest> chests = new ArrayList<>();
-		Map<Integer, String> label = new HashMap<>(); // z of the block's low end -> name
-		int z = 14; // S1 occupies z 14..15
-		for (int k = 1; k <= 4; k++) {
-			label.put(z, "S" + k);
-			for (int y = 0; y < 3; y++) for (int x = 0; x < 6; x++) chests.add(new Chest(new BlockPos(100 + x, 64 + y, z), new BlockPos(100 + x, 64 + y, z + 1)));
-			z += 2 + (k % 2 == 1 ? 1 : 3); // aisles S1-S2 1, S2-S3 3, S3-S4 1
-		}
-		z = 9; // N1 occupies z 9..10
-		for (int k = 1; k <= 10; k++) {
-			label.put(z, "N" + k);
-			for (int y = 0; y < 3; y++) for (int x = 0; x < 6; x++) chests.add(new Chest(new BlockPos(100 + x, 64 + y, z), new BlockPos(100 + x, 64 + y, z + 1)));
-			z -= 2 + (k % 2 == 1 ? 1 : 3); // aisles N1-N2 1, N2-N3 3, ...
-		}
-		BlockPos input = new BlockPos(102, 56, 12);
-		String normal = "S1 S2 S3 S4 N1 N2 N3 N4 N5 N6 N7 N8 N9 N10", reversed = "N1 N2 N3 N4 N5 N6 N7 N8 N9 N10 S1 S2 S3 S4";
-		for (StoragePlanData.Direction dir : StoragePlanData.Direction.values()) for (FillOrder order : FillOrder.values()) {
-			List<Block> blocks = StorageBlocks.detect(chests, input, order, dir);
-			StringBuilder sb = new StringBuilder();
-			for (Block b : blocks) {
-				int minZ = Integer.MAX_VALUE;
-				for (BlockPos c : b.chests()) minZ = Math.min(minZ, c.getZ());
-				sb.append(sb.length() == 0 ? "" : " ").append(label.get(minZ));
+	public void everyStartSideRunsTheLineHallStraight(GameTestHelper helper) {
+		for (boolean alongZ : new boolean[] {true, false}) for (StoragePlanData.Direction side : StoragePlanData.Direction.values()) for (FillOrder order : FillOrder.values()) {
+			List<Chest> chests = line(alongZ);
+			List<Block> blocks = StorageBlocks.detect(chests, order, side);
+			helper.assertTrue(blocks.size() == 14, "14 blocks");
+			boolean along = alongZ ? side == StoragePlanData.Direction.NORTH || side == StoragePlanData.Direction.SOUTH : side == StoragePlanData.Direction.WEST || side == StoragePlanData.Direction.EAST;
+			boolean increasing = side == StoragePlanData.Direction.NORTH || side == StoragePlanData.Direction.WEST;
+			for (int i = 0; i < 14; i++) {
+				helper.assertTrue(!blocks.get(i).restart(), side + ": no jump, step " + i);
+				if (i > 0 && along) helper.assertTrue(increasing ? pos(blocks.get(i), alongZ) > pos(blocks.get(i - 1), alongZ) : pos(blocks.get(i), alongZ) < pos(blocks.get(i - 1), alongZ), (alongZ ? "z " : "x ") + side + " " + order + ": straight order, step " + i);
 			}
-			helper.assertTrue(sb.toString().equals(dir == StoragePlanData.Direction.NORMAL ? normal : reversed), dir + "/" + order + ": walk " + sb);
-			int restarts = 0;
-			for (Block b : blocks) if (b.restart()) restarts++;
-			helper.assertTrue(restarts == 1, dir + ": one jump back, " + restarts);
+			if (!along) continue; // a side across the line: any one walk, no jump (checked above)
 			float[] ones = new float[13];
 			java.util.Arrays.fill(ones, 1f);
 			StoragePlanner.Result r = StoragePlanner.plan(blocks, Map.of(), StoragePlanner.weights(ones, null), 0.1, true);
-			List<Set<Integer>> cats = new ArrayList<>(); // per walk position
-			for (int i = 0; i < blocks.size(); i++) cats.add(new HashSet<>());
-			for (int i = 0; i < blocks.size(); i++) for (BlockPos c : blocks.get(i).chests()) cats.get(i).add(StoragePlanData.catOf(r.plan().get(c.asLong())));
-			for (int cat = 0; cat < 13; cat++) {
-				int lo = -1, hi = -1;
-				for (int i = 0; i < cats.size(); i++) if (cats.get(i).contains(cat)) {
-					if (lo < 0) lo = i;
-					hi = i;
-				}
-				for (int i = lo; i >= 0 && i <= hi; i++) helper.assertTrue(cats.get(i).contains(cat), dir + ": " + StorageCategories.catName(cat) + " is split, " + cats);
+			List<Set<Integer>> cats = new ArrayList<>();
+			for (Block b : blocks) {
+				Set<Integer> set = new HashSet<>();
+				for (BlockPos c : b.chests()) set.add(StoragePlanData.catOf(r.plan().get(c.asLong())));
+				cats.add(set);
 			}
-			helper.assertTrue(cats.get(0).contains(StorageCategories.ORDER[0]), dir + ": Ores & metals in the first block, " + cats.get(0));
+			int last = -1; // the importance rank of the categories only ever grows along the walk
+			for (Set<Integer> set : cats) {
+				int top = -1;
+				for (int rank = 0; rank < 13; rank++) if (set.contains(StorageCategories.ORDER[rank])) {
+					helper.assertTrue(rank >= last, side + " " + order + ": categories out of importance order along the walk, " + cats);
+					top = rank;
+				}
+				last = Math.max(last, top);
+			}
+			helper.assertTrue(cats.get(0).contains(StorageCategories.ORDER[0]), side + ": Ores & metals in the first block, " + cats.get(0));
 		}
 		helper.succeed();
 	}
 
-	/** An input at one end of the hall has no jump back: Reversed fills from the far end towards the input. */
+	/** A grid of blocks: the walk starts at the chosen edge, and a hall that is not one line may jump (restart). */
 	@GameTest
-	public void reversedWithoutAJumpBackStartsAtTheFarEnd(GameTestHelper helper) {
-		List<Chest> chests = hall(4); // blocks at z 100, 102, 104, 106
-		BlockPos input = new BlockPos(98, 64, 99);
-		List<Block> normal = StorageBlocks.detect(chests, input, FillOrder.ROWS, StoragePlanData.Direction.NORMAL);
-		List<Block> rev = StorageBlocks.detect(chests, input, FillOrder.ROWS, StoragePlanData.Direction.REVERSED);
-		for (int i = 0; i < 4; i++) {
-			helper.assertTrue(normal.get(i).chests().get(0).getZ() == 100 + 2 * i, "normal walks away from the input");
-			helper.assertTrue(rev.get(i).chests().get(0).getZ() == 106 - 2 * i, "reversed walks back from the far end, step " + i);
-			helper.assertTrue(!rev.get(i).restart(), "no jump back");
-		}
+	public void gridHallStartsAtTheChosenEdge(GameTestHelper helper) {
+		List<Chest> grid = new ArrayList<>(); // 3 x 3 single-chest blocks, 2 apart
+		for (int x = 0; x < 3; x++) for (int z = 0; z < 3; z++) grid.add(new Chest(new BlockPos(2 * x, 64, 2 * z), null));
+		BlockPos[] first = new BlockPos[4];
+		for (StoragePlanData.Direction side : StoragePlanData.Direction.values()) first[side.ordinal()] = StorageBlocks.detect(grid, FillOrder.ROWS, side).get(0).chests().get(0);
+		helper.assertTrue(first[0].equals(new BlockPos(0, 64, 0)), "north starts at min z, then min x: " + first[0]);
+		helper.assertTrue(first[1].equals(new BlockPos(4, 64, 0)), "east starts at max x, then min z: " + first[1]);
+		helper.assertTrue(first[2].equals(new BlockPos(0, 64, 4)), "south starts at max z, then min x: " + first[2]);
+		helper.assertTrue(first[3].equals(new BlockPos(0, 64, 0)), "west starts at min x, then min z: " + first[3]);
+		helper.succeed();
+	}
+
+	/** A walk that has to jump (a "T" of blocks: the walk finishes one arm, then jumps to the other) marks the jump restart. */
+	@GameTest
+	public void aJumpingWalkIsMarkedRestart(GameTestHelper helper) {
+		List<Chest> t = new ArrayList<>();
+		for (int x : new int[] {0, 2, 4, 6, 8}) t.add(new Chest(new BlockPos(x, 64, 0), null));
+		int restarts = 0;
+		for (Block b : StorageBlocks.detect(t, FillOrder.ROWS, StoragePlanData.Direction.WEST)) if (b.restart()) restarts++;
+		helper.assertTrue(restarts == 0, "a straight row from its end never restarts: " + restarts);
+		t.add(new Chest(new BlockPos(4, 64, -2), null)); // a stub north of the middle block
+		int jumps = 0;
+		for (Block b : StorageBlocks.detect(t, FillOrder.ROWS, StoragePlanData.Direction.NORTH)) if (b.restart()) jumps++;
+		helper.assertTrue(jumps == 1, "starting at the stub the walk goes down the row one way, then jumps back once: " + jumps);
 		helper.succeed();
 	}
 
 	@GameTest
-	public void directionIsSavedAndMissingMeansNormal(GameTestHelper helper) {
-		helper.assertTrue(new GolemData().storage.direction == StoragePlanData.Direction.NORMAL, "default");
+	public void startSideIsSavedAndOldValuesReadNorth(GameTestHelper helper) {
+		helper.assertTrue(new GolemData().storage.direction == StoragePlanData.Direction.NORTH, "default");
 		GolemData d = new GolemData();
-		d.storage.direction = StoragePlanData.Direction.REVERSED;
-		helper.assertTrue(roundTrip(d).storage.direction == StoragePlanData.Direction.REVERSED, "round trip");
-		helper.assertTrue(d.storage.copy().direction == StoragePlanData.Direction.REVERSED, "copy");
+		d.storage.direction = StoragePlanData.Direction.WEST;
+		helper.assertTrue(roundTrip(d).storage.direction == StoragePlanData.Direction.WEST, "round trip");
+		helper.assertTrue(d.storage.copy().direction == StoragePlanData.Direction.WEST, "copy");
 		CompoundTag t = new CompoundTag();
 		CompoundTag st = new CompoundTag();
 		st.putString("fill_order", "columns");
 		t.put("storage_plan", st);
-		helper.assertTrue(GolemData.CODEC.parse(NbtOps.INSTANCE, t).getOrThrow().storage.direction == StoragePlanData.Direction.NORMAL, "a save without the field reads Normal");
+		helper.assertTrue(GolemData.CODEC.parse(NbtOps.INSTANCE, t).getOrThrow().storage.direction == StoragePlanData.Direction.NORTH, "a save without the field reads North");
 		CompoundTag bad = new CompoundTag();
 		CompoundTag st2 = new CompoundTag();
 		st2.putString("direction", "sideways");
 		bad.put("storage_plan", st2);
-		helper.assertTrue(GolemData.CODEC.parse(NbtOps.INSTANCE, bad).getOrThrow().storage.direction == StoragePlanData.Direction.NORMAL, "an unknown value reads Normal");
+		helper.assertTrue(GolemData.CODEC.parse(NbtOps.INSTANCE, bad).getOrThrow().storage.direction == StoragePlanData.Direction.NORTH, "an unknown value reads North");
+		for (String old : new String[] {"normal", "reversed"}) {
+			CompoundTag o = new CompoundTag();
+			CompoundTag so = new CompoundTag();
+			so.putString("direction", old);
+			o.put("storage_plan", so);
+			helper.assertTrue(GolemData.CODEC.parse(NbtOps.INSTANCE, o).getOrThrow().storage.direction == StoragePlanData.Direction.NORTH, "the old value " + old + " reads North");
+		}
 		helper.succeed();
 	}
 
 	// -- plan -------------------------------------------------------------------------------------------------------
 
 	private static StoragePlanner.Result plan(List<Chest> chests, Map<Long, Integer> painted, double spare, boolean even) {
-		List<Block> blocks = StorageBlocks.detect(chests, NEAR, FillOrder.ROWS);
+		List<Block> blocks = StorageBlocks.detect(chests, FillOrder.ROWS, StoragePlanData.Direction.NORTH);
 		float[] ones = new float[13];
 		java.util.Arrays.fill(ones, 1f);
 		return StoragePlanner.plan(blocks, painted, StoragePlanner.weights(ones, null), spare, even);
@@ -860,7 +844,7 @@ public class StoragePlanTest {
 	public void rowsOfADeepBlockAreFacesNotLayers(GameTestHelper helper) {
 		List<Chest> chests = new ArrayList<>();
 		for (int y = 0; y < 3; y++) for (int z = 0; z < 2; z++) for (int x = 0; x < 6; x++) chests.add(new Chest(new BlockPos(x, 64 + y, z), null));
-		Block b = StorageBlocks.detect(chests, new BlockPos(-5, 64, -5), FillOrder.ROWS).get(0);
+		Block b = StorageBlocks.detect(chests, FillOrder.ROWS, StoragePlanData.Direction.NORTH).get(0);
 		helper.assertTrue(b.w() == 6 && b.h() == 3 && b.d() == 2 && b.chests().size() == 36, "size " + b.w() + "x" + b.h() + "x" + b.d());
 		for (int row = 0; row < 6; row++) {
 			BlockPos first = b.chests().get(row * 6);
@@ -1028,7 +1012,7 @@ public class StoragePlanTest {
 		for (int b = 0; b < 14; b++) for (int y = 0; y < 3; y++) for (int x = 0; x < 6; x++) chests.add(new Chest(new BlockPos(100 + 7 * b + x, 64 + y, 100), null));
 		BlockPos input = new BlockPos(99, 64, 97); // at the end of the hall: one walk, no jump back
 		for (boolean even : new boolean[] {true, false}) {
-			List<Block> blocks = StorageBlocks.detect(chests, input, FillOrder.ROWS);
+			List<Block> blocks = StorageBlocks.detect(chests, FillOrder.ROWS, StoragePlanData.Direction.WEST);
 			float[] ones = new float[13];
 			java.util.Arrays.fill(ones, 1f);
 			StoragePlanner.Result r = StoragePlanner.plan(blocks, Map.of(), StoragePlanner.weights(ones, null), 0.1, even);

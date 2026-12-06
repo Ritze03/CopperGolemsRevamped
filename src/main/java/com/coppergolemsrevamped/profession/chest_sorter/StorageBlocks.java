@@ -16,8 +16,8 @@ import net.minecraft.core.BlockPos;
 /**
  * Pure block detection for the storage plan (superdoc/features/storage-plan.md, Blocks): chests that touch by a face
  * (6 neighbours, up and down included; both halves of a double chest count) form one block. Aisles, pillars and walls
- * split blocks. Blocks are ordered as a walk: the block nearest the input chest first, then always the nearest unvisited
- * block to the current one; the chests inside a block by the fill order.
+ * split blocks. Blocks are ordered as a walk: the block at the start side's edge of the area (never the input chest)
+ * first, then always the nearest unvisited block to the current one; the chests inside a block by the fill order.
  */
 public final class StorageBlocks {
 	private StorageBlocks() {}
@@ -29,9 +29,9 @@ public final class StorageBlocks {
 	 * A block: its chests in fill order, for each chest its row (columns order: column) number within the block
 	 * ({@code unit}, equal numbers share a row: rows order = same y and same face, i.e. same depth position), and the bounding size: {@code w} along the longer horizontal axis,
 	 * {@code h} in y, {@code d} along the other horizontal axis.
-	 * {@code xLong}: the long axis is x (else z); {@code longSign}/{@code otherSign}: +1 when the fill starts at the low end of that axis, -1 at the high end (the end nearer the input chest).
-	 * {@code restart}: the walk jumps back here (this block lies nearer to an earlier block than to the one before it, e.g. the
-	 * other side of an input in the middle of the hall); the planner does not let a category run across such a jump.
+	 * {@code xLong}: the long axis is x (else z); {@code longSign}/{@code otherSign}: +1 when the fill starts at the low end of that axis, -1 at the high end (see the side rule in {@code block}).
+	 * {@code restart}: the walk jumps back here (this block lies nearer to an earlier block than to the one before it, e.g. a
+	 * hall that is not one line); the planner does not let a category run across such a jump.
 	 */
 	public record Block(List<BlockPos> chests, List<Integer> unit, int w, int h, int d, boolean xLong, int longSign, int otherSign, boolean restart) {
 		public Block(List<BlockPos> chests, List<Integer> unit, int w, int h, int d, boolean xLong, int longSign, int otherSign) {
@@ -53,19 +53,10 @@ public final class StorageBlocks {
 
 	/**
 	 * @param chests the destinations in reading order (ties of the block order are broken by it)
-	 * @param input the input chest (blocks nearest to it come first, chests nearer to it are filled first)
+	 * @param side the edge of the area the walk starts at (north = lowest z, south = highest z, west = lowest x, east =
+	 *        highest x); the input chest takes no part, see superdoc/features/storage-plan.md, Blocks.
 	 */
-	public static List<Block> detect(List<Chest> chests, BlockPos input, FillOrder order) {
-		return detect(chests, input, order, Direction.NORMAL);
-	}
-
-	/**
-	 * @param direction NORMAL: the walk starts at the block nearest the input. REVERSED: it starts elsewhere, see
-	 *        superdoc/features/storage-plan.md, Direction: at the first block after the jump back of the normal walk (the
-	 *        other side of an input in the middle of the hall), or, when the normal walk has no jump back, at the block
-	 *        the normal walk ends with (the far end), so the hall is filled from the far end towards the input.
-	 */
-	public static List<Block> detect(List<Chest> chests, BlockPos input, FillOrder order, Direction direction) {
+	public static List<Block> detect(List<Chest> chests, FillOrder order, Direction side) {
 		int n = chests.size();
 		Map<Long, Integer> cell = new HashMap<>();
 		for (int i = 0; i < n; i++) {
@@ -84,67 +75,50 @@ public final class StorageBlocks {
 		}
 		Map<Integer, List<Integer>> groups = new HashMap<>();
 		for (int i = 0; i < n; i++) groups.computeIfAbsent(find(parent, i), k -> new ArrayList<>()).add(i);
-		// block order, a walk: the block nearest the input first (ties: reading order, the smallest chest index), then always the
-		// nearest unvisited block to the current one (gap between bounding boxes; ties: nearer the input, then reading order).
-		// Why: ordering every block by its distance to the input zig-zags between both sides of an input in the middle of the
-		// hall, so one category ended up on both sides of another (user report: "Earth/Wood/Stone/Wood/Colour").
+		// block order, a walk: the block at the start edge first (the extreme min z / max z / min x / max x of its bounding box;
+		// ties: the lower coordinate of the other horizontal axis, then reading order), then always the nearest unvisited block
+		// to the current one (gap between bounding boxes; ties: reading order). Why: see storage-plan.md.
 		List<List<Integer>> groupList = new ArrayList<>(groups.values());
 		groupList.sort(Comparator.comparing(g -> g.get(0)));
 		int m = groupList.size();
 		int[][] box = new int[m][];
-		long[] toInput = new long[m];
-		for (int k = 0; k < m; k++) {
-			box[k] = bounds(chests, groupList.get(k));
-			toInput[k] = gap(box[k], new int[] {input.getX(), input.getY(), input.getZ(), input.getX(), input.getY(), input.getZ()});
-		}
-		List<Block> out = walk(chests, groupList, box, toInput, input, order, -1);
-		if (direction == Direction.REVERSED && m > 1) {
-			int start = out.size() - 1;
-			for (int i = 0; i < out.size(); i++) if (out.get(i).restart()) {
-				start = i;
-				break;
-			}
-			// the group of the chosen block: found by its first chest (every chest belongs to exactly one group)
-			BlockPos first = out.get(start).chests().get(0);
-			int g = -1;
-			for (int k = 0; k < m && g < 0; k++) for (int i : groupList.get(k)) if (chests.get(i).pos().equals(first) || first.equals(chests.get(i).other())) g = k;
-			out = walk(chests, groupList, box, toInput, input, order, g);
-		}
-		return out;
-	}
-
-	/** The walk over the groups; {@code forced} >= 0 starts at that group, else at the block nearest the input. */
-	private static List<Block> walk(List<Chest> chests, List<List<Integer>> groupList, int[][] box, long[] toInput, BlockPos input, FillOrder order, int forced) {
-		int m = groupList.size();
+		for (int k = 0; k < m; k++) box[k] = bounds(chests, groupList.get(k));
+		int first = 0;
+		for (int k = 1; k < m; k++) if (edge(box[k], side) < edge(box[first], side)) first = k;
 		boolean[] used = new boolean[m];
 		List<Block> out = new ArrayList<>();
 		int cur = -1;
 		for (int step = 0; step < m; step++) {
 			int best = -1;
-			if (step == 0 && forced >= 0) best = forced;
+			if (cur < 0) best = first;
 			else for (int k = 0; k < m; k++) {
 				if (used[k]) continue;
-				if (best < 0) {
-					best = k;
-					continue;
-				}
-				if (cur < 0) {
-					// the start: nearest the input; a real tie goes to the block with the larger min z, then larger min x
-					if (toInput[k] < toInput[best] || toInput[k] == toInput[best] && (box[k][2] > box[best][2] || box[k][2] == box[best][2] && box[k][0] > box[best][0])) best = k;
-					continue;
-				}
-				long gk = gap(box[cur], box[k]), gb = gap(box[cur], box[best]);
-				if (gk < gb || gk == gb && toInput[k] < toInput[best]) best = k;
+				if (best < 0 || gap(box[cur], box[k]) < gap(box[cur], box[best])) best = k;
 			}
 			long bestGap = cur < 0 ? 0 : gap(box[cur], box[best]);
 			boolean restart = false;
 			if (cur >= 0) for (int k = 0; k < m; k++) if (used[k] && k != cur && gap(box[k], box[best]) < bestGap) restart = true;
 			used[best] = true;
-			Block b = block(chests, groupList.get(best), input, order);
+			Block b = block(chests, groupList.get(best), side, order);
 			out.add(restart ? b.withRestart() : b);
 			cur = best;
 		}
 		return out;
+	}
+
+	/**
+	 * How far a block's box lies from the start side, as one sortable key: a smaller key is nearer that edge; ties go to the
+	 * lower coordinate of the other horizontal axis (the key's low digits).
+	 */
+	private static long edge(int[] b, Direction side) {
+		long primary = switch (side) {
+			case NORTH -> b[2];
+			case SOUTH -> -b[5];
+			case WEST -> b[0];
+			case EAST -> -b[3];
+		};
+		long secondary = side == Direction.NORTH || side == Direction.SOUTH ? b[0] : b[2];
+		return primary * (1L << 32) + secondary;
 	}
 
 	/** {minX, minY, minZ, maxX, maxY, maxZ} over both halves of the group's chests. */
@@ -176,7 +150,7 @@ public final class StorageBlocks {
 		return c.other() == null ? List.of(c.pos()) : List.of(c.pos(), c.other());
 	}
 
-	private static Block block(List<Chest> chests, List<Integer> g, BlockPos input, FillOrder order) {
+	private static Block block(List<Chest> chests, List<Integer> g, Direction side, FillOrder order) {
 		int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE, minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
 		for (int i : g) {
 			for (BlockPos c : cells(chests.get(i))) {
@@ -191,11 +165,10 @@ public final class StorageBlocks {
 		boolean xLong = maxX - minX >= maxZ - minZ;
 		int longMin = xLong ? minX : minZ, longMax = xLong ? maxX : maxZ;
 		int otherMin = xLong ? minZ : minX, otherMax = xLong ? maxZ : maxX;
-		// start at the end of an axis that is nearer the input chest (ties: the low end)
-		int inLong = xLong ? input.getX() : input.getZ();
-		int inOther = xLong ? input.getZ() : input.getX();
-		int longSign = inLong * 2 <= longMin + longMax ? 1 : -1;
-		int otherSign = inOther * 2 <= otherMin + otherMax ? 1 : -1;
+		// fill starts at the start side's end of each axis: the low end, except for south (z) and east (x)
+		int xSign = side == Direction.EAST ? -1 : 1, zSign = side == Direction.SOUTH ? -1 : 1;
+		int longSign = xLong ? xSign : zSign;
+		int otherSign = xLong ? zSign : xSign;
 		boolean rows = order == FillOrder.ROWS;
 		List<int[]> keyed = new ArrayList<>(); // {chest index, first key, second key, third key}
 		for (int i : g) {
