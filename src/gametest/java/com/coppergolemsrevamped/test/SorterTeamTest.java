@@ -217,6 +217,26 @@ public class SorterTeamTest {
 		helper.succeed();
 	}
 
+	/** The nametag reads "Chest Sorter (S)" for a supporter and "Chest Sorter" for a leader; a name tag name is kept. */
+	@GameTest
+	public void supporterNametagHasSuffix(GameTestHelper helper) {
+		floor(helper);
+		CopperGolem g = helper.spawnWithNoFreeWill(EntityTypes.COPPER_GOLEM, new BlockPos(2, 1, 2));
+		GolemService.changeProfession(helper.getLevel(), g, ChestSorterProfession.ID);
+		helper.assertTrue("Chest Sorter".equals(g.getCustomName().getString()), "leader name: " + g.getCustomName());
+		SorterTeam.toggleRole(helper.getLevel(), g, GolemData.get(g));
+		helper.assertTrue("Chest Sorter (S)".equals(g.getCustomName().getString()), "supporter name: " + g.getCustomName());
+		SorterTeam.toggleRole(helper.getLevel(), g, GolemData.get(g));
+		helper.assertTrue("Chest Sorter".equals(g.getCustomName().getString()), "leader again: " + g.getCustomName());
+
+		CopperGolem n = helper.spawnWithNoFreeWill(EntityTypes.COPPER_GOLEM, new BlockPos(5, 1, 5));
+		GolemService.changeProfession(helper.getLevel(), n, ChestSorterProfession.ID);
+		n.setCustomName(net.minecraft.network.chat.Component.literal("Rusty")); // a name tag
+		SorterTeam.toggleRole(helper.getLevel(), n, GolemData.get(n));
+		helper.assertTrue("Rusty".equals(n.getCustomName().getString()), "player name overwritten: " + n.getCustomName());
+		helper.succeed();
+	}
+
 	/** Changing a supporter's input re-binds it to the other leader, or unbinds it (private copy of the plan). */
 	@GameTest
 	public void changingTheInputRebindsOrUnbinds(GameTestHelper helper) {

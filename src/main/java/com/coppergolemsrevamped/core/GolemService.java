@@ -107,6 +107,10 @@ public final class GolemService {
 	 * tracked in {@link GolemData#autoName} and only replaced or cleared while the current name still equals it.
 	 */
 	private static void updateName(CopperGolem golem, GolemData data, @Nullable Profession p) {
+		Component shown = p == null ? null : p.name();
+		if (p != null && data.role == SorterRole.SUPPORTER && p.id().equals(com.coppergolemsrevamped.profession.chest_sorter.ChestSorterProfession.ID)) {
+			shown = Component.literal(p.name().getString() + " (S)"); // supporters are told apart from their leader
+		}
 		Component current = golem.getCustomName();
 		boolean ours = current == null || current.getString().equals(data.autoName);
 		if (!ours) {
@@ -117,10 +121,15 @@ public final class GolemService {
 			if (current != null) golem.setCustomName(null);
 			data.autoName = null;
 		} else {
-			golem.setCustomName(p.name());
+			golem.setCustomName(shown);
 			golem.setCustomNameVisible(false);
-			data.autoName = p.name().getString();
+			data.autoName = shown.getString();
 		}
+	}
+
+	/** Re-applies the auto name (a Chest Sorter's role changed or was loaded); a player-given name is left alone. */
+	public static void syncName(CopperGolem golem, GolemData data) {
+		updateName(golem, data, Professions.get(data.profession));
 	}
 
 	/** Drops every stored item at the golem (death). */

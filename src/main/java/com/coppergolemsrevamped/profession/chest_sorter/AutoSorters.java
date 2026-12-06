@@ -46,6 +46,9 @@ public final class AutoSorters {
 	 * input chest and mirrors it ({@link SorterTeam#bind}); an unbound supporter is not registered (it is no hall).
 	 */
 	public static void refresh(ServerLevel level, CopperGolem golem, GolemData data) {
+		if (ChestSorterProfession.ID.equals(data.profession)) {
+			com.coppergolemsrevamped.core.GolemService.syncName(golem, data); // "Chest Sorter (S)" for supporters, on load and on role toggle
+		}
 		if (data.role == SorterRole.SUPPORTER) {
 			if (SorterTeam.bind(level, golem, data) == SorterTeam.Bind.UNBOUND) {
 				ENTRIES.remove(golem.getUUID());

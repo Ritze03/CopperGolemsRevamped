@@ -21,6 +21,10 @@ Code: `profession/chest_sorter/SorterTeam` (all team logic), `AutoSorters` (regi
   (`sorter_role`, `sorter_leader`, lenient and written only for non-default values: missing or garbage = leader, no leader). The team itself is derived at runtime.
 - Settings tab, Chest Sorter only, cell (3,6) **Role** (`lead`, glint for Supporter; `GolemMenu:toggleRole`,
   `SorterTeam:toggleRole`).
+- **Nametag**: a supporter shows "Chest Sorter (S)", a leader "Chest Sorter" (`GolemService:updateName`, reached through
+  `GolemService:syncName` from `AutoSorters:refresh`, so on toggle, on load and for golems saved before this). A name the player
+  gave (name tag) is never replaced (the `autoName` rule). Why: user request, "The nametag of the golem should show "Chest
+  Sorter (S)" for the supporters. For the Leader, just keep "Chest Sorter"".
 - **Binding is only by the input chest.** A supporter's leader is the registered Auto-sort leader (same dimension) whose input
   chest is the supporter's input chest; with several, the one with the most supporters, ties the smallest UUID
   (`AutoSorters:leaderUsing`). Re-evaluated every tick (`AutoSorters:refresh` -> `SorterTeam:bind`), so assigning another
