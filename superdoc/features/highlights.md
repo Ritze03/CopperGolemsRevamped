@@ -57,14 +57,15 @@ entity budget, `Highlights:wanted`, and its pieces' view range grows with the di
 
 ## Settings (`highlight/HighlightSettings`)
 
-One set per player, global for all halls and golems: `show` (`OFF` default / `CATEGORIES` / `STATUS`), `range`
-(4..32 step 2, default 8), `throughWalls` (default true), `debug` (default false), `labels` (default true, missing in old saves/templates = on), `hideEmpty` (default false, saved as `hide_empty`, missing = off), `category` (int, -1 = all, else a category id = index into `StorageCategories.ALL`, the original table order, not the importance order). Stored as a persistent Fabric data attachment on the player, copied on
-respawn (`HighlightSettings.ATTACHMENT`); the codec is lenient and snaps the range.
+One set per player, global for all halls and golems: `show` (`OFF` / `CATEGORIES` default / `STATUS`), `range`
+(4..32 step 2, default 12), `throughWalls` (default false), `debug` (default false), `labels` (default true, missing in old saves/templates = on), `hideEmpty` (default false, saved as `hide_empty`, missing = off), `category` (int, -1 = all, else a category id = index into `StorageCategories.ALL`, the original table order, not the importance order). Stored as a persistent Fabric data attachment on the player, copied on
+respawn (`HighlightSettings.ATTACHMENT`); the codec is lenient and snaps the range. Defaults apply only to players with no saved settings; saved per-player settings are never overwritten.
+Why these defaults: user request with a screenshot of the dialog, "Make these the default settings for all players." (Show Categories, Category All, Range 12, Through walls off, Debug off, Labels on, Hide empty off).
 
 ## Command and dialog (`highlight/HighlightCommand`)
 
 `/coppergolem` (alias `/cg`, permission level 0) opens the storage hall browser ([hall-browser.md](hall-browser.md)); `/cg settings` and the browser's Settings button open a vanilla dialog (`ServerPlayer#openDialog`, `HighlightCommand:openSettings`), built from dialog
-JSON: single option Show, single option Category (All + the 13 category names in importance order; the option ids stay the category ids, so saved filters and old templates keep their meaning), number range "Range (distance to a storage area)" 4-32 step 2, booleans Through walls, Debug mode, Labels and Hide empty chests, buttons Save / Cancel.
+JSON: single option Show, single option Category (All + the 13 category names in importance order; the option ids stay the category ids, so saved filters and old templates keep their meaning), number range "Range (distance to a storage area)" 4-32 step 2, booleans Through walls, Labels, Hide empty chests and Debug mode (last, just above the buttons; the template is keyed by `$(name)`, so the order does not matter to it), buttons Save / Cancel.
 Initial values are the current settings.
 Save is `dynamic/run_command` with the template `coppergolem set all $(show) range $(range) walls $(walls) debug $(debug) category $(category) labels $(labels) hideempty $(hide_empty)` (a template without the trailing `category <v>`, `labels <v>` and/or `hideempty <v>` still works and keeps the stored values);
 the command runs as the player, so no custom payload or mixin is needed. By hand: `/coppergolem set show|range|walls|debug|category|labels <value>`
@@ -124,7 +125,8 @@ Follow golems, and that updates `seenItems` and may create or repair the plan. T
 | Sorting status | sorted green `0x55FF55`, wrong red `0xFF5555`, empty grey `0xAAAAAA`, never planned (fresh) yellow `0xFFFF55` |
 
 Why: user, "players should be able to decide whether they want the highlights or not, and what it should show, like the
-individual categories or the sorting status". Hence Show Off by default, the two modes and the category filter.
+individual categories or the sorting status". Hence the two modes and the category filter (Show was Off by default until the defaults change above).
+Why debug last: user request, "put the Debug mode all the way to the bottom".
 
 ## Debug mode (`highlight/DebugHighlights`)
 

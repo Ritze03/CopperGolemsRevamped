@@ -53,13 +53,21 @@ public class HighlightTest {
 	@GameTest
 	public void settingsDefaultsAndCodecRoundTrip(GameTestHelper helper) {
 		HighlightSettings d = HighlightSettings.DEFAULT;
-		helper.assertTrue(d.show() == Show.OFF && d.range() == 8 && d.throughWalls() && !d.debug() && d.category() == -1, "defaults " + d);
+		helper.assertTrue(d.show() == Show.CATEGORIES && d.range() == 12 && !d.throughWalls() && !d.debug() && d.category() == -1 && d.labels() && !d.hideEmpty(), "defaults " + d);
 		HighlightSettings s = new HighlightSettings(Show.STATUS, 22, false, true, 3);
 		var json = HighlightSettings.CODEC.encodeStart(JsonOps.INSTANCE, s).getOrThrow();
 		HighlightSettings back = HighlightSettings.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow();
 		helper.assertTrue(back.equals(s), "round trip " + back);
 		HighlightSettings empty = HighlightSettings.CODEC.parse(JsonOps.INSTANCE, new com.google.gson.JsonObject()).getOrThrow();
 		helper.assertTrue(empty.equals(d), "an empty object decodes to the defaults " + empty);
+		helper.succeed();
+	}
+
+	@GameTest
+	public void settingsDialogHasDebugLastAndOldTemplateKeysStay(GameTestHelper helper) {
+		var inputs = HighlightCommand.dialogJson(HighlightSettings.DEFAULT).getAsJsonArray("inputs");
+		helper.assertTrue(inputs.size() == 7 && inputs.get(6).getAsJsonObject().get("key").getAsString().equals("debug"), "debug is the last input");
+		helper.assertTrue(inputs.get(5).getAsJsonObject().get("key").getAsString().equals("hide_empty"), "hide_empty before debug");
 		helper.succeed();
 	}
 
@@ -169,8 +177,9 @@ public class HighlightTest {
 		var source = (com.coppergolemsrevamped.highlight.PlanHighlightSource) (pl, s) ->
 			pl == p ? List.of(Highlight.block(near, RED, true), Highlight.block(far, RED, true)) : List.of();
 		Highlights.registerSource(source);
+		HighlightSettings.set(p, HighlightSettings.DEFAULT.with(Show.OFF, 8, true, false));
 		Highlights.update(p);
-		helper.assertTrue(Highlights.wanted(p).isEmpty(), "Show is Off by default: nothing");
+		helper.assertTrue(Highlights.wanted(p).isEmpty(), "Show Off: nothing");
 		HighlightSettings.set(p, new HighlightSettings(Show.CATEGORIES, 8, false, false, -1));
 		Highlights.update(p);
 		List<Highlight> w = Highlights.wanted(p);

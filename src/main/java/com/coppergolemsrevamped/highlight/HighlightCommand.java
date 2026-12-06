@@ -224,6 +224,13 @@ public final class HighlightCommand {
 	 * {@code dynamic/run_command}: a command without signed arguments is sent as it is, with no confirmation screen.
 	 */
 	public static Dialog dialog(HighlightSettings s) {
+		JsonObject root = dialogJson(s);
+		return Dialog.DIRECT_CODEC.parse(JsonOps.INSTANCE, (JsonElement) root)
+			.resultOrPartial(e -> CopperGolemsRevamped.LOGGER.error("Highlight dialog: {}", e)).orElse(null);
+	}
+
+	/** The dialog as JSON (public for tests: the input order). */
+	public static JsonObject dialogJson(HighlightSettings s) {
 		JsonObject root = new JsonObject();
 		root.addProperty("type", "minecraft:multi_action");
 		root.addProperty("title", "Copper Golems");
@@ -265,15 +272,15 @@ public final class HighlightCommand {
 		JsonObject walls = input("boolean", "walls", "Through walls");
 		walls.addProperty("initial", s.throughWalls());
 		inputs.add(walls);
-		JsonObject debug = input("boolean", "debug", "Debug mode");
-		debug.addProperty("initial", s.debug());
-		inputs.add(debug);
 		JsonObject labels = input("boolean", "labels", "Labels");
 		labels.addProperty("initial", s.labels());
 		inputs.add(labels);
 		JsonObject hideEmpty = input("boolean", "hide_empty", "Hide empty chests");
 		hideEmpty.addProperty("initial", s.hideEmpty());
 		inputs.add(hideEmpty);
+		JsonObject debug = input("boolean", "debug", "Debug mode");
+		debug.addProperty("initial", s.debug());
+		inputs.add(debug);
 		root.add("inputs", inputs);
 		JsonObject save = new JsonObject();
 		save.addProperty("label", "Save");
@@ -287,8 +294,7 @@ public final class HighlightCommand {
 		JsonObject cancel = new JsonObject();
 		cancel.addProperty("label", "Cancel");
 		root.add("exit_action", cancel);
-		return Dialog.DIRECT_CODEC.parse(JsonOps.INSTANCE, (JsonElement) root)
-			.resultOrPartial(e -> CopperGolemsRevamped.LOGGER.error("Highlight dialog: {}", e)).orElse(null);
+		return root;
 	}
 
 	private static JsonObject input(String type, String key, String label) {

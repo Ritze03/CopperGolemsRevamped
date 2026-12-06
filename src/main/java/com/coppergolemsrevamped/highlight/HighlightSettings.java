@@ -49,13 +49,13 @@ public record HighlightSettings(Show show, int range, boolean throughWalls, bool
 		}
 	}
 
-	public static final int MIN_RANGE = 4, MAX_RANGE = 32, STEP = 2, DEFAULT_RANGE = 8;
-	public static final HighlightSettings DEFAULT = new HighlightSettings(Show.OFF, DEFAULT_RANGE, true, false, -1, true, false);
+	public static final int MIN_RANGE = 4, MAX_RANGE = 32, STEP = 2, DEFAULT_RANGE = 12;
+	public static final HighlightSettings DEFAULT = new HighlightSettings(Show.CATEGORIES, DEFAULT_RANGE, false, false, -1, true, false);
 
 	public static final Codec<HighlightSettings> CODEC = RecordCodecBuilder.create(i -> i.group(
-		Show.CODEC.lenientOptionalFieldOf("show", Show.OFF).forGetter(HighlightSettings::show),
+		Show.CODEC.lenientOptionalFieldOf("show", Show.CATEGORIES).forGetter(HighlightSettings::show),
 		Codec.INT.lenientOptionalFieldOf("range", DEFAULT_RANGE).forGetter(HighlightSettings::range),
-		Codec.BOOL.lenientOptionalFieldOf("through_walls", true).forGetter(HighlightSettings::throughWalls),
+		Codec.BOOL.lenientOptionalFieldOf("through_walls", false).forGetter(HighlightSettings::throughWalls),
 		Codec.BOOL.lenientOptionalFieldOf("debug", false).forGetter(HighlightSettings::debug),
 		Codec.INT.lenientOptionalFieldOf("category", -1).forGetter(HighlightSettings::category),
 		Codec.BOOL.lenientOptionalFieldOf("labels", true).forGetter(HighlightSettings::labels),
