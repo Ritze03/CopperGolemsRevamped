@@ -15,7 +15,7 @@ Code: `profession/chest_sorter/` `StorageCategories` (table), `StorageBlocks` (b
 
 ## Categories (`StorageCategories`)
 
-13 categories in this order, each with a dye colour and sub-categories (default weight in brackets, 1 if none). An item gets
+13 categories, each with a dye colour and sub-categories (default weight in brackets, 1 if none). An item gets
 the first sub-category in table order whose rule matches (rules: registry-path regexes, vanilla `minecraft:` item tags, id
 lists), else Overflow. Ores are tested first, so `deepslate_iron_ore` is an Ore, not "Deepslate".
 Shapes belong to their material (stairs, slabs, walls, buttons, plates; for wood also fences, gates, doors, trapdoors, signs,
@@ -24,7 +24,19 @@ boats, shelves): `oak_stairs` is Wood/Oak, `stone_brick_wall` Stone/Stone bricks
 (the class is in the merged jar); the lookup is wrapped so that, if the package is missing in some environment, only the
 path rules remain. Results are cached per item (`classify`), cleared on tag reload.
 
-| Category (colour) | Sub-categories |
+**Two orders.** The table below is in *id order* (the original order): a category id is its index in `StorageCategories:ALL`
+and is what gets saved (plan codes `cat << 8 | sub`, painted chests, the 13 multipliers, the highlight filter, the table
+signature), so that order never changes. The **importance order** is a separate list, `StorageCategories:ORDER` (`rank(id)`),
+most important first: Ores & metals, Food, Tools & weapons, Stone, Wood, Earth, Redstone, Mob drops, Armor & smithing, Plants,
+Colour, Brewing & magic, Overflow (always last). Packing (`StoragePlanner:pack`, step 4 below), the menu legend, the category
+size page, the re-plan comparison, the overview lore and the highlight dialog use the importance order. Classification
+(first matching sub in table order) stays in id order, so items classify exactly as before.
+Why: user, "lets adjust the default order of groups, most important to least"; agreed order, most important first, packed
+nearest the input chest (= first in fill order). Why a separate list: ids are persisted, reordering the table would have remapped
+or (table signature mismatch) dropped every saved plan and painted chest. An existing plan keeps its chests: only a **Re-plan**
+applies the new order (also the colours stay with their category). Highlight command numbers (`category 0..12`) are ids, not ranks.
+
+| Category (colour), id order | Sub-categories |
 |---|---|
 | Stone (light gray) | Stone 4, Cobblestone 5, Mossy cobblestone, Smooth stone, Stone bricks 2, Granite 3, Diorite 3, Andesite 3, Deepslate 3, Cobbled deepslate 5, Deepslate bricks & tiles, Tuff 2, Calcite, Blackstone 2, Basalt, Bricks, Mud bricks, Sandstone 2, Red sandstone, Prismarine, Nether bricks, Quartz, Purpur, End stone bricks, Resin bricks (also resin block), Sulfur & cinnabar (added: new 26.3 stone families), Dripstone (added) |
 | Wood (brown) | Oak 4 (also sticks), Spruce 4, Birch 3, Jungle, Acacia, Dark oak 2, Mangrove, Cherry, Pale oak, Poplar, Bamboo, Crimson, Warped, Ladders & scaffolding (added) |
@@ -80,7 +92,7 @@ Pure: blocks + painted chests + weights + settings in, chest position to (catego
    non-Overflow sub gets at least one chest; the remaining target chests (`C - spare - number of subs`) are shared by weight
    with the largest remainder method. A category has the sum of its subs' chests.
 3. **Small halls** (fewer chests than sub-categories, about 118 with the default spare): the plan is made per *category* first (each at least one chest, Overflow keeps at least `max(1, spare)`, the rest by category weight), the subs are split inside; with fewer chests than subs the heaviest subs get a chest and the others spill into their category's other chests at placement. Before that, a hall that does not fit retries without even sorting.
-4. **Packing** in block order and fill order, categories in table order. A category that does not fit in the rest of the
+4. **Packing** in block order and fill order, categories in importance order (`StorageCategories:ORDER`). A category that does not fit in the rest of the
    current block *and* (fits in one block *or* the remainder is tiny, `< min(4, count / 3)`) starts at the next block; the
    skipped chests go to the previous category. Likewise a category that does not fit in the rest of the current walk
    segment (up to the next `restart` block) starts after the jump back, the skipped chests going to the previous category.

@@ -104,12 +104,15 @@ public class StorageMenuTest {
 		return n;
 	}
 
-	/** Opens block 2 (the 4-chest row) and selects brush {@code cat}: the legend cell of category i is (4 + i / 9, i % 9). */
+	/** Opens block 2 (the 4-chest row) and selects brush {@code cat}: the legend cell of category id c is at its importance rank r (StorageCategories.rank): (4 + r / 9, r % 9). */
 	private static GolemMenu blockPage(GameTestHelper helper, CopperGolem g, ServerPlayer p, int cat) {
 		GolemMenu menu = open(helper, g, p);
 		click(menu, p, 1, 1, 0, PICKUP);
 		helper.assertTrue(name(at(menu, 1, 0)).contains("›"), "block page shows chest cells, got " + name(at(menu, 1, 0)));
-		if (cat >= 0) click(menu, p, 4 + cat / 9, cat % 9, 0, PICKUP);
+		if (cat >= 0) {
+			int r = StorageCategories.rank(cat);
+			click(menu, p, 4 + r / 9, r % 9, 0, PICKUP);
+		}
 		return menu;
 	}
 
@@ -181,7 +184,7 @@ public class StorageMenuTest {
 		CopperGolem g = hall(helper);
 		ServerPlayer p = player(helper, g);
 		GolemMenu menu = blockPage(helper, g, p, 2);
-		helper.assertTrue(glows(at(menu, 4, 2)), "selected brush glows");
+		helper.assertTrue(glows(at(menu, 5, 1)), "selected brush glows (Colour is rank 10)");
 		helper.assertTrue(!glows(at(menu, 4, 3)) && !glows(at(menu, 5, 8)), "others do not glow");
 		click(menu, p, 1, 0, 0, PICKUP);
 		helper.assertTrue(chest(helper, g, 1, 0).painted() && chest(helper, g, 1, 0).cat() == 2, "painted with brush 2");
@@ -585,7 +588,7 @@ public class StorageMenuTest {
 		java.util.List<String> byWall = new java.util.ArrayList<>();
 		for (int w = 0; w < 4; w++) {
 			StringBuilder sb = new StringBuilder();
-			for (int cat = 0; cat < per[w].length; cat++) if (per[w][cat] > 0) sb.append(StorageCategories.catName(cat)).append(": ").append(per[w][cat]).append(per[w][cat] == 1 ? " chest" : " chests").append("; ");
+			for (int r = 0; r < per[w].length; r++) if (per[w][StorageCategories.ORDER[r]] > 0) sb.append(StorageCategories.catName(StorageCategories.ORDER[r])).append(": ").append(per[w][StorageCategories.ORDER[r]]).append(per[w][StorageCategories.ORDER[r]] == 1 ? " chest" : " chests").append("; ");
 			byWall.add(sb.toString());
 		}
 		java.util.List<String> walkA = java.util.List.of(byWall.get(1), byWall.get(2), byWall.get(3), byWall.get(0));

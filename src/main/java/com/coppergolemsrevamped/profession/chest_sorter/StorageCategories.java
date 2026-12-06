@@ -46,6 +46,20 @@ public final class StorageCategories {
 	/** The Ores sub-category, tested before the table so ores never land in a stone or metal sub by their name. */
 	private static final Slot ORES;
 
+	/**
+	 * Importance order, most important first: the order the planner packs the categories (nearest the input first) and
+	 * the menus list them. Why: user, "adjust the default order of groups, most important to least". Category ids (indexes
+	 * into {@link #ALL}) are what is saved (plan codes, painted chests, multipliers, highlight filter), so they stay in
+	 * the original table order and only this list is the display/plan order; reordering {@link #ALL} would remap saves.
+	 * Overflow is always last.
+	 */
+	private static final String[] ORDER_NAMES = {"Ores & metals", "Food", "Tools & weapons", "Stone", "Wood", "Earth", "Redstone",
+		"Mob drops", "Armor & smithing", "Plants", "Colour", "Brewing & magic", "Overflow"};
+	/** Category ids in importance order ({@code ORDER[rank] = id}). */
+	public static final int[] ORDER;
+	/** Importance rank per category id ({@code RANK[id]}), the inverse of {@link #ORDER}. */
+	private static final int[] RANK;
+
 	private static String path(ItemStack s) {
 		return BuiltInRegistries.ITEM.getKey(s.getItem()).getPath();
 	}
@@ -247,6 +261,16 @@ public final class StorageCategories {
 		int oc = 0;
 		for (int i = 0; i < ALL.size(); i++) if (ALL.get(i).name().equals("Ores & metals")) oc = i;
 		ORES = new Slot(oc, 0);
+		ORDER = new int[ALL.size()];
+		RANK = new int[ALL.size()];
+		for (int r = 0; r < ORDER_NAMES.length; r++) {
+			for (int i = 0; i < ALL.size(); i++) if (ALL.get(i).name().equals(ORDER_NAMES[r])) ORDER[r] = i;
+			RANK[ORDER[r]] = r;
+		}
+	}
+
+	public static int rank(int cat) {
+		return RANK[cat];
 	}
 
 	/** Position of (cat, sub) in a flat array over all sub-categories (table order). */

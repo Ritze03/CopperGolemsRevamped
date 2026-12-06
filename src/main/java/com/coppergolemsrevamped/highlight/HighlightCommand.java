@@ -246,7 +246,8 @@ public final class HighlightCommand {
 		inputs.add(show);
 		JsonObject cat = input("single_option", "category", "Category");
 		JsonArray catOptions = new JsonArray();
-		for (int i = -1; i < StorageCategories.ALL.size(); i++) {
+		for (int r = -1; r < StorageCategories.ALL.size(); r++) {
+			int i = r < 0 ? -1 : StorageCategories.ORDER[r]; // dialog lists importance order; the ids stay the saved category index
 			JsonObject o = new JsonObject();
 			o.addProperty("id", i < 0 ? "all" : String.valueOf(i));
 			o.addProperty("display", categoryLabel(i));

@@ -135,7 +135,8 @@ public final class StoragePlanner {
 		int p = 0;
 		int prev = -1;
 		boolean fits = true;
-		for (int cat = 0; cat < counts.length; cat++) {
+		for (int r = 0; r < counts.length; r++) {
+			int cat = StorageCategories.ORDER[r]; // importance order, not id order
 			int want = counts[cat];
 			if (want <= 0) continue;
 			if (p >= lim) {

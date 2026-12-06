@@ -376,7 +376,10 @@ final class StorageMenu {
 			for (int c = 1; c < n.length; c++) if (n[c] > n[dominant]) dominant = c;
 			List<Component> lore = new ArrayList<>();
 			lore.add(GolemIcon.line(chests(bv.chests().size()) + ", " + bv.w() + " x " + bv.h() + " x " + bv.d()));
-			for (int c = 0; c < n.length; c++) if (n[c] > 0) lore.add(GolemIcon.line(catName(c) + ": " + chests(n[c]), ChatFormatting.WHITE));
+			for (int r = 0; r < n.length; r++) {
+				int c = StorageCategories.ORDER[r];
+				if (n[c] > 0) lore.add(GolemIcon.line(catName(c) + ": " + chests(n[c]), ChatFormatting.WHITE));
+			}
 			lore.add(GolemIcon.line("Left: open the block", ChatFormatting.DARK_GRAY));
 			lore.add(GolemIcon.line("Shift+left: paint it all with the brush", ChatFormatting.DARK_GRAY));
 			lore.add(GolemIcon.line("Right: show it in the world", ChatFormatting.DARK_GRAY));
@@ -576,7 +579,7 @@ final class StorageMenu {
 			final int ct = cat;
 			boolean sel = brush == cat;
 			List<Component> lore = lore(chests(n[cat]) + " in the hall", sel ? "Selected brush" : "Click to select this brush");
-			cells[legendCell(4, cat)] = icon(item(Items.DYE.pick(StorageCategories.color(cat)), name(catName(cat), ChatFormatting.WHITE), lore, sel, n[cat]),
+			cells[legendCell(4, StorageCategories.rank(cat))] = icon(item(Items.DYE.pick(StorageCategories.color(cat)), name(catName(cat), ChatFormatting.WHITE), lore, sel, n[cat]),
 				(p, b) -> {
 					brush = ct;
 					refresh();
@@ -614,7 +617,7 @@ final class StorageMenu {
 		for (int cat = 0; cat < StorageCategories.ALL.size(); cat++) {
 			final int ct = cat;
 			int idx = sizeIndex(sd.multiplier(cat));
-			cells[legendCell(4, cat)] = icon(item(Items.WOOL.pick(StorageCategories.color(cat)), name(catName(cat) + ": " + SIZE_NAMES[idx], ChatFormatting.WHITE),
+			cells[legendCell(4, StorageCategories.rank(cat))] = icon(item(Items.WOOL.pick(StorageCategories.color(cat)), name(catName(cat) + ": " + SIZE_NAMES[idx], ChatFormatting.WHITE),
 				lore("Left: bigger, right: smaller"), false, 1), (p, b) -> {
 					int cur = sizeIndex(GolemData.get(m.golem()).storage.multiplier(ct));
 					int next = Math.max(0, Math.min(StoragePlanData.MULTIPLIERS.length - 1, cur + (b == 0 ? 1 : -1)));
@@ -677,7 +680,7 @@ final class StorageMenu {
 				"Nothing is changed until you apply"), false, 1)));
 		for (int cat = 0; cat < old.length; cat++) {
 			boolean diff = old[cat] != now[cat];
-			cells[legendCell(2, cat)] = icon(item(Items.DYE.pick(StorageCategories.color(cat)),
+			cells[legendCell(2, StorageCategories.rank(cat))] = icon(item(Items.DYE.pick(StorageCategories.color(cat)),
 				name(catName(cat) + ": " + old[cat] + " → " + now[cat], diff ? ChatFormatting.GOLD : ChatFormatting.WHITE),
 				lore(chests(old[cat]) + " now, " + chests(now[cat]) + " after the re-plan"), diff, now[cat]));
 		}

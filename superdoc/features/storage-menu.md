@@ -48,9 +48,9 @@ shows "No chests to plan".
   painted by you / chosen by the golem, sub-category chosen by the golem, status (Sorted / Wrong items / Empty), the top three
   items it holds (`TransporterLogic:containerAt`). Layout comes from the planner's geometry in `BlockView` (`xLong`, `longSign`, `otherSign`; double chests count with both halves there): a row is one layer at one depth, columns run along the long axis from the end nearest the input; positions are packed rank-wise (gaps from aisles or double chests are skipped). Shift-click acts on `ChestView.unit`, the planner's own row (column) key, never on a recomputed one. A **part** is 3 rows x 9 columns; a taller, wider or deeper block
   pages through parts with Next part (`StorageMenuTest:tallBlockPagesThroughParts`).
-- **Legend** (rows 4..5): the 13 categories as dye items (count = chests of the whole hall, at least 1 shown) and the eraser
+- **Legend** (rows 4..5): the 13 categories in importance order ([storage-plan.md](storage-plan.md), Categories; cell = `StorageCategories:rank`) as dye items (count = chests of the whole hall, at least 1 shown) and the eraser
   "Golem decides" (sponge, row 5 col 8). Click selects the brush (glint); it stays selected across pages. Default brush: eraser.
-- **Plan settings**: fill order rows/columns (click toggles), spare 0/10/20% (click cycles), and the 13 category sizes (wool
+- **Plan settings**: fill order rows/columns (click toggles), spare 0/10/20% (click cycles), and the 13 category sizes in the same order (wool
   cells, left = bigger, right = smaller: Small 0.5, Normal 1, Large 2, Huge 4). Every change calls the matching
   `StoragePlan:set*`, which re-plans at once (no confirmation: these are deliberate setting changes).
 - **Re-plan** (bar cell 6): a confirm page. `StoragePlan:preview` computes the new plan on a copy (the live data is untouched) and gives the per-category chest counts; nothing is changed until **Apply**, which installs exactly the previewed plan (`StoragePlan:apply`). If the hall changed since (chest set, anchor or any edit), Apply refuses and the page shows a fresh comparison with "The hall changed — here is the new comparison."; a second Apply then installs that one. The page lists each category's chests old → new

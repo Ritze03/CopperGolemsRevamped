@@ -58,17 +58,17 @@ entity budget, `Highlights:wanted`, and its pieces' view range grows with the di
 ## Settings (`highlight/HighlightSettings`)
 
 One set per player, global for all halls and golems: `show` (`OFF` default / `CATEGORIES` / `STATUS`), `range`
-(4..32 step 2, default 8), `throughWalls` (default true), `debug` (default false), `labels` (default true, missing in old saves/templates = on), `hideEmpty` (default false, saved as `hide_empty`, missing = off), `category` (int, -1 = all, else an index into `StorageCategories.ALL`). Stored as a persistent Fabric data attachment on the player, copied on
+(4..32 step 2, default 8), `throughWalls` (default true), `debug` (default false), `labels` (default true, missing in old saves/templates = on), `hideEmpty` (default false, saved as `hide_empty`, missing = off), `category` (int, -1 = all, else a category id = index into `StorageCategories.ALL`, the original table order, not the importance order). Stored as a persistent Fabric data attachment on the player, copied on
 respawn (`HighlightSettings.ATTACHMENT`); the codec is lenient and snaps the range.
 
 ## Command and dialog (`highlight/HighlightCommand`)
 
 `/coppergolem` (alias `/cg`, permission level 0) opens the storage hall browser ([hall-browser.md](hall-browser.md)); `/cg settings` and the browser's Settings button open a vanilla dialog (`ServerPlayer#openDialog`, `HighlightCommand:openSettings`), built from dialog
-JSON: single option Show, single option Category (All + the 13 category names), number range "Range (distance to a storage area)" 4-32 step 2, booleans Through walls, Debug mode, Labels and Hide empty chests, buttons Save / Cancel.
+JSON: single option Show, single option Category (All + the 13 category names in importance order; the option ids stay the category ids, so saved filters and old templates keep their meaning), number range "Range (distance to a storage area)" 4-32 step 2, booleans Through walls, Debug mode, Labels and Hide empty chests, buttons Save / Cancel.
 Initial values are the current settings.
 Save is `dynamic/run_command` with the template `coppergolem set all $(show) range $(range) walls $(walls) debug $(debug) category $(category) labels $(labels) hideempty $(hide_empty)` (a template without the trailing `category <v>`, `labels <v>` and/or `hideempty <v>` still works and keeps the stored values);
 the command runs as the player, so no custom payload or mixin is needed. By hand: `/coppergolem set show|range|walls|debug|category|labels <value>`
-(show: off/categories/status; category: `all` or index 0..12; booleans true/false/on/off; range is clamped and snapped).
+(show: off/categories/status; category: `all` or id 0..12 (ids are stable, see storage-plan.md Categories); booleans true/false/on/off; range is clamped and snapped).
 Why run_command and not `dynamic/custom`: `MinecraftServer#handleCustomClickAction` has no player. The vanilla client
 shows a confirmation screen for a command from a click event only when it fails to parse or is a restricted command
 (for example `/gamemode`); ours is unrestricted (permission level 0). Not tried on a real client.

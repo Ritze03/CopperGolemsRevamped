@@ -245,7 +245,8 @@ public class StoragePlanTest {
 				rows.computeIfAbsent(p.getZ() + "/" + p.getY(), k -> new HashSet<>()).add(StoragePlanData.catOf(e.getValue()));
 			}
 			int mixed = 0;
-			for (Set<Integer> s : rows.values()) if (s.size() > 1) mixed++;
+			// the row where the spare (Overflow) chests start may be shared with the last category: the spare is cut off at a chest, not a row
+			for (Set<Integer> s : rows.values()) if (s.size() > 1 && !s.contains(StorageCategories.OVERFLOW)) mixed++;
 			helper.assertTrue(even ? mixed == 0 : mixed > 0, "even=" + even + ": rows with several categories: " + mixed);
 		}
 		helper.succeed();
@@ -925,6 +926,65 @@ public class StoragePlanTest {
 		helper.assertTrue(s.slotUsed(0) && !s.slotUsed(1) && s.slotUsed(2), "slots used");
 		s.loadSlot(0);
 		helper.assertTrue(s.plan.size() == 2 && s.painted.size() == 1, "slot 0 holds the first layout: " + s.plan);
+		helper.succeed();
+	}
+
+	/** Packing runs in importance order (Ores & metals first ... Overflow last), nearest the input first. */
+	@GameTest
+	public void plannerPacksCategoriesInImportanceOrder(GameTestHelper helper) {
+		String[] want = {"Ores & metals", "Food", "Tools & weapons", "Stone", "Wood", "Earth", "Redstone", "Mob drops", "Armor & smithing", "Plants", "Colour", "Brewing & magic", "Overflow"};
+		for (int r = 0; r < want.length; r++) helper.assertTrue(StorageCategories.catName(StorageCategories.ORDER[r]).equals(want[r]), "ORDER[" + r + "] is " + StorageCategories.catName(StorageCategories.ORDER[r]));
+		List<Chest> chests = new ArrayList<>();
+		for (int b = 0; b < 14; b++) for (int y = 0; y < 3; y++) for (int x = 0; x < 6; x++) chests.add(new Chest(new BlockPos(100 + 7 * b + x, 64 + y, 100), null));
+		BlockPos input = new BlockPos(99, 64, 97); // at the end of the hall: one walk, no jump back
+		for (boolean even : new boolean[] {true, false}) {
+			List<Block> blocks = StorageBlocks.detect(chests, input, FillOrder.ROWS);
+			float[] ones = new float[13];
+			java.util.Arrays.fill(ones, 1f);
+			StoragePlanner.Result r = StoragePlanner.plan(blocks, Map.of(), StoragePlanner.weights(ones, null), 0.1, even);
+			int[] first = new int[13];
+			java.util.Arrays.fill(first, -1);
+			int i = 0;
+			for (int code : r.plan().values()) {
+				int c = StoragePlanData.catOf(code);
+				if (first[c] < 0) first[c] = i;
+				i++;
+			}
+			for (int k = 1; k < 13; k++) {
+				int a = StorageCategories.ORDER[k - 1], b = StorageCategories.ORDER[k];
+				helper.assertTrue(first[a] >= 0 && first[b] >= 0 && first[a] < first[b], "even=" + even + ": " + StorageCategories.catName(a) + " (" + first[a] + ") before " + StorageCategories.catName(b) + " (" + first[b] + ")");
+			}
+		}
+		helper.succeed();
+	}
+
+	/** Saved category ids are the original table indexes (the order list is separate), so a save from before the reorder decodes to the same categories. */
+	@GameTest
+	public void saveFromBeforeTheReorderKeepsItsCategories(GameTestHelper helper) {
+		// fixture written with the pre-change indexes: 0 Stone, 2 Colour, 5 Ores & metals, 9 Food, 12 Overflow
+		GolemData old = new GolemData();
+		old.storage.plan.put(1L, 5 << 8 | 0);
+		old.storage.plan.put(2L, 9 << 8 | 1);
+		old.storage.plan.put(3L, 0 << 8 | 0);
+		old.storage.plan.put(4L, 12 << 8 | 0);
+		old.storage.painted.put(3L, 0);
+		old.storage.painted.put(5L, 2);
+		old.storage.setMultiplier(5, 4f);
+		old.storage.setMultiplier(9, 0.5f);
+		GolemData d = roundTrip(old);
+		String[] names = {"Ores & metals", "Food", "Stone", "Overflow"};
+		for (int k = 0; k < 4; k++) {
+			int cat = StoragePlanData.catOf(d.storage.plan.get(k + 1L));
+			helper.assertTrue(StorageCategories.catName(cat).equals(names[k]), "plan entry " + (k + 1) + " is " + StorageCategories.catName(cat) + ", was " + names[k]);
+		}
+		helper.assertTrue(StorageCategories.catName(d.storage.painted.get(3L)).equals("Stone") && StorageCategories.catName(d.storage.painted.get(5L)).equals("Colour"), "painted " + d.storage.painted);
+		helper.assertTrue(d.storage.multiplier(5) == 4f && d.storage.multiplier(9) == 0.5f && d.storage.multiplier(0) == 1f, "multipliers stay with their category");
+		// a pre-change highlight filter: category 9 meant Food
+		CompoundTag hl = new CompoundTag();
+		hl.putString("show", "categories");
+		hl.putInt("category", 9);
+		var hs = com.coppergolemsrevamped.highlight.HighlightSettings.CODEC.parse(NbtOps.INSTANCE, hl).getOrThrow();
+		helper.assertTrue(StorageCategories.catName(hs.category()).equals("Food"), "highlight filter is " + hs.category());
 		helper.succeed();
 	}
 
