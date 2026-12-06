@@ -95,8 +95,8 @@ Per class, with the `@GameTest` method count. Detail of what each test checks is
 - `ReachTest` (11) also covers Transporter and Smelter (`transporterReachesAChestOnAPillar`, `smelterReachesAChestOnAPillar`, `*DoesNotReachThroughACeiling`): `sorterDoesNotReachThroughACeiling`, `reachesAChestFiveUpInAnOpenTower`, `reachesTheTopOfABarrelStack`, `reachesAChestBelowFromALedge`, `diagonalSpotAtSameHeightArrivesPromptly`, `defaultApproachNeverReachesThroughASlab`, `perWindowLimitsStay` (sorter 32, others 16). See [interaction.md](interaction.md).
 - `HealthTest` (5): `suffocationDoesNothing`, `nonPlayerDamageIsIgnored`, `playerDamageHurts`, `voidAndKillStillKill`, `regeneratesOneHpPerThirtySeconds` ([health.md](../features/health.md)).
 
-Total: 494 `@GameTest` methods (`grep -c '@GameTest' src/gametest/java/com/coppergolemsrevamped/test/*.java` per file,
-`GolemGuiClientTest` and `ToolSwingClientTest` have none), so the log says `All 495 required tests passed` (see Gotchas). Update the numbers here when
+Total: 496 `@GameTest` methods (`grep -c '@GameTest' src/gametest/java/com/coppergolemsrevamped/test/*.java` per file,
+`GolemGuiClientTest` and `ToolSwingClientTest` have none), so the log says `All 497 required tests passed` (see Gotchas). Update the numbers here when
 you add or remove a test.
 
 **Register every new test class** in the `fabric-gametest` list of `src/gametest/resources/fabric.mod.json`. An
