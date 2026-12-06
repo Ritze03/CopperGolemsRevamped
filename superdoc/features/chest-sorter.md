@@ -98,7 +98,7 @@ skipped (not remembered, not an error) and count again once the chunk loads; no 
 ## Several sorters, one hall
 
 A Chest Sorter can be a Leader (default, owns its targets, settings and plan) or a Supporter (Settings "Role"): a supporter
-helps the leader using the same input chest, takes its area, settings and plan from it (those cells are disabled) and books the
+helps the leader using the same input chest, takes its area, settings and plan from it (those cells and the area buttons are hidden) and books the
 free room together with it. See [sorter-teams.md](sorter-teams.md).
 
 ## Remembered items

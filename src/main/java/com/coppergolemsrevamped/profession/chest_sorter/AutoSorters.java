@@ -108,6 +108,15 @@ public final class AutoSorters {
 		return best;
 	}
 
+	/** Live leaders of {@code level} that have an input chest, nearest input to {@code from} first (the supporter's input picker). */
+	public static List<Entry> leadersByInputDistance(ServerLevel level, BlockPos from) {
+		purge(level);
+		List<Entry> out = new ArrayList<>();
+		for (Entry e : ENTRIES.values()) if (e.dimension() == level.dimension() && e.isLeader() && e.input() != null) out.add(e);
+		out.sort(java.util.Comparator.<Entry>comparingDouble(e -> e.input().distSqr(from)).thenComparing(Entry::golem));
+		return out;
+	}
+
 	/**
 	 * {@link #near} with each team collapsed to one entry: a loaded leader, else a loaded supporter (so a hall does not vanish
 	 * from highlights while its leader is unloaded), else the leader, else the smallest UUID.

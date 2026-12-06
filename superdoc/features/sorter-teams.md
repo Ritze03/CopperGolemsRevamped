@@ -43,9 +43,14 @@ golem act on the one plan. Each member's save serializes the shared object, so i
 Not mirrored: the input chest (the supporter's own, it is the binding), `seenItems` (remembered items), Follow, Freeze.
 Switching to Supporter throws away the golem's own plan and layout slots (the leader's are used).
 
-- **Disabled in the UI**: the supporter's cells for Keep layout x2, Remember items, Group similar, Stack vertically and Auto
-  sort show "Set by the leader <name>" and a click only answers with a chat hint; the toggles ignore calls too. Targets tab:
-  the input's Set and Clear work, the area's Set (`AssignMode:arm`) and Clear refuse with a hint.
+- **Hidden in the UI**: on a supporter the Settings tab shows only Role (plus the generic Follow and Freeze): the cells for Keep
+  layout x2, Remember items, Clear remembered items, Group similar, Stack vertically and Auto sort are filler (`GolemViews:settings`).
+  Targets tab: only the input's Assign/Show/Clear show; the area column is empty. The server-side guards stay as a safety net
+  (the toggles ignore calls, `AssignMode:arm` and `GolemMenu:clear` refuse the area with a hint). The Storage plan button stays: it
+  is the way to view and edit the leader's plan. Its "Auto sort is off" cell still hints "Set by the leader".
+  Why: user request, "When a golem is set as a supporter, it should hide all of the sorter settings for it and the assign area
+  button." (Before, the cells were greyed out with a hint.)
+- **Picking a supporter's input** shows the nearest leader inputs, see [assign-mode.md](assign-mode.md) "Leader input hint".
 - **Plan edits** (paint, unpaint, re-plan, settings, apply, slots) opened on a supporter act on the leader's plan, but only
   while the supporter is bound and the leader loaded (`SorterTeam:canEdit`); otherwise "Leader not loaded". A supporter never
   runs `StoragePlan:sync` (`ChestSorterLogic:destinations`), so it never resets or re-plans a shared object.

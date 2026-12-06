@@ -202,12 +202,8 @@ final class GolemViews {
 		for (int k = 0; k < Math.min(specs.size(), 4); k++) {
 			AssignSpec spec = specs.get(k);
 			int c = cols[k];
-			boolean lockedArea = m.supporter() && spec.kind() == Profession.Kind.AREA;
+			if (m.supporter() && spec.kind() == Profession.Kind.AREA) continue; // a supporter's area comes from its leader: no buttons
 			set(cells, 2, c, icon(assignIcon(spec, data), (p, b) -> {
-				if (lockedArea) {
-					m.lockedHint(p);
-					return;
-				}
 				p.closeContainer();
 				AssignMode.arm(p, m.golem(), spec.key());
 			}));
@@ -404,15 +400,8 @@ final class GolemViews {
 				lore("Chests directly above or below each other count as one", "A full chest's neighbour above/below takes the overflow"), stack),
 				(p, b) -> m.toggleStackVertically()));
 		}
-		if (m.supporter()) { // a supporter takes these from its leader: shown disabled
-			for (int[] rc : new int[][] {{2, 3}, {2, 5}, {4, 3}, {4, 4}, {4, 2}, {4, 6}}) {
-				if (cells[rc[0] * GolemMenu.COLS + rc[1]] instanceof Cell.Icon ic) {
-					ItemStack st = ic.stack();
-					set(cells, rc[0], rc[1], icon(GolemIcon.plain(st.getItem(), st.getHoverName(),
-						lore("Set by the leader " + com.coppergolemsrevamped.profession.chest_sorter.SorterTeam.leaderName(m.golem()), "Disabled while this golem is a supporter"), false),
-						(p, b) -> m.lockedHint(p)));
-				}
-			}
+		if (m.supporter()) { // a supporter takes these from its leader: hidden (user request), the Role toggle stays
+			for (int[] rc : new int[][] {{2, 3}, {2, 5}, {4, 3}, {4, 4}, {4, 2}, {4, 5}, {4, 6}}) set(cells, rc[0], rc[1], icon(GolemIcon.filler()));
 		}
 		if (DistributorProfession.ID.equals(m.currentId())) {
 			boolean order = data.fillInOrder;

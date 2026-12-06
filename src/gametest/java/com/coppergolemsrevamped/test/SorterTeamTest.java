@@ -8,6 +8,7 @@ import com.coppergolemsrevamped.core.SorterRole;
 import com.coppergolemsrevamped.core.StoragePlanData;
 import com.coppergolemsrevamped.highlight.Highlight;
 import com.coppergolemsrevamped.highlight.HighlightSettings;
+import com.coppergolemsrevamped.highlight.Highlights;
 import com.coppergolemsrevamped.highlight.HighlightSettings.Show;
 import com.coppergolemsrevamped.highlight.PlanHighlights;
 import com.coppergolemsrevamped.menu.GolemMenu;
@@ -272,31 +273,69 @@ public class SorterTeamTest {
 		helper.succeed();
 	}
 
-	/** The supporter's setting cells are disabled with a hint; its input is settable, its area is not. */
+	private static boolean filler(GolemMenu menu, int row, int col) {
+		return menu.slots.get(row * 9 + col).getItem().is(Items.STAINED_GLASS_PANE.orange());
+	}
+
+	/** A supporter's Settings tab hides every Chest Sorter setting but Role; its Targets tab has the input buttons but no area buttons. */
 	@GameTest
-	public void supporterCellsAreDisabledButInputIsSettable(GameTestHelper helper) {
+	public void supporterHidesSorterSettingsAndAreaButtons(GameTestHelper helper) {
 		floor(helper);
 		chest(helper, INPUT);
 		CopperGolem[] t = team(helper);
-		GolemData ld = GolemData.get(t[0]);
-		ld.stackVertically = true;
-		refresh(helper, t[1]);
 		ServerPlayer p = player(helper, t[1]);
+		GolemMenu lead = new GolemMenu(1, p.getInventory(), t[0], Tab.SETTINGS);
 		GolemMenu menu = new GolemMenu(1, p.getInventory(), t[1], Tab.SETTINGS);
-		for (int[] rc : new int[][] {{2, 3}, {2, 5}, {4, 2}, {4, 3}, {4, 4}, {4, 6}}) {
-			ItemStack st = menu.slots.get(rc[0] * 9 + rc[1]).getItem();
-			helper.assertTrue(lore(st).contains("Set by the leader"), "cell " + rc[0] + "," + rc[1] + " disabled: " + lore(st));
-			menu.clicked(rc[0] * 9 + rc[1], 0, ContainerInput.PICKUP, p);
+		for (int[] rc : new int[][] {{2, 3}, {2, 5}, {4, 2}, {4, 3}, {4, 4}, {4, 5}, {4, 6}}) {
+			helper.assertTrue(!filler(lead, rc[0], rc[1]), "leader shows cell " + rc[0] + "," + rc[1]);
+			helper.assertTrue(filler(menu, rc[0], rc[1]), "supporter hides cell " + rc[0] + "," + rc[1]);
 		}
-		GolemData sd = GolemData.get(t[1]);
-		helper.assertTrue(sd.stackVertically && !sd.groupSimilar && !sd.rememberItems && sd.autoSort && !sd.keepLayoutTake, "clicks changed nothing");
-		helper.assertTrue(menu.slots.get(3 * 9 + 6).getItem().getHoverName().getString().equals("Role: Supporter"), "role cell: " + menu.slots.get(3 * 9 + 6).getItem().getHoverName().getString());
-		// Targets tab: input (col 3) Clear works, area (col 5) Clear does not
+		helper.assertTrue(menu.slots.get(3 * 9 + 6).getItem().getHoverName().getString().equals("Role: Supporter"), "role cell stays");
+		helper.assertTrue(!filler(menu, 2, 2) && !filler(menu, 2, 6), "Follow and Freeze stay");
+		// Targets tab: the input column (3) has Assign/Show/Clear, the area column (5) is empty for the supporter only
 		GolemMenu targets = new GolemMenu(1, p.getInventory(), t[1], Tab.TARGETS);
+		GolemMenu leadTargets = new GolemMenu(1, p.getInventory(), t[0], Tab.TARGETS);
+		for (int row = 2; row <= 4; row++) {
+			helper.assertTrue(!filler(targets, row, 3) && !filler(leadTargets, row, 3), "input buttons, row " + row);
+			helper.assertTrue(!filler(leadTargets, row, 5) && filler(targets, row, 5), "area buttons only for the leader, row " + row);
+		}
 		targets.clicked(4 * 9 + 5, 0, ContainerInput.PICKUP, p);
 		helper.assertTrue(GolemData.get(t[1]).assignments.get("area_a") != null, "the area cannot be cleared");
 		targets.clicked(4 * 9 + 3, 0, ContainerInput.PICKUP, p);
 		helper.assertTrue(GolemData.get(t[1]).assignments.get(ChestSorterProfession.INPUT) == null, "the input can be cleared");
+		helper.succeed();
+	}
+
+	/** Arming a supporter's input outlines the nearest leader inputs (nearest first) for that player and says so; cleared when the assignment ends. */
+	@GameTest
+	public void armingASupportersInputShowsTheNearestLeaderInput(GameTestHelper helper) {
+		floor(helper);
+		chest(helper, INPUT);
+		chest(helper, INPUT2);
+		CopperGolem s = supporter(helper, new BlockPos(5, 1, 5), 1, INPUT2);
+		ServerPlayer p = player(helper, s);
+		Highlights.forget(p);
+		CopperGolem l = leader(helper, new BlockPos(3, 1, 5), 5);
+		AssignMode.arm(p, s, ChestSorterProfession.INPUT);
+		List<Highlight> hs = Highlights.wanted(p);
+		// the registry is global and tests run side by side, so other halls may be listed too; ours is the nearest one
+		helper.assertTrue(!hs.isEmpty() && hs.size() <= 3 && hs.get(0).a().equals(helper.absolutePos(INPUT)) && hs.get(0).argb() == 0xFF55FF55, "the nearest leader's input is outlined: " + hs);
+		BlockPos in = helper.absolutePos(INPUT);
+		String msg = AssignMode.leaderHint(p, helper.getLevel());
+		helper.assertTrue(msg.startsWith("Nearest leader input: ") && msg.contains(l.getName().getString())
+			&& msg.contains(in.getX() + ", " + in.getY() + ", " + in.getZ()), msg);
+		helper.assertTrue(AssignMode.onClick(p, in), "assigned");
+		helper.assertTrue(Highlights.wanted(p).isEmpty(), "cleared after the assignment");
+		// a leader's input is not hinted, and a cancel clears too
+		AssignMode.arm(p, l, ChestSorterProfession.INPUT);
+		helper.assertTrue(Highlights.wanted(p).isEmpty(), "a leader gets no hint");
+		AssignMode.onClick(p, in); // ends it
+		AssignMode.arm(p, s, ChestSorterProfession.INPUT);
+		helper.assertTrue(!Highlights.wanted(p).isEmpty(), "armed again");
+		p.setShiftKeyDown(true);
+		AssignMode.onClick(p, in);
+		helper.assertTrue(Highlights.wanted(p).isEmpty(), "cleared after a cancel");
+		Highlights.forget(p);
 		helper.succeed();
 	}
 

@@ -3,12 +3,19 @@ package com.coppergolemsrevamped.assign;
 import com.coppergolemsrevamped.ai.WalkTo;
 import com.coppergolemsrevamped.core.GolemData;
 import com.coppergolemsrevamped.core.GolemService;
+import com.coppergolemsrevamped.core.SorterRole;
+import com.coppergolemsrevamped.highlight.Highlight;
+import com.coppergolemsrevamped.highlight.Highlights;
+import com.coppergolemsrevamped.profession.chest_sorter.AutoSorters;
+import com.coppergolemsrevamped.profession.chest_sorter.ChestSorterProfession;
 import com.coppergolemsrevamped.profession.Profession;
 import com.coppergolemsrevamped.profession.ProfessionHelp;
 import com.coppergolemsrevamped.profession.Profession.AssignSpec;
 import com.coppergolemsrevamped.profession.Profession.Kind;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.UUID;
@@ -48,6 +55,10 @@ public final class AssignMode {
 	public static final int REMIND_TICKS = 40;
 	/** Horizontal distance up to which a block assignment makes the golem walk to the block as confirmation. */
 	public static final double CONFIRM_WALK_MAX = 32;
+
+	/** Highlight channel of the leader-input outlines shown while a supporter's input is armed. */
+	public static final String HINT_CHANNEL = "assign";
+	static final int NEAREST_COLOR = 0xFF55FF55, OTHER_COLOR = 0xFF55FFFF;
 
 	private AssignMode() {}
 
@@ -106,29 +117,59 @@ public final class AssignMode {
 		PENDING.put(player.getUUID(), new Pending(golem, prof.id(), spec, player.level().getServer().getTickCount()));
 		msg(player, spec.label().getString() + ": " + capitalize(ProfessionHelp.prompt(spec))
 			+ ". Sneak-right-click to cancel.");
+		Highlights.clear(player, HINT_CHANNEL);
+		if (spec.kind() == Kind.CHEST && golem.level() instanceof ServerLevel sl && isSupporterInput(golem, spec)) msg(player, leaderHint(player, sl));
+	}
+
+	private static boolean isSupporterInput(CopperGolem golem, AssignSpec spec) {
+		GolemData d = GolemData.get(golem);
+		return d.role == SorterRole.SUPPORTER && ChestSorterProfession.ID.equals(d.profession) && ChestSorterProfession.INPUT.equals(spec.key());
+	}
+
+	/** Picking a supporter's input: outlines the 3 nearest leader input chests (nearest green) and returns the chat line naming the nearest. */
+	public static String leaderHint(ServerPlayer player, ServerLevel level) {
+		List<AutoSorters.Entry> leaders = AutoSorters.leadersByInputDistance(level, player.blockPosition());
+		if (leaders.isEmpty()) {
+			return "No leader hall found \u2014 set a golem as Leader with Auto sort first.";
+		}
+		List<Highlight> hs = new ArrayList<>();
+		for (int i = 0; i < Math.min(3, leaders.size()); i++) {
+			hs.add(Highlight.block(leaders.get(i).input(), i == 0 ? NEAREST_COLOR : OTHER_COLOR, true, 0.03));
+		}
+		Highlights.set(player, HINT_CHANNEL, hs);
+		AutoSorters.Entry n = leaders.get(0);
+		BlockPos at = n.input();
+		String name = level.getEntity(n.golem()) instanceof CopperGolem g ? g.getName().getString() : "a leader";
+		return "Nearest leader input: " + name + " at " + fmt(at) + " (" + (int) Math.sqrt(player.distanceToSqr(Vec3.atCenterOf(at))) + " blocks).";
+	}
+
+	/** Ends the player's pending assignment and removes its leader-input outlines. */
+	private static void drop(ServerPlayer player) {
+		PENDING.remove(player.getUUID());
+		Highlights.clear(player, HINT_CHANNEL);
 	}
 
 	private static void click(ServerPlayer player, Pending p, BlockPos pos) {
 		UUID id = player.getUUID();
 		int now = player.level().getServer().getTickCount();
 		if (player.isShiftKeyDown()) {
-			PENDING.remove(id);
+			drop(player);
 			msg(player, "Assignment cancelled.");
 			return;
 		}
 		if (now - p.armedAt > TIMEOUT_TICKS) {
-			PENDING.remove(id);
+			drop(player);
 			msg(player, "Assignment timed out.");
 			return;
 		}
 		if (p.golem.isRemoved() || !p.golem.isAlive() || p.golem.level() != player.level()) {
-			PENDING.remove(id);
+			drop(player);
 			msg(player, "Assignment cancelled: the golem is gone.");
 			return;
 		}
 		GolemData data = GolemData.get(p.golem);
 		if (!p.profession.equals(data.profession)) {
-			PENDING.remove(id);
+			drop(player);
 			msg(player, "Assignment cancelled: the golem's profession changed.");
 			return;
 		}
@@ -173,7 +214,7 @@ public final class AssignMode {
 		}
 		String note = farNote(p.profession, Math.hypot(p.golem.getX() - pos.getX() - 0.5, p.golem.getZ() - pos.getZ() - 0.5));
 		if (note != null) msg(player, note);
-		PENDING.remove(id);
+		drop(player);
 	}
 
 	private static void tick(MinecraftServer server) {
@@ -184,7 +225,10 @@ public final class AssignMode {
 			if (now - e.getValue().armedAt > TIMEOUT_TICKS) {
 				it.remove();
 				ServerPlayer sp = server.getPlayerList().getPlayer(e.getKey());
-				if (sp != null) msg(sp, "Assignment timed out.");
+				if (sp != null) {
+					Highlights.clear(sp, HINT_CHANNEL);
+					msg(sp, "Assignment timed out.");
+				}
 			} else if (now % REMIND_TICKS == 0) {
 				ServerPlayer sp = server.getPlayerList().getPlayer(e.getKey());
 				if (sp != null) sp.sendSystemMessage(Component.literal(e.getValue().spec.label().getString() + ": "

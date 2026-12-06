@@ -19,6 +19,18 @@ for the golem API.
 5. After a chest/table/block assign the golem walks next to the block as visual confirmation (see Walk-to below).
    An area assign only stores the area and confirms in chat.
 
+## Leader input hint (supporter's input)
+
+Arming the input chest of a Chest Sorter in the Supporter role (`AssignMode:arm` -> `leaderHint`) outlines, for that player, the
+inputs of the 3 nearest registered Auto-sort leaders of the dimension (`AutoSorters:leadersByInputDistance`, nearest to the player
+first; nearest green, the others cyan, through walls, highlight channel `AssignMode.HINT_CHANNEL` = `assign`, set with
+`Highlights:set`, not range-filtered) and prints "Nearest leader input: <leader name> at x y z (N blocks)."; with no leader
+"No leader hall found - set a golem as Leader with Auto sort first." The channel is cleared by every end of the assignment
+(assigned, sneak-cancel, timeout, golem gone, profession changed; `AssignMode:drop`, the tick timeout) and when another
+assignment is armed. Leaders and other targets get no hint.
+Why: user request, "While selecting an input of a supporter, show the nearest master input chest (so its easier, to select the
+right one)" ("master" = Leader): a supporter binds only through the input chest, so picking the right chest is the whole job.
+
 ## Validation per `Kind`
 
 - `CHEST`: block is a `ChestBlock` (wooden, trapped and copper chests all are; `CopperChestBlock extends ChestBlock`).
