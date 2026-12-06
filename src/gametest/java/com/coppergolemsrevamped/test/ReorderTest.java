@@ -481,4 +481,32 @@ public class ReorderTest {
 			helper.assertTrue(c.isEmpty() && carried(g) == 0, "nothing left in Overflow or the carry");
 		});
 	}
+
+	/** A cycle of three items, each in the next one's full own chest, with only an Overflow chest as room, resolves. */
+	@GameTest(maxTicks = 6000)
+	public void threeItemsLockedInACycleResolve(GameTestHelper helper) {
+		floor(helper);
+		chest(helper, INPUT);
+		ChestBlockEntity a = chest(helper, A);
+		ChestBlockEntity b = chest(helper, B);
+		ChestBlockEntity c = chest(helper, C);
+		ChestBlockEntity d = chest(helper, D);
+		fill(a, Items.IRON_INGOT);
+		fill(b, Items.GOLD_INGOT);
+		fill(c, Items.COPPER_INGOT);
+		StorageCategories.Slot s = StorageCategories.classify(new ItemStack(Items.IRON_INGOT));
+		int ingots = StoragePlanData.code(s.cat(), s.sub());
+		CopperGolem g = planned(helper, Map.of(A, ingots, B, ingots, C, ingots, D, OVER));
+		GolemData data = GolemData.get(g);
+		data.storage.owners.put(helper.absolutePos(A).asLong(), new java.util.ArrayList<>(java.util.List.of("minecraft:copper_ingot")));
+		data.storage.owners.put(helper.absolutePos(B).asLong(), new java.util.ArrayList<>(java.util.List.of("minecraft:iron_ingot")));
+		data.storage.owners.put(helper.absolutePos(C).asLong(), new java.util.ArrayList<>(java.util.List.of("minecraft:gold_ingot")));
+		data.storage.rebalanceAt = Long.MAX_VALUE;
+		GolemData.save(g, data);
+		helper.succeedWhen(() -> {
+			helper.assertTrue(count(a, Items.COPPER_INGOT) == 27 * 64 && count(b, Items.IRON_INGOT) == 27 * 64 && count(c, Items.GOLD_INGOT) == 27 * 64,
+				"home: A copper " + count(a, Items.COPPER_INGOT) + ", B iron " + count(b, Items.IRON_INGOT) + ", C gold " + count(c, Items.GOLD_INGOT) + "; D " + total(d));
+			helper.assertTrue(d.isEmpty() && carried(g) == 0, "nothing left in Overflow or the carry");
+		});
+	}
 }

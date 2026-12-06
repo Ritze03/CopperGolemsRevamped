@@ -773,11 +773,17 @@ public final class StoragePlan {
 	 * The tier is chosen by classification first, room is only asked for the chests of a tier.
 	 */
 	public static List<Dest> targets(List<Dest> dests, ItemStack stack, GolemData data) {
+		return targets(dests, stack, data, null);
+	}
+
+	/** {@link #targets(List, ItemStack, GolemData)} never answering the chest at {@code skip} (null: none). */
+	public static List<Dest> targets(List<Dest> dests, ItemStack stack, GolemData data, @Nullable BlockPos skip) {
 		StorageCategories.Slot s = StorageCategories.classify(stack);
 		String key = itemKey(stack.getItem());
 		List<List<Dest>> tiers = new ArrayList<>();
 		for (int i = 0; i < TIERS; i++) tiers.add(new ArrayList<>());
 		for (Dest d : dests) {
+			if (skip != null && d.pos().equals(skip)) continue;
 			int t = tierOf(data.storage, d.pos(), s, key);
 			if (t >= 0) tiers.get(t).add(d);
 		}

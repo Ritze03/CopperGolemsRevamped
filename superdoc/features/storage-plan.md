@@ -256,11 +256,15 @@ exactly the earlier behaviour.
 shared or another item's own chest moves into iron's own chest when it has room. Moves only go to a strictly better tier, so
 nothing ping-pongs while the assignment stays the same (a re-balance that changes it can start new moves, as intended); the
 idle-only rule, the input's priority, the team claims and `reorderFrom` rules are unchanged.
-**Locked pair.** Two items sitting in each other's full own chests (the sub has no other room) would never move: a stack in another
-item's own chest whose own chest holds a stack of that item steps out to a spill or Overflow chest (the source chest itself does not
+**Locked items.** Items sitting in each other's full own chests (two, or a cycle of three or more; the sub has no other room)
+would never move: a stack in another item's own chest whose own chest is full and holds some other item steps out to a spill or Overflow chest (the source chest itself does not
 count as room: taking the stack frees a slot there), which frees a slot so the other item reaches its own chest, and the stack
-then drains back to its own chest. To keep that from ping-ponging, a stack in Overflow or a spill chest never moves into another
-item's own chest (tier 3). Test `itemsLockedInEachOthersChestsSwapThroughOverflow`.
+then drains back to its own chest. To keep that from ping-ponging, a stack in Overflow or a spill chest drains back only into tiers 0 to 2 of its sub-category
+(own chest, shared chest, free chest), never into another item's own chest (tier 3). Trade-off, intended: in a full hall Overflow
+drains back less (an Overflow stack whose only room is a foreign own chest stays in Overflow instead of re-locking that chest);
+nothing is lost, the stack just waits for room in its own chest. The lock test and the step-out targets are memoised per scan
+(`Reorder.Memo`), because `findSource` and `Reorder.count` ask for every stack. Tests `itemsLockedInEachOthersChestsSwapThroughOverflow`,
+`threeItemsLockedInACycleResolve`.
 
 **Upgrade.** A hall planned before this feature has no assignment: the first sync with the whole area loaded builds it from the
 measured stock, and from then on Reorder moves every item that sits in the wrong item's chest, a hall-wide reorder that takes a

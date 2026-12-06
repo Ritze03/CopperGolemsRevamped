@@ -37,6 +37,9 @@ final class Reorder {
 	/** Per-scan cache: the plan targets of an item type over all chests (the source chest is only removed when it is among them). */
 	static final class Memo {
 		final Map<Item, List<Dest>> full = new HashMap<>();
+		/** The lock rule per item key, and the step-out targets per item key and source chest (see sameSub). */
+		final Map<String, Boolean> locked = new HashMap<>();
+		final Map<String, List<Dest>> step = new HashMap<>();
 	}
 
 	/** The chest's plan code (chests not in the plan count as Overflow). */
@@ -97,15 +100,13 @@ final class Reorder {
 			if (rank != null) rank[0] = 1;
 			return t;
 		}
-		// Two items locked in each other's full own chests (the sub has no other room): the stack steps out to a spill or Overflow
-		// chest, which frees a slot for the other item to reach its own chest; the stack then drains back to its own chest. Steps
-		// out only when its own chest is blocked by the item this chest belongs to. Spill/Overflow stacks never go back into a
-		// foreign own chest (see rankedTargets), so nothing ping-pongs.
-		if (ts == 3 && lockedWith(dests, source, key, data, s)) {
+		// Items locked in each other's full own chests (two, or a cycle of three or more; the sub has no other room): the stack
+		// steps out to a spill or Overflow chest, which frees a slot so that some item reaches its own chest; the stack then drains
+		// back to its own chest. Steps out only when its own chest is full and holds another item. Spill/Overflow stacks never go
+		// back into a foreign own chest (see rankedTargets), so nothing ping-pongs. Both parts are memoised per scan.
+		if (ts == 3 && memo.locked.computeIfAbsent(key, k -> lockedOwn(dests, stack, key, data, s))) {
 			// the source itself is not a way out: taking the stack frees room there, which must not count
-			List<Dest> others = new java.util.ArrayList<>(dests);
-			others.removeIf(d -> d.pos().equals(source.pos()));
-			List<Dest> out = StoragePlan.targets(others, stack, data);
+			List<Dest> out = memo.step.computeIfAbsent(key + "@" + source.pos().asLong(), k -> StoragePlan.targets(dests, stack, data, source.pos()));
 			if (!out.isEmpty() && StoragePlan.tierOf(data.storage, out.get(0).pos(), s, key) > ts) {
 				if (rank != null) rank[0] = 1;
 				return out;
@@ -114,17 +115,15 @@ final class Reorder {
 		return List.of();
 	}
 
-	/** True when {@code source} belongs to one item alone and an own chest of {@code key} holds a stack of that item (a mutual lock). */
-	private static boolean lockedWith(List<Dest> dests, Dest source, String key, GolemData data, StorageCategories.Slot s) {
-		List<String> entries = data.storage.owners.get(source.pos().asLong());
-		if (entries == null || entries.size() != 1) return false;
-		String owner = entries.get(0);
+	/** True when an own chest of {@code key} has no room for {@code stack} and holds some other item (the item is locked out of its own chest). */
+	private static boolean lockedOwn(List<Dest> dests, ItemStack stack, String key, GolemData data, StorageCategories.Slot s) {
 		for (Dest d : dests) {
 			if (StoragePlan.tierOf(data.storage, d.pos(), s, key) != 0) continue;
 			Container c = d.container();
+			if (TransporterLogic.roomFor(c, stack, ChestSorterLogic.store(data, c)) > 0) continue;
 			for (int i = 0; i < c.getContainerSize(); i++) {
 				ItemStack st = c.getItem(i);
-				if (!st.isEmpty() && StoragePlan.itemKey(st.getItem()).equals(owner)) return true;
+				if (!st.isEmpty() && !st.is(stack.getItem())) return true;
 			}
 		}
 		return false;
