@@ -352,7 +352,9 @@ public class SmelterTest {
 		CopperGolem golem = base(helper, 6, c);
 		furnace(helper, new BlockPos(3, 1, 5), Blocks.FURNACE);
 		furnace(helper, new BlockPos(5, 1, 5), Blocks.FURNACE);
-		AbstractFurnaceBlockEntity high = furnace(helper, new BlockPos(1, 5, 5), Blocks.FURNACE);
+		// sealed off by a ceiling over the golem's half (extended reach does not pass floors); the sealed furnace sits on top of it
+		for (int x = 0; x < 8; x++) for (int z = 4; z < 8; z++) helper.setBlock(new BlockPos(x, 3, z), Blocks.STONE);
+		AbstractFurnaceBlockEntity high = furnace(helper, new BlockPos(1, 4, 5), Blocks.FURNACE);
 		c[0].setItem(0, new ItemStack(Items.IRON_ORE, 6));
 		addFuel(c[1], 64);
 		helper.succeedWhen(() -> {

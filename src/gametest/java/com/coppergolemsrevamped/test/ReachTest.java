@@ -113,9 +113,9 @@ public class ReachTest {
 		});
 	}
 
-	/** vReach 0 never takes a tall spot: a chest above a slab is never "reached" from below. */
+	/** A chest above a slab is never "reached" from below by the default (container) reach: the open-line rule blocks the floor. */
 	@GameTest(maxTicks = 400)
-	public void approachWithoutReachNeverUsesTallSpot(GameTestHelper helper) {
+	public void defaultApproachNeverReachesThroughASlab(GameTestHelper helper) {
 		floor(helper);
 		slab(helper);
 		helper.setBlock(new BlockPos(6, 4, 2), Blocks.CHEST);
@@ -127,7 +127,7 @@ public class ReachTest {
 			if (Interact.approach(helper.getLevel(), golem, target, st, 1.0)) arrived[0] = true;
 		});
 		helper.runAfterDelay(300, () -> {
-			helper.assertTrue(!arrived[0], "vReach 0 arrived at a chest above the slab");
+			helper.assertTrue(!arrived[0], "arrived at a chest above the slab");
 			helper.succeed();
 		});
 	}

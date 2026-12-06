@@ -123,7 +123,7 @@ Each rule has a test in `SmelterTest`.
 `evenSplitAcrossThreeFurnaces`, `atMostEightFurnacesAreUsed`, `typeSplitSmokerAndFurnace`,
 `unsmeltableItemsStayInTheInputChest`, `foreignInputIsNeverFought`, `fullOutputChestKeepsResultsAndKeepsFeeding`,
 `noFuelStillCollectsAndFeeds`, `noFurnacesAndMissingTargetsIdle`, `lavaBucketLeavesAnEmptyBucketInTheOutput`,
-`unreachableFurnaceIsGivenUp` (furnace 4 blocks above the floor), `frozenSmelterDoesNothing`, `phasesRunInCycleOrder`,
+`unreachableFurnaceIsGivenUp` (furnace sealed off on top of a ceiling; with the extended reach a furnace merely high up is reachable), `frozenSmelterDoesNothing`, `phasesRunInCycleOrder`,
 `earlyOutput`, `inputNeverExceedsBatch`, `blastFurnaceAndFurnaceSplit` (ore reaches the blast furnace, beef never does),
 `blastFurnaceAloneWorksEndToEnd`.
 Result slots: `inventoryTabLayout` (buffers row 3 cols 0..7, take-only XP at (3,8), take-only results at row 4 cols 3..5,
