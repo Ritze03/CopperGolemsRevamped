@@ -211,6 +211,96 @@ public class StoragePlanTest {
 		helper.succeed();
 	}
 
+	/**
+	 * The user's wall hall: 14 blocks (6 wide x 3 high, double chests along z) in a line along z, alternating 1 and 3 wide
+	 * aisles, the input in a 3-wide aisle between S1 and N1, below them. Both blocks are equally near (a real tie, both
+	 * halves of the double chests measured), the tie goes to the larger z (S1). Normal walks S1..S4, jumps to N1, N1..N10;
+	 * Reversed N1..N10, then S1..S4. Categories stay contiguous either way.
+	 */
+	@GameTest
+	public void directionReversesTheWalkOfAWallHall(GameTestHelper helper) {
+		List<Chest> chests = new ArrayList<>();
+		Map<Integer, String> label = new HashMap<>(); // z of the block's low end -> name
+		int z = 14; // S1 occupies z 14..15
+		for (int k = 1; k <= 4; k++) {
+			label.put(z, "S" + k);
+			for (int y = 0; y < 3; y++) for (int x = 0; x < 6; x++) chests.add(new Chest(new BlockPos(100 + x, 64 + y, z), new BlockPos(100 + x, 64 + y, z + 1)));
+			z += 2 + (k % 2 == 1 ? 1 : 3); // aisles S1-S2 1, S2-S3 3, S3-S4 1
+		}
+		z = 9; // N1 occupies z 9..10
+		for (int k = 1; k <= 10; k++) {
+			label.put(z, "N" + k);
+			for (int y = 0; y < 3; y++) for (int x = 0; x < 6; x++) chests.add(new Chest(new BlockPos(100 + x, 64 + y, z), new BlockPos(100 + x, 64 + y, z + 1)));
+			z -= 2 + (k % 2 == 1 ? 1 : 3); // aisles N1-N2 1, N2-N3 3, ...
+		}
+		BlockPos input = new BlockPos(102, 56, 12);
+		String normal = "S1 S2 S3 S4 N1 N2 N3 N4 N5 N6 N7 N8 N9 N10", reversed = "N1 N2 N3 N4 N5 N6 N7 N8 N9 N10 S1 S2 S3 S4";
+		for (StoragePlanData.Direction dir : StoragePlanData.Direction.values()) for (FillOrder order : FillOrder.values()) {
+			List<Block> blocks = StorageBlocks.detect(chests, input, order, dir);
+			StringBuilder sb = new StringBuilder();
+			for (Block b : blocks) {
+				int minZ = Integer.MAX_VALUE;
+				for (BlockPos c : b.chests()) minZ = Math.min(minZ, c.getZ());
+				sb.append(sb.length() == 0 ? "" : " ").append(label.get(minZ));
+			}
+			helper.assertTrue(sb.toString().equals(dir == StoragePlanData.Direction.NORMAL ? normal : reversed), dir + "/" + order + ": walk " + sb);
+			int restarts = 0;
+			for (Block b : blocks) if (b.restart()) restarts++;
+			helper.assertTrue(restarts == 1, dir + ": one jump back, " + restarts);
+			float[] ones = new float[13];
+			java.util.Arrays.fill(ones, 1f);
+			StoragePlanner.Result r = StoragePlanner.plan(blocks, Map.of(), StoragePlanner.weights(ones, null), 0.1, true);
+			List<Set<Integer>> cats = new ArrayList<>(); // per walk position
+			for (int i = 0; i < blocks.size(); i++) cats.add(new HashSet<>());
+			for (int i = 0; i < blocks.size(); i++) for (BlockPos c : blocks.get(i).chests()) cats.get(i).add(StoragePlanData.catOf(r.plan().get(c.asLong())));
+			for (int cat = 0; cat < 13; cat++) {
+				int lo = -1, hi = -1;
+				for (int i = 0; i < cats.size(); i++) if (cats.get(i).contains(cat)) {
+					if (lo < 0) lo = i;
+					hi = i;
+				}
+				for (int i = lo; i >= 0 && i <= hi; i++) helper.assertTrue(cats.get(i).contains(cat), dir + ": " + StorageCategories.catName(cat) + " is split, " + cats);
+			}
+			helper.assertTrue(cats.get(0).contains(StorageCategories.ORDER[0]), dir + ": Ores & metals in the first block, " + cats.get(0));
+		}
+		helper.succeed();
+	}
+
+	/** An input at one end of the hall has no jump back: Reversed fills from the far end towards the input. */
+	@GameTest
+	public void reversedWithoutAJumpBackStartsAtTheFarEnd(GameTestHelper helper) {
+		List<Chest> chests = hall(4); // blocks at z 100, 102, 104, 106
+		BlockPos input = new BlockPos(98, 64, 99);
+		List<Block> normal = StorageBlocks.detect(chests, input, FillOrder.ROWS, StoragePlanData.Direction.NORMAL);
+		List<Block> rev = StorageBlocks.detect(chests, input, FillOrder.ROWS, StoragePlanData.Direction.REVERSED);
+		for (int i = 0; i < 4; i++) {
+			helper.assertTrue(normal.get(i).chests().get(0).getZ() == 100 + 2 * i, "normal walks away from the input");
+			helper.assertTrue(rev.get(i).chests().get(0).getZ() == 106 - 2 * i, "reversed walks back from the far end, step " + i);
+			helper.assertTrue(!rev.get(i).restart(), "no jump back");
+		}
+		helper.succeed();
+	}
+
+	@GameTest
+	public void directionIsSavedAndMissingMeansNormal(GameTestHelper helper) {
+		helper.assertTrue(new GolemData().storage.direction == StoragePlanData.Direction.NORMAL, "default");
+		GolemData d = new GolemData();
+		d.storage.direction = StoragePlanData.Direction.REVERSED;
+		helper.assertTrue(roundTrip(d).storage.direction == StoragePlanData.Direction.REVERSED, "round trip");
+		helper.assertTrue(d.storage.copy().direction == StoragePlanData.Direction.REVERSED, "copy");
+		CompoundTag t = new CompoundTag();
+		CompoundTag st = new CompoundTag();
+		st.putString("fill_order", "columns");
+		t.put("storage_plan", st);
+		helper.assertTrue(GolemData.CODEC.parse(NbtOps.INSTANCE, t).getOrThrow().storage.direction == StoragePlanData.Direction.NORMAL, "a save without the field reads Normal");
+		CompoundTag bad = new CompoundTag();
+		CompoundTag st2 = new CompoundTag();
+		st2.putString("direction", "sideways");
+		bad.put("storage_plan", st2);
+		helper.assertTrue(GolemData.CODEC.parse(NbtOps.INSTANCE, bad).getOrThrow().storage.direction == StoragePlanData.Direction.NORMAL, "an unknown value reads Normal");
+		helper.succeed();
+	}
+
 	// -- plan -------------------------------------------------------------------------------------------------------
 
 	private static StoragePlanner.Result plan(List<Chest> chests, Map<Long, Integer> painted, double spare, boolean even) {

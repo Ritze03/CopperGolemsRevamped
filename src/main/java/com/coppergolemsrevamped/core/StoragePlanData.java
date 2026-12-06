@@ -43,6 +43,22 @@ public final class StoragePlanData {
 		}
 	}
 
+	/** Which side of the input the walk over the blocks takes first (see {@code StorageBlocks:detect}). */
+	public enum Direction {
+		NORMAL("normal"), REVERSED("reversed");
+
+		public final String id;
+
+		Direction(String id) {
+			this.id = id;
+		}
+
+		public static Direction parse(String id) {
+			for (Direction d : values()) if (d.id.equals(id)) return d;
+			return NORMAL;
+		}
+	}
+
 	public static int code(int cat, int sub) {
 		return cat << 8 | sub;
 	}
@@ -73,6 +89,7 @@ public final class StoragePlanData {
 	/** Painted chests: position to category (never a sub-category: the golem assigns those). */
 	public Map<Long, Integer> painted = new LinkedHashMap<>();
 	public FillOrder fillOrder = FillOrder.ROWS;
+	public Direction direction = Direction.NORMAL;
 	/** Fraction of the chests kept free (0, 0.1 or 0.2). */
 	public float spare = 0.1f;
 	/** Even sorting: a category ends on a full row (column). Default on. */
@@ -99,6 +116,7 @@ public final class StoragePlanData {
 		c.plan = new LinkedHashMap<>(plan);
 		c.painted = new LinkedHashMap<>(painted);
 		c.fillOrder = fillOrder;
+		c.direction = direction;
 		c.spare = spare;
 		c.even = even;
 		c.multipliers = multipliers.clone();
@@ -247,12 +265,14 @@ public final class StoragePlanData {
 		}),
 		LONGS.lenientOptionalFieldOf("anchor").forGetter(d -> java.util.Optional.ofNullable(d.anchor)),
 		LONGS.lenientOptionalFieldOf("fresh", new long[0]).forGetter(d -> d.fresh.stream().mapToLong(Long::longValue).toArray()),
-		Codec.INT.lenientOptionalFieldOf("table", 0).forGetter(d -> tableSignature())
-	).apply(i, (p, q, fo, sp, ev, mu, sl, an, fr, table) -> {
+		Codec.INT.lenientOptionalFieldOf("table", 0).forGetter(d -> tableSignature()),
+		Codec.STRING.lenientOptionalFieldOf("direction", Direction.NORMAL.id).forGetter(d -> d.direction.id)
+	).apply(i, (p, q, fo, sp, ev, mu, sl, an, fr, table, dir) -> {
 		StoragePlanData d = new StoragePlanData();
 		d.plan.putAll(p);
 		d.painted.putAll(q);
 		d.fillOrder = FillOrder.parse(fo);
+		d.direction = Direction.parse(dir);
 		d.spare = sp >= 0f && sp <= 0.5f ? sp : 0.1f;
 		d.even = ev;
 		for (int k = 0; k < CATEGORIES && k < mu.size(); k++) if (mu.get(k) > 0f) d.multipliers[k] = mu.get(k);

@@ -295,7 +295,7 @@ final class StorageMenu {
 				}));
 		} else {
 			set(cells, 0, 4, icon(item(Items.COMPARATOR, name("Plan settings", ChatFormatting.WHITE),
-				lore("Fill order, spare chests, category sizes", "Each change re-plans the hall"), page == Page.SETTINGS, 1),
+				lore("Fill order, direction, spare chests, category sizes", "Each change re-plans the hall"), page == Page.SETTINGS, 1),
 				(p, b) -> go(Page.SETTINGS)));
 		}
 		boolean even = data.storage.even;
@@ -601,6 +601,12 @@ final class StorageMenu {
 		set(cells, 2, 3, icon(item(rows ? Items.OAK_SLAB : Items.LADDER, name("Fill order: " + (rows ? "rows" : "columns"), ChatFormatting.WHITE),
 			lore("The order the chests of a block are filled", "Click to switch; this re-plans the hall"), false, 1), (p, b) -> {
 				if (!StoragePlan.setFillOrder(level(), m.golem(), rows ? FillOrder.COLUMNS : FillOrder.ROWS)) notLoaded(p);
+				refresh();
+			}));
+		boolean rev = sd.direction == StoragePlanData.Direction.REVERSED;
+		set(cells, 2, 4, icon(item(rev ? Items.ARROW : Items.SPECTRAL_ARROW, name("Direction: " + (rev ? "reversed" : "normal"), ChatFormatting.WHITE),
+			lore("Which side of the input the hall is filled first", "Reversed: the other side first (or from the far end)", "Click to switch; this re-plans the hall"), rev, 1), (p, b) -> {
+				if (!StoragePlan.setDirection(level(), m.golem(), rev ? StoragePlanData.Direction.NORMAL : StoragePlanData.Direction.REVERSED)) notLoaded(p);
 				refresh();
 			}));
 		int pct = Math.round(sd.spare * 100);

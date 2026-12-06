@@ -59,8 +59,9 @@ stay Overflow. The "added" subs came from the QC round, to keep common survival 
 
 `ChestSorterLogic:destinations` gives the chests and barrels of the area (loaded chunks, a double chest once, the input
 chest excluded). Chests that touch by a face (6 neighbours, up and down included; both halves of a double chest count) form
-one **block**. Aisles, pillars and walls split blocks. Blocks are ordered as a **walk**: block 0 is the block whose nearest
-chest is nearest the input chest (ties by reading order); each next block is the unvisited block nearest the *current* one
+one **block**. Aisles, pillars and walls split blocks. Blocks are ordered as a **walk**: block 0 is the block nearest the input
+chest (distance from the input to the block's bounding box, both halves of double chests included, so ties are real ties; a
+tie goes to the block with the larger min z, then the larger min x); each next block is the unvisited block nearest the *current* one
 (gap between the bounding boxes; ties: nearer the input, then reading order). A block that lies nearer to an earlier
 block than to the one before it is a jump back (`Block:restart`), e.g. the other side of an input standing in the middle of
 the hall; the planner keeps categories from running across it (Plan, step 4). The input chest is never in a block.
@@ -70,6 +71,19 @@ alternates between both sides, so categories that are contiguous in plan order w
 on both sides of Stone). The walk keeps consecutive blocks physical neighbours (`StoragePlanTest:midHallInputKeepsCategoriesContiguousInTheWorld`).
 An existing plan keeps its chests; only the block order (overview, packing on the next re-plan) changes, so a hall
 planned with the old order needs a **Re-plan** to become contiguous.
+**Direction** (setting `direction` in `StoragePlanData`, Normal default; `StorageBlocks:detect` with `Direction`): Normal starts the
+walk as above. **Reversed** takes the other way first: it starts the walk at the first `restart` block of the Normal walk, i.e.
+the nearest block on the far side of an input in the middle of the hall, and runs it from there (the blocks of Normal's first
+segment come last, after a jump back). If the Normal walk has no jump back (input at one end) Reversed starts at the block
+the Normal walk ends with (the far end) and walks back towards the input. Fill order inside a block is unaffected.
+Why: user, "But yeah, add an option to reverse the order", after the hall's walk (14 wall blocks along a line, input in an
+aisle between the 4th-last south block and the north side) started at the short south side: Normal reads Tools & weapons,
+Food, Tools & weapons, Ores & metals | Stone ... Overflow from the south end; Reversed gives N1..N10 first (Ores & metals at the
+block nearest the input, going north) and the rest on the south blocks (`StoragePlanTest:directionReversesTheWalkOfAWallHall`).
+Why this rule: "the other side first" is what the user asked for; for an input at one end there is no other side, and filling from
+the far end is the only distinct generic order. Like fill order, a change goes through `StoragePlan:setDirection`, which stores
+it, bumps `revision` and re-plans at once. Supporters share the leader's `StoragePlanData` (the same object), so they follow it.
+Layout slots hold only plan + painted, not settings.
 A block has a bounding size `w` (along its longer horizontal axis), `h`, `d` and its chests in **fill order**:
 
 - `rows` (default): top layer first (y descending), then along the longer horizontal axis starting at the end nearer the
@@ -136,7 +150,7 @@ Rows order: top layer first, then by *face* (the depth position, nearest the inp
 
 ### Layout slots and settings
 
-`StoragePlanData`: `plan`, `painted`, `fillOrder`, `spare`, `even`, `multipliers[13]`, three layout `slots` (each a copy of plan +
+`StoragePlanData`: `plan`, `painted`, `fillOrder`, `direction`, `spare`, `even`, `multipliers[13]`, three layout `slots` (each a copy of plan +
 painted, `saveSlot(i)`, `loadSlot(i)`, `slotUsed(i)`, `clearSlot(i)`). Data only; the menu is described in [storage-menu.md](storage-menu.md). Saved compactly (positions as a long array, values as an int array, only used slots) with a fingerprint of the category table (`StorageCategories:signature`) and the input/area anchor; a plan with out-of-range codes or from another table is dropped on load (settings stay), so table edits never remap silently. Loading a slot
 into an area that changed is reconciled by growth/shrink on the next decision. Leaving the Chest Sorter profession clears
 the plan, painted chests and remembered items (`GolemService:changeProfession`); slots are kept.
@@ -216,7 +230,7 @@ StoragePlan.countPresent(ServerLevel, CopperGolem, Collection<BlockPos>) -> int 
 StoragePlan.invalidate(CopperGolem)                                              // drops the cached View and misplaced count
 StoragePlan.misplacedStacks(ServerLevel, CopperGolem) -> int
 StoragePlan.canonical(ServerLevel, CopperGolem, BlockPos) -> BlockPos            // the listed half of a chest, null if not in the area
-StoragePlan.setFillOrder / setSpare / setEven / setMultiplier(ServerLevel, CopperGolem, ...) -> boolean   // store the setting and replan (false: replan refused, setting stored)
+StoragePlan.setFillOrder / setDirection / setSpare / setEven / setMultiplier(ServerLevel, CopperGolem, ...) -> boolean   // store the setting and replan (false: replan refused, setting stored)
 View.find(BlockPos) -> ChestView                                                  // by listed position
 StorageCategories.ALL / OVERFLOW / classify(ItemStack) -> Slot(cat, sub) / catName(cat) / subName(cat, sub) / color(cat) -> DyeColor
 GolemData.storage : StoragePlanData                                              // settings, slots (see above)

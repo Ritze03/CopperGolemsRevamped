@@ -232,7 +232,7 @@ public final class StoragePlan {
 		Map<Long, Dest> at = new HashMap<>();
 		for (Dest d : dests) at.put(d.pos().asLong(), d);
 		List<BlockView> blocks = new ArrayList<>();
-		List<Block> detected = StorageBlocks.detect(chestsOf(level, dests, p -> ChestSorterLogic.otherHalf(level, p)), in, sd.fillOrder);
+		List<Block> detected = StorageBlocks.detect(chestsOf(level, dests, p -> ChestSorterLogic.otherHalf(level, p)), in, sd.fillOrder, sd.direction);
 		int fresh = 0;
 		int[] perSub = new int[StorageCategories.FLAT_COUNT];
 		for (int b = 0; b < detected.size(); b++) {
@@ -367,6 +367,16 @@ public final class StoragePlan {
 		GolemData data = GolemData.get(golem);
 		if (!SorterTeam.canEdit(golem, data)) return false;
 		data.storage.fillOrder = order;
+		data.storage.revision++;
+		GolemData.save(golem, data);
+		return replan(level, golem);
+	}
+
+	/** Sets the walk direction and re-plans (false: the re-plan was refused, see {@link #replan}; the setting is stored anyway). */
+	public static boolean setDirection(ServerLevel level, CopperGolem golem, StoragePlanData.Direction direction) {
+		GolemData data = GolemData.get(golem);
+		if (!SorterTeam.canEdit(golem, data)) return false;
+		data.storage.direction = direction;
 		data.storage.revision++;
 		GolemData.save(golem, data);
 		return replan(level, golem);
@@ -579,7 +589,7 @@ public final class StoragePlan {
 
 	/** Plans into {@code sd} (the golem's own data, or a copy for {@link #preview}); {@code data} gives the anchor. */
 	private static void planInto(ServerLevel level, GolemData data, StoragePlanData sd, BlockPos input, List<Dest> dests, Function<BlockPos, BlockPos> otherHalf) {
-		List<Block> blocks = StorageBlocks.detect(chestsOf(level, dests, otherHalf), input, sd.fillOrder);
+		List<Block> blocks = StorageBlocks.detect(chestsOf(level, dests, otherHalf), input, sd.fillOrder, sd.direction);
 		Set<Long> present = new HashSet<>();
 		for (Dest d : dests) present.add(d.pos().asLong());
 		sd.painted.keySet().retainAll(present);
@@ -598,7 +608,7 @@ public final class StoragePlan {
 	private static void shrink(ServerLevel level, GolemData data, BlockPos input, List<Dest> dests, Map<Integer, Set<Integer>> lost,
 		Map<Integer, Integer> goneCount, Function<BlockPos, BlockPos> otherHalf) {
 		StoragePlanData sd = data.storage;
-		List<Block> blocks = StorageBlocks.detect(chestsOf(level, dests, otherHalf), input, sd.fillOrder);
+		List<Block> blocks = StorageBlocks.detect(chestsOf(level, dests, otherHalf), input, sd.fillOrder, sd.direction);
 		List<BlockPos> order = new ArrayList<>();
 		for (Block b : blocks) order.addAll(b.chests());
 		for (BlockPos p : order) if (sd.plan.putIfAbsent(p.asLong(), StoragePlanData.code(StorageCategories.OVERFLOW, 0)) == null) sd.fresh.add(p.asLong());
@@ -640,7 +650,7 @@ public final class StoragePlan {
 	 */
 	private static void reassign(ServerLevel level, GolemData data, BlockPos input, List<Dest> dests, Map<Integer, Integer> need, Function<BlockPos, BlockPos> otherHalf) {
 		StoragePlanData sd = data.storage;
-		List<Block> blocks = StorageBlocks.detect(chestsOf(level, dests, otherHalf), input, sd.fillOrder);
+		List<Block> blocks = StorageBlocks.detect(chestsOf(level, dests, otherHalf), input, sd.fillOrder, sd.direction);
 		List<BlockPos> order = new ArrayList<>();
 		for (Block b : blocks) order.addAll(b.chests());
 		for (BlockPos p : order) if (sd.plan.putIfAbsent(p.asLong(), StoragePlanData.code(StorageCategories.OVERFLOW, 0)) == null) sd.fresh.add(p.asLong());

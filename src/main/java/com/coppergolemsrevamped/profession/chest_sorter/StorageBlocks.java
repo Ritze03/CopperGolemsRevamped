@@ -1,5 +1,6 @@
 package com.coppergolemsrevamped.profession.chest_sorter;
 
+import com.coppergolemsrevamped.core.StoragePlanData.Direction;
 import com.coppergolemsrevamped.core.StoragePlanData.FillOrder;
 
 import java.util.ArrayList;
@@ -55,6 +56,16 @@ public final class StorageBlocks {
 	 * @param input the input chest (blocks nearest to it come first, chests nearer to it are filled first)
 	 */
 	public static List<Block> detect(List<Chest> chests, BlockPos input, FillOrder order) {
+		return detect(chests, input, order, Direction.NORMAL);
+	}
+
+	/**
+	 * @param direction NORMAL: the walk starts at the block nearest the input. REVERSED: it starts elsewhere, see
+	 *        superdoc/features/storage-plan.md, Direction: at the first block after the jump back of the normal walk (the
+	 *        other side of an input in the middle of the hall), or, when the normal walk has no jump back, at the block
+	 *        the normal walk ends with (the far end), so the hall is filled from the far end towards the input.
+	 */
+	public static List<Block> detect(List<Chest> chests, BlockPos input, FillOrder order, Direction direction) {
 		int n = chests.size();
 		Map<Long, Integer> cell = new HashMap<>();
 		for (int i = 0; i < n; i++) {
@@ -81,23 +92,48 @@ public final class StorageBlocks {
 		groupList.sort(Comparator.comparing(g -> g.get(0)));
 		int m = groupList.size();
 		int[][] box = new int[m][];
-		double[] toInput = new double[m];
+		long[] toInput = new long[m];
 		for (int k = 0; k < m; k++) {
 			box[k] = bounds(chests, groupList.get(k));
-			toInput[k] = nearest(chests, groupList.get(k), input);
+			toInput[k] = gap(box[k], new int[] {input.getX(), input.getY(), input.getZ(), input.getX(), input.getY(), input.getZ()});
 		}
+		List<Block> out = walk(chests, groupList, box, toInput, input, order, -1);
+		if (direction == Direction.REVERSED && m > 1) {
+			int start = out.size() - 1;
+			for (int i = 0; i < out.size(); i++) if (out.get(i).restart()) {
+				start = i;
+				break;
+			}
+			// the group of the chosen block: found by its first chest (every chest belongs to exactly one group)
+			BlockPos first = out.get(start).chests().get(0);
+			int g = -1;
+			for (int k = 0; k < m && g < 0; k++) for (int i : groupList.get(k)) if (chests.get(i).pos().equals(first) || first.equals(chests.get(i).other())) g = k;
+			out = walk(chests, groupList, box, toInput, input, order, g);
+		}
+		return out;
+	}
+
+	/** The walk over the groups; {@code forced} >= 0 starts at that group, else at the block nearest the input. */
+	private static List<Block> walk(List<Chest> chests, List<List<Integer>> groupList, int[][] box, long[] toInput, BlockPos input, FillOrder order, int forced) {
+		int m = groupList.size();
 		boolean[] used = new boolean[m];
 		List<Block> out = new ArrayList<>();
 		int cur = -1;
 		for (int step = 0; step < m; step++) {
 			int best = -1;
-			for (int k = 0; k < m; k++) {
+			if (step == 0 && forced >= 0) best = forced;
+			else for (int k = 0; k < m; k++) {
 				if (used[k]) continue;
 				if (best < 0) {
 					best = k;
 					continue;
 				}
-				long gk = cur < 0 ? 0 : gap(box[cur], box[k]), gb = cur < 0 ? 0 : gap(box[cur], box[best]);
+				if (cur < 0) {
+					// the start: nearest the input; a real tie goes to the block with the larger min z, then larger min x
+					if (toInput[k] < toInput[best] || toInput[k] == toInput[best] && (box[k][2] > box[best][2] || box[k][2] == box[best][2] && box[k][0] > box[best][0])) best = k;
+					continue;
+				}
+				long gk = gap(box[cur], box[k]), gb = gap(box[cur], box[best]);
 				if (gk < gb || gk == gb && toInput[k] < toInput[best]) best = k;
 			}
 			long bestGap = cur < 0 ? 0 : gap(box[cur], box[best]);
@@ -138,12 +174,6 @@ public final class StorageBlocks {
 
 	private static List<BlockPos> cells(Chest c) {
 		return c.other() == null ? List.of(c.pos()) : List.of(c.pos(), c.other());
-	}
-
-	private static double nearest(List<Chest> chests, List<Integer> g, BlockPos input) {
-		double best = Double.MAX_VALUE;
-		for (int i : g) best = Math.min(best, chests.get(i).pos().distSqr(input));
-		return best;
 	}
 
 	private static Block block(List<Chest> chests, List<Integer> g, BlockPos input, FillOrder order) {

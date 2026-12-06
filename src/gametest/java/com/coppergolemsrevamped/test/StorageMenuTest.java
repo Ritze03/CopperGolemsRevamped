@@ -225,6 +225,20 @@ public class StorageMenuTest {
 	}
 
 	@GameTest
+	public void directionToggleOnTheSettingsPage(GameTestHelper helper) {
+		CopperGolem g = hall(helper);
+		ServerPlayer p = player(helper, g);
+		GolemMenu menu = open(helper, g, p);
+		helper.assertTrue(GolemData.get(g).storage.direction == StoragePlanData.Direction.NORMAL, "normal by default");
+		click(menu, p, 0, 4, 0, PICKUP); // Plan settings
+		helper.assertTrue(name(at(menu, 2, 4)).contains("normal"), "the button shows normal");
+		click(menu, p, 2, 4, 0, PICKUP);
+		helper.assertTrue(GolemData.get(g).storage.direction == StoragePlanData.Direction.REVERSED, "toggle reversed the direction");
+		helper.assertTrue(name(at(menu, 2, 4)).contains("reversed"), "the button shows reversed");
+		helper.succeed();
+	}
+
+	@GameTest
 	public void replanComparesThenKeepsOrApplies(GameTestHelper helper) {
 		CopperGolem g = hall(helper);
 		ServerPlayer p = player(helper, g);
