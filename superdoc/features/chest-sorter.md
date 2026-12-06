@@ -209,10 +209,17 @@ left) walks to a chest whose contents are not in canonical order and sorts it in
 `Mode.SORT`, `sortHere`; the order is `ChestContents`). Canonical order: stacks of the identical item (same item and same
 components) merged up to the max stack size, slots ordered by the numeric registry id of the item ascending
 (`BuiltInRegistries.ITEM.getId`, "lowest item ID first"; alphabetical by namespaced id would be the alternative), ties by the
-components' hash, then count descending, empty slots last. A double chest is one 54-slot container, sorted as one. Nothing leaves
+variant's first occurrence in the chest (stable across restarts; a hash of the components is not, and would make every chest with damaged tools, potions or named items look unsorted after each restart), then count descending, empty slots last. Re-sorting a sorted chest changes nothing. A chest that would need more slots than it has (oversized stacks) is left alone. A double chest is one 54-slot container, sorted as one. Nothing leaves
 the chest, so no item can be lost. The golem approaches and opens the chest like any other visit (lid animation).
-- **Cheap check**: round robin from a per-golem cursor, at most `SORT_BUDGET` (128) chests per tick; a whole pass that finds
-  everything in order rests `SORT_REST` (200) ticks, so a 504-chest hall is never rescanned every tick.
+- **Cheap check**: round robin from a per-golem cursor, at most `SORT_BUDGET` (128) chests per look. A look that finds nothing
+  leaves the golem at the input for the normal retry wait (`RETRY_TICKS` = 40) before the next batch, so a 504-chest hall takes four
+  batches (about 160 ticks). A whole pass that finds everything in order rests `SORT_REST` (200) ticks, so a clean hall is not rescanned every
+  tick. During an unfinished pass `Reorder:findSource` is not run (it is the costlier scan), so in a clean hall a reorder need can wait
+  up to about one pass plus the rest (roughly 18 s) before it is noticed; the input still has priority at every cycle.
+- **Arrival**: the chest must still be a chest or barrel of the area (`usable` destinations, as `deliver`); a block replaced since (furnace,
+  hopper, dropper) is never touched, because `setItem` would bypass `canPlaceItem`.
+- **Live hall migration**: the first re-balance after this version shrinks over-allocated own chests (storage-plan.md, Consolidation), so a
+  hall reshuffles once, and every chest then gets one sort trip.
 - **Teams**: the chest is claimed (`SorterTeam:claim`, 200 ticks) like a reorder source, and claimed chests are skipped, so two
   golems never sort the same chest; supporters sort too (they share the leader's plan).
 - **Keep layout**: off when Keep layout (taking or storing) is on, because sorting rearranges slots and would destroy a human's layout. There is no

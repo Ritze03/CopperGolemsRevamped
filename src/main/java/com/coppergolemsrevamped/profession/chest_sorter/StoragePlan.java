@@ -483,10 +483,12 @@ public final class StoragePlan {
 	 */
 	public static void rebalance(ServerLevel level, StoragePlanData sd, BlockPos input, List<Dest> dests, long now, List<ItemStack> carried) {
 		Set<Long> present = new HashSet<>();
+		Map<Long, Container> containers = new HashMap<>();
 		double slots = 0;
 		List<Container> all = new ArrayList<>();
 		for (Dest d : dests) {
 			present.add(d.pos().asLong());
+			containers.put(d.pos().asLong(), d.container());
 			all.add(d.container());
 			slots += d.container().getContainerSize();
 		}
@@ -514,7 +516,11 @@ public final class StoragePlan {
 		}
 		Map<Long, List<String>> next = new LinkedHashMap<>();
 		for (Map.Entry<Integer, List<Long>> e : bySub.entrySet()) {
-			next.putAll(ItemAssign.assign(e.getValue(), items.getOrDefault(e.getKey(), List.of()), sd.owners));
+			next.putAll(ItemAssign.assign(e.getValue(), items.getOrDefault(e.getKey(), List.of()), sd.owners, (c, k) -> {
+				Container ch = containers.get(c);
+				net.minecraft.world.item.Item it = net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(net.minecraft.resources.Identifier.parse(k));
+				return ch == null ? 0 : ChestContents.count(ch, it);
+			}));
 		}
 		sd.rebalanceAt = now;
 		if (!next.equals(sd.owners)) {

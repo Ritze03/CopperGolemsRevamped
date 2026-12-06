@@ -16,6 +16,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.Container;
@@ -205,5 +211,159 @@ public class ConsolidateTest {
 			helper.assertTrue(stoneStacks == 2 && a.getItem(1).getCount() == 16, "stone merged to 64 + 16");
 			for (int i = 0; i < c.getContainerSize(); i++) helper.assertTrue(ItemStack.matches(before.get(i), c.getItem(i)), "the sorted chest C was changed at slot " + i);
 		});
+	}
+
+	// -- content sorting gaps ----------------------------------------------------------------------------------------
+
+	private static ItemStack named(Item item, int count, String name) {
+		ItemStack st = new ItemStack(item, count);
+		st.set(DataComponents.CUSTOM_NAME, Component.literal(name));
+		return st;
+	}
+
+	/** Merging respects components, unstackables stay apart, the order is by first occurrence of a variant (no hash), and sorting twice changes nothing. */
+	@GameTest
+	public void contentSortKeepsVariantsApartAndIsIdempotent(GameTestHelper helper) {
+		SimpleContainer c = new SimpleContainer(27);
+		c.setItem(0, named(Items.PAPER, 30, "b"));
+		c.setItem(1, new ItemStack(Items.DIAMOND_PICKAXE));
+		c.setItem(2, named(Items.PAPER, 40, "a"));
+		c.setItem(3, new ItemStack(Items.DIAMOND_PICKAXE));
+		c.setItem(4, named(Items.PAPER, 20, "b"));
+		c.setItem(5, named(Items.SHULKER_BOX, 1, "x"));
+		c.setItem(6, named(Items.SHULKER_BOX, 1, "y"));
+		c.setItem(7, new ItemStack(Items.STONE, 3));
+		helper.assertTrue(ChestContents.sort(c), "an unsorted chest is changed");
+		helper.assertTrue(c.getItem(0).is(Items.STONE), "stone (lowest id) first");
+		int paperB = 0;
+		int paperA = 0;
+		int picks = 0;
+		int shulkers = 0;
+		boolean bBeforeA = false;
+		for (int i = 0; i < 27; i++) {
+			ItemStack st = c.getItem(i);
+			if (st.is(Items.PAPER) && "b".equals(st.getHoverName().getString())) {
+				paperB += st.getCount();
+				bBeforeA = paperA == 0;
+			}
+			if (st.is(Items.PAPER) && "a".equals(st.getHoverName().getString())) paperA += st.getCount();
+			if (st.is(Items.DIAMOND_PICKAXE)) picks++;
+			if (st.is(Items.SHULKER_BOX)) shulkers++;
+		}
+		helper.assertTrue(paperB == 50 && paperA == 40 && picks == 2 && shulkers == 2, "components kept apart: b " + paperB + ", a " + paperA + ", picks " + picks + ", shulkers " + shulkers);
+		helper.assertTrue(bBeforeA, "the variant seen first stays first");
+		helper.assertTrue(ChestContents.sorted(c) && !ChestContents.sort(c), "sorting a sorted chest is a no-op");
+		helper.succeed();
+	}
+
+	/** A chest whose merged stacks would need more slots than it has (oversized stacks) is never touched. */
+	@GameTest
+	public void contentSortSkipsOversizedStacks(GameTestHelper helper) {
+		SimpleContainer c = new SimpleContainer(27) { // lets stacks above their max size in (a modded chest)
+			@Override
+			public int getMaxStackSize(ItemStack st) {
+				return 99;
+			}
+		};
+		for (int i = 0; i < 27; i++) c.setItem(i, new ItemStack(Items.STONE, 99));
+		helper.assertTrue(ChestContents.sorted(c) && !ChestContents.sort(c), "left alone");
+		helper.assertTrue(c.getItem(0).getCount() == 99 && c.getItem(26).getCount() == 99, "unchanged");
+		helper.succeed();
+	}
+
+	/** A double chest is sorted as one 54-slot container. */
+	@GameTest(maxTicks = 800)
+	public void idleGolemSortsADoubleChestAsOne(GameTestHelper helper) {
+		floor(helper);
+		chest(helper, INPUT);
+		BlockPos right = new BlockPos(3, 1, 1); // the LEFT half connects clockwise (east for a north-facing chest)
+		BlockPos left = new BlockPos(4, 1, 1);
+		helper.setBlock(right, Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.NORTH).setValue(ChestBlock.TYPE, ChestType.LEFT));
+		helper.setBlock(left, Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.NORTH).setValue(ChestBlock.TYPE, ChestType.RIGHT));
+		Container both = com.coppergolemsrevamped.profession.transporter.TransporterLogic.containerAt(helper.getLevel(), helper.absolutePos(right));
+		helper.assertTrue(both != null && both.getContainerSize() == 54, "a 54-slot double chest");
+		both.setItem(0, new ItemStack(Items.STONE, 10));
+		both.setItem(40, new ItemStack(Items.STONE, 5));
+		both.setItem(41, new ItemStack(Items.DIRT, 2));
+		planned(helper, Map.of(right, OVER));
+		helper.succeedWhen(() -> {
+			helper.assertTrue(both.getItem(0).is(Items.STONE) && both.getItem(0).getCount() == 15 && both.getItem(1).is(Items.DIRT) && both.getItem(40).isEmpty(), "sorted across both halves: " + both.getItem(0) + " / " + both.getItem(1));
+		});
+	}
+
+	private static ChestBlockEntity unsortedChest(GameTestHelper helper) {
+		floor(helper);
+		chest(helper, INPUT);
+		ChestBlockEntity a = chest(helper, A);
+		a.setItem(0, new ItemStack(Items.STONE, 10));
+		a.setItem(1, new ItemStack(Items.STONE, 5));
+		return a;
+	}
+
+	private static void untouched(GameTestHelper helper, Container a, String why) {
+		helper.runAfterDelay(300, () -> {
+			helper.assertTrue(a.getItem(0).getCount() == 10 && a.getItem(1).getCount() == 5, why);
+			helper.succeed();
+		});
+	}
+
+	/** Keep layout (either side) switches content sorting off. */
+	@GameTest(maxTicks = 500)
+	public void keepLayoutDisablesContentSorting(GameTestHelper helper) {
+		ChestBlockEntity a = unsortedChest(helper);
+		CopperGolem g = planned(helper, Map.of(A, OVER));
+		GolemData d = GolemData.get(g);
+		d.keepLayoutStore = true;
+		GolemData.save(g, d);
+		untouched(helper, a, "sorted under Keep layout");
+	}
+
+	/** Without Auto sort (no plan in use) nothing is sorted. */
+	@GameTest(maxTicks = 500)
+	public void unplannedModeNeverSortsContents(GameTestHelper helper) {
+		ChestBlockEntity a = unsortedChest(helper);
+		CopperGolem g = planned(helper, Map.of(A, OVER));
+		GolemData d = GolemData.get(g);
+		d.autoSort = false;
+		GolemData.save(g, d);
+		untouched(helper, a, "sorted without Auto sort");
+	}
+
+	/** A chest replaced by another container before the golem arrives is not touched. */
+	@GameTest(maxTicks = 500)
+	public void replacedBlockIsNeverSorted(GameTestHelper helper) {
+		unsortedChest(helper);
+		planned(helper, Map.of(A, OVER));
+		helper.runAfterDelay(6, () -> {
+			helper.setBlock(A, Blocks.DROPPER);
+			Container dr = helper.getBlockEntity(A, net.minecraft.world.level.block.entity.DropperBlockEntity.class);
+			dr.setItem(0, new ItemStack(Items.STONE, 10));
+			dr.setItem(1, new ItemStack(Items.STONE, 5));
+			untouched(helper, dr, "a dropper was sorted");
+		});
+	}
+
+	/** Own chests do not flip between k and k+1 when the stock oscillates around an integer; a shrinking item keeps the chests holding most. */
+	@GameTest
+	public void ownChestCountHasHysteresisAndKeepsTheFullestChests(GameTestHelper helper) {
+		List<Long> chests = new ArrayList<>();
+		for (long i = 0; i < 10; i++) chests.add(i);
+		Map<Long, List<String>> prev = ItemAssign.assign(chests, List.of(new ItemAssign.Entry("iron", 1.9, 1)), Map.of());
+		int first = own(prev, "iron");
+		helper.assertTrue(first == 2, "1.9 chests: " + first);
+		int[] seen = new int[6];
+		for (int i = 0; i < 6; i++) {
+			prev = ItemAssign.assign(chests, List.of(new ItemAssign.Entry("iron", i % 2 == 0 ? 2.1 : 1.9, 1)), prev);
+			seen[i] = own(prev, "iron");
+		}
+		helper.assertTrue(seen[0] == 3 && seen[1] == 3 && seen[2] == 3 && seen[3] == 3 && seen[4] == 3, "no flip around 2.0: " + java.util.Arrays.toString(seen));
+		prev = ItemAssign.assign(chests, List.of(new ItemAssign.Entry("iron", 1.5, 1)), prev);
+		helper.assertTrue(own(prev, "iron") == 2, "well below it gives one back: " + own(prev, "iron"));
+		// four chests owned, stock fell to 1.5: the two that hold the most stay
+		Map<Long, List<String>> four = new java.util.LinkedHashMap<>();
+		for (long i = 0; i < 4; i++) four.put(i, new ArrayList<>(List.of("iron")));
+		Map<Long, List<String>> now = ItemAssign.assign(chests, List.of(new ItemAssign.Entry("iron", 1.5, 1)), four, (c, k) -> c == 3L ? 50 : c == 1L ? 40 : 1);
+		helper.assertTrue(now.containsKey(3L) && now.containsKey(1L) && own(now, "iron") == 2, "kept the fullest chests: " + now);
+		helper.succeed();
 	}
 }

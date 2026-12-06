@@ -74,6 +74,8 @@ public final class ChestSorterLogic {
 		int sortCursor;
 		int sortChecked;
 		boolean sortPass;
+		/** Game time before which no sort pass is started (a pass that found everything in order rests {@link #SORT_REST} ticks). */
+		long sortAt;
 	}
 
 	private static final Map<CopperGolem, State> STATES = new WeakHashMap<>();
@@ -156,13 +158,14 @@ public final class ChestSorterLogic {
 							s.target = r.pos();
 							s.reorderFrom = r.pos();
 							SorterTeam.claim(level, golem, r.pos());
-						} else if (idle && sortsContents(data)) { // nothing to move: put the chests' contents in order, a few chests checked per tick
+						} else if (idle && sortsContents(data) && (s.sortPass || level.getGameTime() >= s.sortAt)) { // nothing to move: put the chests' contents in order, a few chests checked per tick
 							Dest u = findUnsorted(level, golem, s, s.foreign.filter(dests));
 							if (u != null) {
 								s.mode = Mode.SORT;
 								s.target = u.pos();
 								SorterTeam.claim(level, golem, u.pos());
-							} else if (!s.sortPass) {
+							} else if (!s.sortPass) { // a whole pass found everything in order
+								s.sortAt = level.getGameTime() + SORT_REST;
 								s.reorderAt = level.getGameTime() + RETRY_TICKS;
 							}
 						} else {
@@ -352,8 +355,10 @@ public final class ChestSorterLogic {
 		}
 	}
 
-	/** Chests checked per tick when looking for an unsorted one (a 504-chest hall is covered in about nine ticks, not scanned at once). */
-	static final int SORT_BUDGET = 64;
+	/** Chests checked per tick when looking for an unsorted one (a 504-chest hall takes four batches; a batch that finds nothing leaves the golem at the input for a normal retry wait, about {@link #RETRY_TICKS} ticks, before the next batch). */
+	static final int SORT_BUDGET = 128;
+	/** Rest between sort passes over the whole hall once all chests were in order. */
+	static final int SORT_REST = 200;
 
 	/** Contents are sorted only in Auto sort with a plan, and never under Keep layout (a human's layout of placeholder stacks must stay). */
 	static boolean sortsContents(GolemData data) {
@@ -363,7 +368,7 @@ public final class ChestSorterLogic {
 	/**
 	 * The next chest (round robin from {@code s.sortCursor}) whose contents are not in canonical order ({@link ChestContents}) and
 	 * that no other team member works on, looking at most {@link #SORT_BUDGET} chests per call. A pass over all chests that finds
-	 * nothing ends the pass (the next look is {@code RETRY_TICKS} later); a pass that is not over resumes next tick.
+	 * nothing ends the pass (the next look is {@code RETRY_TICKS} later); a pass that is not over resumes at the next retry (no {@code findSource} scan in between).
 	 */
 	private static @Nullable Dest findUnsorted(ServerLevel level, CopperGolem golem, State s, List<Dest> dests) {
 		if (dests.isEmpty()) {
@@ -389,7 +394,8 @@ public final class ChestSorterLogic {
 	/** At the chest: opens it (lid) and puts its contents in order in one go. Nothing leaves the chest. */
 	private static void sortHere(ServerLevel level, CopperGolem golem, GolemData data, State s, AABB box, BlockPos in) {
 		BlockPos pos = s.target;
-		Container c = TransporterLogic.containerAt(level, pos);
+		Container c = null; // only a chest or barrel of the area (as deliver): a block replaced since (furnace, hopper ...) is never touched
+		for (Dest d : s.foreign.filter(usable(level, box, in, data, s))) if (d.pos().equals(pos)) c = d.container();
 		boolean changed = c != null && !SorterTeam.claimedByOther(level, golem, pos) && sortsContents(data) && ChestContents.sort(c);
 		if (changed) Interact.openChest(level, golem, pos, Interact.Action.TAKE, Interact.TALL_CLOSE_DIST);
 		s.target = null;

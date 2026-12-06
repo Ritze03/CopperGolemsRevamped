@@ -12,7 +12,7 @@ import net.minecraft.world.item.ItemStack;
 /**
  * The canonical order of a chest's contents (superdoc/features/chest-sorter.md, "Sorting chest contents"): partial stacks of the
  * identical item (same item and same components) merged, slots ordered by numeric registry id of the item ascending, then the
- * components' hash, then count descending, empty slots at the end. A double chest is one 54-slot container, so it is sorted as one.
+ * variant's first occurrence in the chest (stable across restarts), then count descending, empty slots at the end. A double chest is one 54-slot container, so it is sorted as one.
  */
 public final class ChestContents {
 	private ChestContents() {}
@@ -43,17 +43,20 @@ public final class ChestContents {
 			else into.grow(st.getCount()); // may exceed the max size for now, split below
 		}
 		List<ItemStack> out = new ArrayList<>();
+		java.util.Map<ItemStack, Integer> order = new java.util.IdentityHashMap<>(); // first occurrence of the variant in the chest: stable, unlike a hash of the components
 		for (ItemStack g : groups) {
 			int max = Math.max(1, Math.min(g.getMaxStackSize(), c.getMaxStackSize()));
 			int left = g.getCount();
 			while (left > 0) {
 				int n = Math.min(max, left);
-				out.add(g.copyWithCount(n));
+				ItemStack part = g.copyWithCount(n);
+				order.put(part, groups.indexOf(g));
+				out.add(part);
 				left -= n;
 			}
 		}
 		out.sort(Comparator.<ItemStack>comparingInt(s -> BuiltInRegistries.ITEM.getId(s.getItem()))
-			.thenComparingInt(s -> s.getComponents().hashCode())
+			.thenComparingInt(order::get)
 			.thenComparing(Comparator.<ItemStack>comparingInt(ItemStack::getCount).reversed()));
 		while (out.size() < size) out.add(ItemStack.EMPTY);
 		return out;

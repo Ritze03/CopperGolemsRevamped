@@ -59,6 +59,14 @@ public final class ItemAssign {
 	 * @param prev the earlier assignment (any chests); its own chests give the hysteresis, its shared chests keep small items put
 	 */
 	public static Map<Long, List<String>> assign(List<Long> chests, List<Entry> items, Map<Long, List<String>> prev) {
+		return assign(chests, items, prev, (c, k) -> 0);
+	}
+
+	/** Own chests an item keeps while its stock stays above (chests - 1 - this): no flip between k and k+1 chests at an integer stock. */
+	public static final double CAP_MARGIN = 0.25;
+
+	/** As above; {@code held} says how many items of a key a chest holds: when an item gives chests back, it keeps the ones holding the most. */
+	public static Map<Long, List<String>> assign(List<Long> chests, List<Entry> items, Map<Long, List<String>> prev, java.util.function.ToDoubleBiFunction<Long, String> held) {
 		Map<Long, List<String>> out = new LinkedHashMap<>();
 		int n = chests.size();
 		List<Entry> sorted = new ArrayList<>();
@@ -117,6 +125,7 @@ public final class ItemAssign {
 			want[i] = big.get(i).units() * n / total;
 			int p = ownedBefore.getOrDefault(big.get(i).key(), List.of()).size();
 			cap[i] = Math.max(1, (int) Math.ceil(big.get(i).units() - 1e-6));
+			if (p > cap[i] && big.get(i).units() > p - 1 - CAP_MARGIN) cap[i] = p; // hysteresis: keep the count a little longer
 			cnt[i] = Math.min(cap[i], p > 0 && Math.abs(want[i] - p) < COUNT_MARGIN ? p : Math.max(1, (int) Math.round(want[i])));
 			sum += cnt[i];
 		}
@@ -138,7 +147,11 @@ public final class ItemAssign {
 		List<List<Long>> mine = new ArrayList<>();
 		for (int i = 0; i < cnt.length; i++) { // chests it already owns stay its own
 			List<Long> keep = new ArrayList<>();
-			for (Long c : chests) if (keep.size() < cnt[i] && ownedBefore.getOrDefault(big.get(i).key(), List.of()).contains(c)) keep.add(c);
+			String key = big.get(i).key();
+			List<Long> mineBefore = new ArrayList<>();
+			for (Long c : chests) if (ownedBefore.getOrDefault(key, List.of()).contains(c)) mineBefore.add(c);
+			mineBefore.sort((x, y) -> Double.compare(held.applyAsDouble(y, key), held.applyAsDouble(x, key))); // stable: plan order among equals
+			for (Long c : mineBefore) if (keep.size() < cnt[i]) keep.add(c);
 			taken.addAll(keep);
 			mine.add(keep);
 		}

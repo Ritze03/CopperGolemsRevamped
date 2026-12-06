@@ -274,11 +274,12 @@ with 0.6 chests of stock could own several chests; (3) placement picked the *nea
 Fixes: (a) `StoragePlan:targets` lists the chest holding the most of the item first (ties keep plan order) and
 `ChestSorterLogic:choose` takes the first when it really holds the item (else nearest); (b) a stack moves from a chest of its
 sub-category (tier 0 to 3) into another chest of the same or a better tier that already holds the item, only when that chest holds
-more of it (equal amounts: the later chest in plan order moves into the earlier one) and has room for the source's whole share, so the
+more of it and is at tier 0 to 2 (never another item's own chest, which would be a pointless move; equal amounts: the later chest in plan order moves into the earlier one) and has room for the source's whole share, so the
 item then occupies strictly fewer chests and every move goes one way (no ping-pong). Delivery of such a trip accepts any such holder
 once the source no longer holds the item (the carry is in flight). Same idle-only rules, team claims (source chest) and `reorderFrom`
-handling as the other ranks; (c) own chests per big item = `min(ceil(stock), proportional share with hysteresis)`; spare chests stay
+handling as the other ranks; (c) own chests per big item = `min(cap, proportional share with hysteresis)` with `cap` = `ceil(stock)`, kept at the current count while the stock stays above `count - 1 - CAP_MARGIN` (0.25), so a stock oscillating around an integer does not flip between k and k+1 chests each re-balance; when an item gives chests back it keeps the ones holding the most of it (`ItemAssign:assign` `held`), fewer migration moves; spare chests stay
 free (tier 2) instead of splitting an item, so a sub that is only iron owns exactly as many chests as iron needs.
+Live hall: the first re-balance after this version shrinks own chests that were over-allocated, a one-time reshuffle of the surplus into the kept chests (then one content-sort trip per changed chest, see chest-sorter.md).
 Tests `ConsolidateTest`.
 
 **Upgrade.** A hall planned before this feature has no assignment: the first sync with the whole area loaded builds it from the

@@ -82,7 +82,7 @@ final class Reorder {
 		for (Hold h : hs) {
 			if (h == me) continue;
 			int tt = StoragePlan.tierOf(data.storage, h.dest().pos(), s, key);
-			if (tt < 0 || tt > ts) continue;
+			if (tt < 0 || tt > Math.min(ts, 2)) continue; // never into another item's own chest: pointless when its own chests are full
 			if (me != null && (h.count() < me.count() || (h.count() == me.count() && h.idx() > me.idx()))) continue; // only towards the chest holding more
 			if (TransporterLogic.roomFor(h.dest().container(), stack, ChestSorterLogic.store(data, h.dest().container())) < mine) continue;
 			cand.add(h);
