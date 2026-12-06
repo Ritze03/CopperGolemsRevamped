@@ -147,6 +147,8 @@ The sway "Failed to bind socket ... X0" error is harmless (another X server owns
 
 ## Gotchas
 
+- **Never assert absolute ticket/registry counts on shared chunks** (`GolemChunkLoader.areaUsers`/`users`, etc.): 8x8x8 test boxes share chunks with parallel tests, so assert per-golem state (`areaChunks(golem)`) or deltas against a baseline taken in the test.
+
 - **The reported count is our tests + 1.** Vanilla ships a required test instance
   `minecraft:always_pass` (data pack `test_instance/always_pass.json`) and the Fabric runner runs every
   registered instance, so with N `@GameTest` methods the log says `All N+1 required tests passed`.

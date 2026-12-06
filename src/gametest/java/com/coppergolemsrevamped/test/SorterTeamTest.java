@@ -562,10 +562,12 @@ public class SorterTeamTest {
 		GolemChunkLoader.keepArea(helper.getLevel(), t[0], chunks);
 		GolemChunkLoader.keepArea(helper.getLevel(), t[1], chunks);
 		var chunk = chunks.iterator().next();
-		helper.assertTrue(GolemChunkLoader.areaUsers(helper.getLevel(), chunk) == 2, "both keep the area: " + GolemChunkLoader.areaUsers(helper.getLevel(), chunk));
+		// Neighbouring tests share chunks, so never assert the absolute user count: compare to this test's own baseline.
+		int both = GolemChunkLoader.areaUsers(helper.getLevel(), chunk);
+		helper.assertTrue(both >= 2 && GolemChunkLoader.areaChunks(t[0]) == 1 && GolemChunkLoader.areaChunks(t[1]) == 1, "both keep the area: " + both);
 		GolemChunkLoader.keepArea(helper.getLevel(), t[0], Set.of());
 		helper.assertTrue(GolemChunkLoader.areaChunks(t[0]) == 0 && GolemChunkLoader.areaChunks(t[1]) == 1, "the supporter still keeps the area");
-		helper.assertTrue(GolemChunkLoader.areaUsers(helper.getLevel(), chunk) == 1, "the ticket stays");
+		helper.assertTrue(GolemChunkLoader.areaUsers(helper.getLevel(), chunk) == both - 1, "the ticket stays: " + GolemChunkLoader.areaUsers(helper.getLevel(), chunk) + " of " + both);
 		helper.succeed();
 	}
 
