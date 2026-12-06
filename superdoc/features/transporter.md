@@ -68,7 +68,8 @@ for it. Why: user decision, "if someone wants to do it, let them".
 
 **Transfer limit:** `takeAll` / `insertAll` run through `TransferBudget` (16 items per 5 ticks). A take cut short by the budget sets `State.loading` so the golem stays at A (lid kept open, wait until the next window) and only delivers once a take ends with budget left; a cut insert just repeats at B. See [../architecture/transfer-limit.md](../architecture/transfer-limit.md).
 
-Reach is `Interact:inReach` (1 block, plus diagonal-up and below), fallback `Interact:nearReach` (2 blocks).
+Reach is `Interact:inReach` (1 block, plus diagonal-up and below), fallback `Interact:nearReach` (2 blocks); a container
+target out of any adjacent spot (tall pillar) uses the extended vertical reach, see interaction.md "Vertical reach".
 The old 2-block `TransporterLogic:inReach` was deleted once every profession used `Interact`.
 
 Why wait 20 ticks after a successful move: the lid is open for `Interact.OPEN_TICKS`, and the golem should stand

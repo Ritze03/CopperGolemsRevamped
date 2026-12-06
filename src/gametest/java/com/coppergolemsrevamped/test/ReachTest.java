@@ -132,6 +132,85 @@ public class ReachTest {
 		});
 	}
 
+	/** Pillar of stone with a chest on top (y+5): not reachable from any adjacent spot, only the extended reach gets it. */
+	private static ChestBlockEntity pillarChest(GameTestHelper helper, BlockPos col) {
+		for (int y = 1; y <= 4; y++) helper.setBlock(col.atY(y), Blocks.STONE);
+		helper.setBlock(col.atY(5), Blocks.CHEST);
+		return helper.getBlockEntity(col.atY(5), ChestBlockEntity.class);
+	}
+
+	private static ChestBlockEntity transporter(GameTestHelper helper, BlockPos in, BlockPos out) {
+		helper.setBlock(out, Blocks.CHEST);
+		CopperGolem golem = helper.spawn(EntityTypes.COPPER_GOLEM, new BlockPos(4, 1, 4));
+		GolemService.changeProfession(helper.getLevel(), golem, TransporterProfession.ID);
+		GolemData data = GolemData.get(golem);
+		data.assignments.put("input", helper.absolutePos(in));
+		data.assignments.put("output", helper.absolutePos(out));
+		GolemData.save(golem, data);
+		return helper.getBlockEntity(out, ChestBlockEntity.class);
+	}
+
+	/** Transporter, input chest on a 4-high pillar: it takes from it and delivers (every profession has the extended reach). */
+	@GameTest(maxTicks = 900)
+	public void transporterReachesAChestOnAPillar(GameTestHelper helper) {
+		floor(helper);
+		ChestBlockEntity in = pillarChest(helper, new BlockPos(6, 1, 2));
+		in.setItem(0, new ItemStack(Items.COBBLESTONE, 10));
+		ChestBlockEntity out = transporter(helper, new BlockPos(6, 5, 2), new BlockPos(1, 1, 1));
+		helper.succeedWhen(() -> helper.assertTrue(SmelterTest.count(out, Items.COBBLESTONE) == 10, "delivered: " + SmelterTest.count(out, Items.COBBLESTONE)));
+	}
+
+	/** Transporter, input chest above a solid slab and the golem below: still no reach through the ceiling. */
+	@GameTest(maxTicks = 700)
+	public void transporterDoesNotReachThroughACeiling(GameTestHelper helper) {
+		floor(helper);
+		slab(helper);
+		helper.setBlock(new BlockPos(6, 4, 2), Blocks.CHEST);
+		ChestBlockEntity in = helper.getBlockEntity(new BlockPos(6, 4, 2), ChestBlockEntity.class);
+		in.setItem(0, new ItemStack(Items.COBBLESTONE, 10));
+		ChestBlockEntity out = transporter(helper, new BlockPos(6, 4, 2), new BlockPos(1, 1, 1));
+		helper.runAfterDelay(500, () -> {
+			helper.assertTrue(in.getItem(0).getCount() == 10, "took through the ceiling: " + in.getItem(0).getCount());
+			helper.assertTrue(SmelterTest.total(out) == 0, "delivered " + SmelterTest.total(out));
+			helper.succeed();
+		});
+	}
+
+	/** Smelter, input chest on a 4-high pillar: the ore still gets smelted and delivered. */
+	@GameTest(maxTicks = 1500)
+	public void smelterReachesAChestOnAPillar(GameTestHelper helper) {
+		ChestBlockEntity[] c = new ChestBlockEntity[3];
+		CopperGolem golem = SmelterTest.base(helper, 1, c);
+		ChestBlockEntity in = pillarChest(helper, new BlockPos(1, 1, 1));
+		in.setItem(0, new ItemStack(Items.GOLD_ORE, 2));
+		GolemData d = GolemData.get(golem);
+		d.assignments.put("input", helper.absolutePos(new BlockPos(1, 5, 1)));
+		GolemData.save(golem, d);
+		SmelterTest.furnace(helper, new BlockPos(3, 1, 5), Blocks.FURNACE);
+		SmelterTest.addFuel(c[1], 16);
+		helper.succeedWhen(() -> helper.assertTrue(SmelterTest.count(c[2], Items.GOLD_INGOT) == 2, "ingots: " + SmelterTest.count(c[2], Items.GOLD_INGOT)));
+	}
+
+	/** Smelter, input chest above a slab: the ore stays where it is. */
+	@GameTest(maxTicks = 700)
+	public void smelterDoesNotReachThroughACeiling(GameTestHelper helper) {
+		ChestBlockEntity[] c = new ChestBlockEntity[3];
+		CopperGolem golem = SmelterTest.base(helper, 1, c);
+		slab(helper);
+		helper.setBlock(new BlockPos(1, 4, 1), Blocks.CHEST);
+		ChestBlockEntity in = helper.getBlockEntity(new BlockPos(1, 4, 1), ChestBlockEntity.class);
+		in.setItem(0, new ItemStack(Items.GOLD_ORE, 2));
+		GolemData d = GolemData.get(golem);
+		d.assignments.put("input", helper.absolutePos(new BlockPos(1, 4, 1)));
+		GolemData.save(golem, d);
+		SmelterTest.furnace(helper, new BlockPos(3, 1, 5), Blocks.FURNACE);
+		SmelterTest.addFuel(c[1], 16);
+		helper.runAfterDelay(500, () -> {
+			helper.assertTrue(in.getItem(0).getCount() == 2, "took through the ceiling: " + in.getItem(0).getCount());
+			helper.succeed();
+		});
+	}
+
 	/** The limits stay: sorter 32 per window, every other profession (and a golem without one) 16. */
 	@GameTest
 	public void perWindowLimitsStay(GameTestHelper helper) {

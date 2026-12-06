@@ -22,7 +22,7 @@ public final class ChestSorterProfession {
 	/** Carry slots: three rows of nine. Why: sorting is a big job (user request). */
 	public static final int CARRY_SLOTS = 27;
 	/** Vertical reach in blocks above or below the golem's feet; see {@code Interact:approach}. */
-	public static final int REACH = 6;
+	public static final int REACH = com.coppergolemsrevamped.ai.Interact.CONTAINER_REACH;
 	public static final String INPUT = "input";
 	public static final String AREA = "area";
 

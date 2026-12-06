@@ -1,6 +1,6 @@
 # Interaction helper (`ai/Interact`)
 
-Shared by every profession: where a golem stands to touch a block, and the visible chest lid. A profession
+Shared by every profession (all with the extended container reach, see "Vertical reach"): where a golem stands to touch a block, and the visible chest lid. A profession
 only calls two methods, `Interact.approach` while walking and `Interact.openChest` when it moves items.
 Adopted by every profession that moves items or walks to a block: Transporter, Cleaner, Crafter, Farmer and Lumber
 (chests and, for the non-chest targets, `approach` only); see "Adopting". The old 2-block `TransporterLogic:inReach`
@@ -25,9 +25,16 @@ A spot is valid when `Interact:canStand` holds (bounding box free of collision, 
 the golem's real `getBbWidth/Height`) and navigation can finish a path to it (`createPath(spot, 0)`, `Path#canReach`).
 Standing on a chest is allowed (vanilla golems do too: its collision shape is not empty).
 
-### Vertical reach (Chest Sorter)
+### Vertical reach (every profession)
 
-`approach(..., int vReach)` (the 5-argument form is `vReach = 0`, unchanged). With `vReach > 0` the normal spot search runs first;
+User request: "All golems should get the extended chest reach, like the chest sorter. They should still try to get close."
+Why in `approach` itself: the 5-argument form now passes `vReach = CONTAINER_REACH` (6) when the loaded target block holds a
+`Container` (chests, barrels, furnaces, hoppers...) and 0 for everything else (crops, trees, crafting table, so a Farmer never
+harvests from 6 up). Every profession therefore gets the sorter's walk target (closest normal 1-block spot first, tall spot only
+when none exists) and `arrivedOpen` unchanged: golems still walk adjacent when they can and do not stop at max reach. The
+6-argument form stays for explicit values (0 = off).
+
+`approach(..., int vReach)`. With `vReach > 0` the normal spot search runs first;
 when it finds none, `Interact:tallPos` takes the best standable, path-reachable spot with feet within 1 block horizontally
 (Chebyshev) of the target and at most `vReach` above or below it (nearest in height first) **and with an open L-shaped path**
 (`Interact:openLine`, from the spot's eyes: either up/down the golem's own column to the target's height and sideways into the
@@ -35,12 +42,12 @@ target, or sideways at eye height into the target's column and along it to the t
 full collision block, the target excluded (leg (a) never touches the golem's support or what the target rests on; leg (b) crosses only the target's column between eye height and the target, so it may pass the block the target rests on); a diagonal spot may use either corner column). `Interact:tallReach` (pure geometry) plus `openLine` from the golem's block-centre eye height (the same origin `tallPos` uses) counts the
 golem as arrived (`Approach.tall`); at the target's own height (dy == 0) the line check is skipped, so a chest between barrels
 arrives from a diagonal at once. It replaces the 60-tick wait for the 2-block fallback.
-`openChest(..., closeDist)` lets such a golem keep the lid open at that distance (`TALL_CLOSE_DIST` 8, default 3). Only the Chest
-Sorter uses it (`ChestSorterProfession:REACH` = 6): [../features/chest-sorter.md](../features/chest-sorter.md).
+`openChest(..., closeDist)` lets a golem keep the lid open at that distance; the default is now `TALL_CLOSE_DIST` (8) for every
+profession (the old 3 was removed: a golem 6 up is farther than 3). The sorter's constant is `ChestSorterProfession:REACH`: [../features/chest-sorter.md](../features/chest-sorter.md).
 
 Why an L and not a straight eye-to-centre line: a straight line crosses the full blocks directly below/above the target in its own column (top of a barrel stack, chest on glass) and the golem's own support block (reaching down from a ledge). Why the line rule: no reach through floors. Without it a chest above a slab (or in a sealed room below) got a
 stand spot on the other side of the solid block and the golem took/inserted through up to 5 blocks of floor. A chest with
-no open spot is given up like any unreachable target. Tests: `ReachTest`.
+no open spot is given up like any unreachable target. Tests: `ReachTest` (sorter, Transporter and Smelter: chest on a pillar works, chest above a slab does not).
 
 ## API
 
@@ -97,7 +104,7 @@ chest only the half at `pos` is opened; the renderer takes the larger lid openne
 
 Close: a server-tick hook (`ServerTickEvents.END_SERVER_TICK`, registered lazily on the first `openChest`, so no
 profession has to call anything per tick and nothing needs registering at startup) closes the lid when the
-golem's timer ran out (`OPEN_TICKS` = 20 ticks after the last `openChest`), the golem is farther than 3 blocks from the
+golem's timer ran out (`OPEN_TICKS` = 20 ticks after the last `openChest`), the golem is farther than `TALL_CLOSE_DIST` (8) blocks from the
 chest, it is dead or removed, it changed dimension, or it opens a different container. `SERVER_STOPPING` closes all.
 Closing is `stopOpen` then `clearOpenedChestPos` then state `IDLE`.
 

@@ -173,13 +173,13 @@ public class TransporterTest {
 	@GameTest(maxTicks = 80)
 	public void walkingAwayClosesChest(GameTestHelper helper) {
 		floor(helper);
-		BlockPos chest = new BlockPos(1, 1, 1);
+		BlockPos chest = new BlockPos(0, 1, 0);
 		helper.setBlock(chest, Blocks.CHEST);
-		CopperGolem golem = idleGolem(helper, new BlockPos(2, 1, 1));
+		CopperGolem golem = idleGolem(helper, new BlockPos(1, 1, 0));
 		helper.runAfterDelay(2, () -> {
 			Interact.openChest(helper.getLevel(), golem, helper.absolutePos(chest), Interact.Action.TAKE);
 			helper.assertTrue(opens(helper, chest) == 1, "opener count after open: " + opens(helper, chest));
-			golem.setPos(Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(6, 1, 6))));
+			golem.setPos(Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(7, 1, 7))));
 		});
 		helper.runAfterDelay(6, () -> {
 			helper.assertTrue(opens(helper, chest) == 0, "opener count after walking away: " + opens(helper, chest));

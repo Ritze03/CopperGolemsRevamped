@@ -192,9 +192,10 @@ chests that are like five or six blocks high."
   floor. `Interact:approach(..., vReach)` still looks for the closest normal 1-block stand spot first. Only when none exists
   (a chest high in a tower or on a wall) it picks the best reachable spot in `Interact:tallReach` (feet within 1 block
   horizontally, Chebyshev, and at most 6 above or below the target; the spot nearest in height first, `Interact:tallPos`) and counts as
-  arrived from any spot in that reach. Other professions pass 0 (rule unchanged, see
-  [../architecture/interaction.md](../architecture/interaction.md)). The lid stays open at up to 8 blocks
-  (`Interact:TALL_CLOSE_DIST`) instead of 3. Tests `tallReachPredicate`, `deliversIntoChestFiveBlocksUp`.
+  arrived from any spot in that reach. Since the "all golems" change every profession gets the same reach for container targets
+  (`Interact:CONTAINER_REACH`, `ChestSorterProfession:REACH` is an alias), see
+  [../architecture/interaction.md](../architecture/interaction.md). The lid stays open at up to 8 blocks
+  (`Interact:TALL_CLOSE_DIST`). Tests `tallReachPredicate`, `deliversIntoChestFiveBlocksUp`.
 - Reused from `TransporterLogic`: `containerAt`, `takeable`, `takeAll`, `insertAll` (via `TransferBudget`),
   `isEmpty`, plus `roomFor` (new, how many items a container can take under Keep layout; next to `canInsert`). Not copied.
 - Not carried over: the Transporter's far-walk give-up for chests in unloaded chunks. The sorter treats an unloaded input

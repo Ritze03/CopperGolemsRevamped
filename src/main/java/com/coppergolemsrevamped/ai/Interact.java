@@ -37,7 +37,6 @@ public final class Interact {
 	/** How long a lid stays open after the last {@link #openChest} call. */
 	public static final int OPEN_TICKS = 20;
 	/** Lid closes early once the golem is farther than this from the chest centre. */
-	static final double CLOSE_DIST = 3.0;
 	static final int REPATH_TICKS = 20;
 	/** Repaths without any reachable 1-block spot before the 2-block fallback kicks in (3 x 20 ticks). */
 	static final int NO_SPOT_LIMIT = 3;
@@ -55,6 +54,8 @@ public final class Interact {
 
 	/** Lid close distance for a golem with a vertical reach (Chest Sorter): a chest 6 blocks up is "near". */
 	public static final double TALL_CLOSE_DIST = 8.0;
+	/** Vertical reach every profession gets towards a container (the Chest Sorter's former private value). */
+	public static final int CONTAINER_REACH = 6;
 
 	/** What the golem does at the chest; picks its animation state. */
 	public enum Action {
@@ -338,7 +339,7 @@ public final class Interact {
 	 * ({@link #walkTowards}) and the spot search starts once it is loaded. It never sets a look target, callers do that.
 	 */
 	public static boolean approach(ServerLevel level, CopperGolem golem, BlockPos target, Approach st, double speed) {
-		return approach(level, golem, target, st, speed, 0);
+		return approach(level, golem, target, st, speed, loaded(level, target) && level.getBlockEntity(target) instanceof Container ? CONTAINER_REACH : 0);
 	}
 
 	/**
@@ -455,7 +456,7 @@ public final class Interact {
 	 * Call it right when the golem takes or inserts items. No-op when {@code chest} is not a container.
 	 */
 	public static void openChest(ServerLevel level, CopperGolem golem, BlockPos chest, Action action) {
-		openChest(level, golem, chest, action, CLOSE_DIST);
+		openChest(level, golem, chest, action, TALL_CLOSE_DIST);
 	}
 
 	/** {@link #openChest(ServerLevel, CopperGolem, BlockPos, Action)} with its own "walked away" distance (see {@link #TALL_CLOSE_DIST}). */
