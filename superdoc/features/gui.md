@@ -341,7 +341,7 @@ item, so the pack is optional (decision D18).
 
 Why these base items: each hints at the meaning for a vanilla client without the pack (arrow = crafts, book and
 quill = status, comparator = settings, chest = inventory). The old Back icon (`icon_back`, base `arrow`: model,
-texture, generator code, `arrow.json` override) was removed with the Back button. Two icons on one base item is one `select` with several cases. The hall-browser icons (`hall_*`, see [hall-browser.md](hall-browser.md)) were drawn after `make_icons.py` and are plain PNGs in the same palette (the generator does not write them).
+texture, generator code, `arrow.json` override) was removed with the Back button. Two icons on one base item is one `select` with several cases. The hall-browser icons (`hall_*`) are listed in [hall-browser.md](hall-browser.md).
 The removed `held_empty` icon (glass bottle) went with the held cell.
 
 Why `assign_tools` / `assign_seeds` / `assign_tree` exist: the screenshot review showed the Farmer's two chest buttons

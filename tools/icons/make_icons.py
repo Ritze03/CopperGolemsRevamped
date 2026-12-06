@@ -4,6 +4,7 @@
 Each icon is a 16x16 canvas composed by stamping small character-grid sprites ('.' = transparent).
 Characters map to colors via PAL below. Output is deterministic (byte-identical on every run).
 """
+import math
 import os
 import struct
 import zlib
@@ -480,6 +481,108 @@ def fromrows(rows):
     return [list(r) for r in rows]
 
 
+# ---- hall browser (/cg) controls: procedural sprites, outlined with "k" ----
+
+def outlined_px(px, outline=True):
+    cv = blank()
+    full = dict(px)
+    if outline:
+        for (x, y) in px:
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                full.setdefault((x + dx, y + dy), "k")
+    for (x, y), ch in full.items():
+        cv[y][x] = ch
+    return cv
+
+
+def hall_search():
+    px = {}
+    for y in range(16):
+        for x in range(16):
+            d = math.hypot(x - 6.5, y - 6.5)
+            if d <= 4.6:
+                px[(x, y)] = "B" if d <= 3.6 else "b"
+    for p in ((4, 4), (5, 3), (4, 5), (6, 3)):
+        px[p] = "6"
+    for i in range(5):
+        px[(10 + i, 10 + i)] = "C"
+    for i in range(4):
+        px[(11 + i, 10 + i)] = "c"
+    return outlined_px(px)
+
+
+def hall_sort():
+    px = {}
+    for y0, w in ((2, 12), (7, 9), (12, 3)):
+        for y in (y0, y0 + 1):
+            for x in range(2, 2 + w):
+                px[(x, y)] = ("h" if x < 1 + w else "C") if y == y0 else "c"
+    return outlined_px(px)
+
+
+HALL_ARROW = [
+    "......c.......",
+    "......cc......",
+    "......cCc.....",
+    "ccccccCCCc....",
+    "CCCCCCCCCCc...",
+    "CCCCCCCCCCCc..",
+    "CCCCCCCCCCc...",
+    "ccccccCCCc....",
+    "......cCc.....",
+    "......cc......",
+    "......c.......",
+]
+
+
+def hall_arrow(flip):
+    px = {}
+    for y, line in enumerate(HALL_ARROW):
+        if flip:
+            line = line[::-1]
+        for x, ch in enumerate(line):
+            if ch != ".":
+                px[(1 + x, 2 + y)] = ch
+    return outlined_px(px)
+
+
+def hall_page():
+    px = {(x, y): "6" for y in range(1, 15) for x in range(3, 13)}
+    for p in ((10, 1), (11, 1), (12, 1), (11, 2), (12, 2)):
+        px.pop(p, None)
+    for p in ((10, 2), (10, 1), (11, 2)):
+        px[p] = "4"
+    px[(12, 3)] = "6"
+    for y in (5, 7, 9, 11):
+        for x in range(5, 11 if y != 11 else 8):
+            px[(x, y)] = "3"
+    return outlined_px(px)
+
+
+def hall_empty():
+    px = {}
+    for i in range(2, 14):
+        if i % 3 != 2:
+            px[(i, 3)] = px[(i, 12)] = "d"
+    for j in range(4, 12):
+        if j % 3 != 0:
+            px[(2, j)] = px[(13, j)] = "d"
+    return outlined_px(px, outline=False)
+
+
+def hall_none():
+    px = {}
+    for y in range(16):
+        for x in range(16):
+            d = math.hypot(x - 7.5, y - 7.5)
+            if 4.4 < d <= 6.5:
+                px[(x, y)] = "e" if x + y < 15 else "R"
+    for i in range(4, 12):
+        px[(i, i)] = "Q"
+        px[(i + 1, i)] = "R"
+    return outlined_px(px)
+
+
 def build():
     icons = {}
 
@@ -613,6 +716,13 @@ def build():
     icons["icon_inventory"] = fromrows(INVENTORY)
     icons["icon_settings"] = gear()
     icons["craft_arrow"] = fromrows(CRAFT_ARROW)
+    icons["hall_search"] = hall_search()
+    icons["hall_sort"] = hall_sort()
+    icons["hall_prev"] = hall_arrow(True)
+    icons["hall_next"] = hall_arrow(False)
+    icons["hall_page"] = hall_page()
+    icons["hall_empty"] = hall_empty()
+    icons["hall_none"] = hall_none()
 
     return icons
 
