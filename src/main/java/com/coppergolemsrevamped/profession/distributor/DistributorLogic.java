@@ -64,6 +64,20 @@ public final class DistributorLogic {
 		}
 	}
 
+	/** Distribute-everything memory: what each inventory received of one item type in that type's last cycle. */
+	private static final class Recent {
+		final ItemStack type;
+		final Map<BlockPos, Integer> got = new HashMap<>();
+		long at;
+
+		Recent(ItemStack type) {
+			this.type = type;
+		}
+	}
+
+	/** Memory older than this (30 minutes) is forgotten: the type counts as fresh. */
+	private static final long MEMORY_TICKS = 36000;
+
 	private static final class State {
 		int cooldown;
 		Phase phase = Phase.FETCH;
@@ -78,6 +92,11 @@ public final class DistributorLogic {
 		/** DISTRIBUTE: the share of every item type per inventory, and what the current inventory still gets. */
 		@Nullable List<Amount> shares;
 		@Nullable List<Amount> quota;
+		/** Distribute everything: remainder items by type (the inventories that get one extra), and what went in this cycle. */
+		final List<Recent> extra = new ArrayList<>();
+		final List<Recent> cycle = new ArrayList<>();
+		/** Memory of the last cycle per item type (in-memory only: a restart forgets it). */
+		final List<Recent> memory = new ArrayList<>();
 		final Map<BlockPos, Long> skip = new HashMap<>();
 		final Interact.Approach walk = new Interact.Approach();
 		@Nullable BlockPos target;
@@ -328,8 +347,11 @@ public final class DistributorLogic {
 		return plan;
 	}
 
-	/** Per item type in the carry: {@code total / n} (types with a share of 0 are left out, they go back). */
-	private static List<Amount> sharesOf(List<ItemStack> carry, int n) {
+	/**
+	 * Per item type in the carry: {@code total / n} (types with a share of 0 are left out, they go back; with {@code all}
+	 * they stay in, their remainder is handed out by {@link #planExtra}).
+	 */
+	private static List<Amount> sharesOf(List<ItemStack> carry, int n, boolean all) {
 		List<Amount> totals = new ArrayList<>();
 		for (ItemStack st : carry) {
 			if (st.isEmpty()) continue;
@@ -338,8 +360,46 @@ public final class DistributorLogic {
 			if (found == null) totals.add(new Amount(st.copyWithCount(1), st.getCount())); else found.n += st.getCount();
 		}
 		List<Amount> out = new ArrayList<>();
-		for (Amount t : totals) if (t.n / n > 0) out.add(new Amount(t.type, t.n / n));
+		for (Amount t : totals) if (t.n / n > 0 || (all && t.n > 0)) out.add(new Amount(t.type, t.n / n));
 		return out;
+	}
+
+	private static Recent recentOf(List<Recent> list, ItemStack type) {
+		for (Recent r : list) if (same(r.type, type)) return r;
+		return null;
+	}
+
+	/**
+	 * Distribute everything: per type the remainder {@code total % n} goes one item each to the inventories that got the
+	 * fewest of this type in its last cycle (memory not older than 30 minutes), ties in visit order.
+	 */
+	private static void planExtra(ServerLevel level, State s, List<ItemStack> carry) {
+		s.extra.clear();
+		s.cycle.clear();
+		long now = level.getGameTime();
+		s.memory.removeIf(r -> now - r.at > MEMORY_TICKS);
+		int n = Math.max(1, s.round.size());
+		for (ItemStack st : carry) {
+			if (st.isEmpty() || recentOf(s.extra, st) != null) continue;
+			int total = 0;
+			for (ItemStack c : carry) if (same(c, st)) total += c.getCount();
+			Recent mem = recentOf(s.memory, st);
+			List<BlockPos> order = new ArrayList<>(s.round);
+			order.sort(Comparator.comparingInt(p -> mem == null ? 0 : mem.got.getOrDefault(p, 0))); // stable: visit order on ties
+			Recent ex = new Recent(st.copyWithCount(1));
+			for (int k = 0; k < total % n; k++) ex.got.put(order.get(k), 1);
+			s.extra.add(ex);
+		}
+	}
+
+	/** End of a cycle: what actually went in becomes the memory of every type that was distributed. */
+	private static void remember(ServerLevel level, State s) {
+		for (Recent r : s.cycle) {
+			s.memory.removeIf(m -> same(m.type, r.type));
+			r.at = level.getGameTime();
+			s.memory.add(r);
+		}
+		s.cycle.clear();
 	}
 
 	private static String distributing(int n, boolean ordered) {
@@ -367,12 +427,14 @@ public final class DistributorLogic {
 				s.cooldown = RETRY_TICKS;
 				return false;
 			}
+			// distribute everything: granularity 1 = no multiple-of-N rounding, no "fewer than N" skip
 			List<Amount> plan = data.fillInOrder
 				? planFetchOrdered(level, in, carry, s.targets, data.keepLayoutTake, data.keepLayoutStore)
-				: planFetch(in, carry, n, data.keepLayoutTake);
+				: planFetch(in, carry, data.distributeAll ? 1 : n, data.keepLayoutTake);
 			if (plan.isEmpty()) {
 				golem.getNavigation().stop();
-				s.status = data.fillInOrder ? "No inventory can take anything from the input" : "Input has fewer than " + n + " of any item";
+				s.status = data.fillInOrder ? "No inventory can take anything from the input"
+					: data.distributeAll ? "Input chest has nothing to take" : "Input has fewer than " + n + " of any item";
 				s.cooldown = RETRY_TICKS;
 				return false;
 			}
@@ -416,8 +478,12 @@ public final class DistributorLogic {
 
 	private static boolean distribute(ServerLevel level, CopperGolem golem, GolemData data, State s, List<ItemStack> carry) {
 		if (data.fillInOrder) return distributeOrdered(level, golem, data, s, carry);
-		if (s.shares == null) s.shares = sharesOf(carry, Math.max(1, s.round.size()));
+		if (s.shares == null) {
+			s.shares = sharesOf(carry, Math.max(1, s.round.size()), data.distributeAll);
+			if (data.distributeAll) planExtra(level, s, carry);
+		}
 		if (s.shares.isEmpty() || s.idx >= s.round.size()) {
+			if (data.distributeAll) remember(level, s);
 			s.phase = Phase.RETURN;
 			s.walk.reset();
 			s.target = null;
@@ -439,7 +505,10 @@ public final class DistributorLogic {
 		golem.getLookControl().setLookAt(Vec3.atCenterOf(tp));
 		if (s.quota == null) {
 			s.quota = new ArrayList<>();
-			for (Amount a : s.shares) s.quota.add(new Amount(a.type, a.n));
+			for (Amount a : s.shares) {
+				Recent ex = recentOf(s.extra, a.type);
+				s.quota.add(new Amount(a.type, a.n + (ex != null && ex.got.containsKey(tp) ? 1 : 0)));
+			}
 		}
 		int moved = 0;
 		boolean cut = false;
@@ -460,6 +529,11 @@ public final class DistributorLogic {
 				TransferBudget.spend(level, golem, got);
 				moved += got;
 				q.n -= got;
+				if (data.distributeAll && got > 0) {
+					Recent cyc = recentOf(s.cycle, q.type);
+					if (cyc == null) s.cycle.add(cyc = new Recent(q.type.copyWithCount(1)));
+					cyc.got.merge(tp, got, Integer::sum);
+				}
 				if (got < lim) break; // no room for more of this type here: the rest of its share comes back
 			}
 			q.n = 0; // reached only when not cut: this type is done for this inventory

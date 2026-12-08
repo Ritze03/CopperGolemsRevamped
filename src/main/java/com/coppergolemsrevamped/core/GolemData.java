@@ -77,6 +77,14 @@ public class GolemData {
 		UUIDUtil.CODEC.lenientOptionalFieldOf("sorter_leader").forGetter(SorterFields::leader)
 	).apply(i, SorterFields::new));
 
+	/** The Distributor's settings, merged into one slot of {@link #CODEC} (at its 16-field limit); the keys stay flat. */
+	private record DistributorFields(boolean fillInOrder, boolean distributeAll) {}
+
+	private static final MapCodec<DistributorFields> DISTRIBUTOR_FIELDS = RecordCodecBuilder.mapCodec(i -> i.group(
+		Codec.BOOL.lenientOptionalFieldOf("fill_in_order", false).forGetter(DistributorFields::fillInOrder),
+		Codec.BOOL.lenientOptionalFieldOf("distribute_all", false).forGetter(DistributorFields::distributeAll)
+	).apply(i, DistributorFields::new));
+
 	/**
 	 * Every field is lenient: missing (an old save) or malformed, it falls back to its default ({@code
 	 * lenientOptionalFieldOf}, or {@link #tolerant} where a partial result is worth keeping: the good assignments, the
@@ -101,9 +109,9 @@ public class GolemData {
 		Codec.BOOL.lenientOptionalFieldOf("keep_layout_store").forGetter(d -> Optional.of(d.keepLayoutStore)),
 		// Legacy key, read only as the fallback for old saves; never written (the forGetter returns empty).
 		Codec.BOOL.lenientOptionalFieldOf("keep_layout").forGetter(d -> Optional.empty()),
-		Codec.BOOL.lenientOptionalFieldOf("fill_in_order", false).forGetter(d -> d.fillInOrder),
+		RecordCodecBuilder.of((GolemData d) -> new DistributorFields(d.fillInOrder, d.distributeAll), DISTRIBUTOR_FIELDS),
 		RecordCodecBuilder.of((GolemData d) -> new SorterFields(d.seenItems, d.groupSimilar, d.stackVertically, Optional.of(d.rememberItems), d.autoSort, Optional.of(d.storage), d.role == SorterRole.LEADER ? Optional.empty() : Optional.of(d.role.id), Optional.ofNullable(d.leader)), SORTER_FIELDS)
-	).apply(i, (p, a, it, f, u, sc, an, fr, xp, fm, sl, klt, kls, kl, fio, sf) -> {
+	).apply(i, (p, a, it, f, u, sc, an, fr, xp, fm, sl, klt, kls, kl, df, sf) -> {
 		GolemData d = new GolemData();
 		d.profession = p.orElse(null);
 		d.assignments.putAll(a);
@@ -118,7 +126,8 @@ public class GolemData {
 		d.stripLogs = sl;
 		d.keepLayoutTake = klt.orElse(kl.orElse(false));
 		d.keepLayoutStore = kls.orElse(kl.orElse(false));
-		d.fillInOrder = fio;
+		d.fillInOrder = df.fillInOrder();
+		d.distributeAll = df.distributeAll();
 		sf.seen().forEach((k, v) -> d.seenItems.put(k, new HashSet<>(v)));
 		d.groupSimilar = sf.group();
 		d.stackVertically = sf.stack();
@@ -153,6 +162,8 @@ public class GolemData {
 	public boolean keepLayoutStore;
 	/** Distributor setting: fill the inventories one after another from the area's first corner instead of splitting evenly (see superdoc/features/distributor.md "Modes"). Default off. */
 	public boolean fillInOrder;
+	/** Distributor setting (Split evenly only): hand out the leftovers too, instead of waiting for an even split (see distributor.md "Distribute everything"). Default off. */
+	public boolean distributeAll;
 	/** Chest Sorter memory: destination chest position (BlockPos.asLong) to the item ids ever seen in it; cleared in Settings (see superdoc/features/chest-sorter.md, Remembered items). */
 	public Map<Long, Set<Identifier>> seenItems = new HashMap<>();
 	/** Chest Sorter setting: a chest holding or remembering any item of the same group also takes the item (see superdoc/features/chest-sorter.md, Item groups). Default off. */

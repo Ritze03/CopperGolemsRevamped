@@ -240,6 +240,14 @@ public class GolemMenu extends CellMenu {
 		rebuild();
 	}
 
+	/** Settings tab Distributor leftovers: Wait for an even split <-> Distribute everything (see distributor.md). Not refused while frozen. */
+	void toggleDistributeAll() {
+		GolemData data = GolemData.get(golem);
+		data.distributeAll = !data.distributeAll;
+		GolemData.save(golem, data);
+		rebuild();
+	}
+
 	/** Settings tab "Group similar items" (Chest Sorter only, see chest-sorter.md, Item groups). */
 	void toggleGroupSimilar() {
 		if (supporter()) return;

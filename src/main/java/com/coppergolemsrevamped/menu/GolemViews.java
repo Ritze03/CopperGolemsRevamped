@@ -411,6 +411,13 @@ final class GolemViews {
 				: GolemIcon.plain(Items.DROPPER, Component.literal("Distribution: Split evenly"),
 					lore("Gives every inventory an equal share", "Click: Fill in order"), false),
 				(p, b) -> m.toggleFillInOrder()));
+			boolean all = data.distributeAll;
+			set(cells, 4, 4, icon(all
+				? GolemIcon.plain(Items.COMPARATOR, Component.literal("Leftovers: Distribute everything"),
+					lore("Hands out every item, the remainder to the inventories that got least", "Only for Split evenly (Fill in order takes everything)", "Click: Wait for an even split"), true)
+				: GolemIcon.plain(Items.REPEATER, Component.literal("Leftovers: Wait for an even split"),
+					lore("Takes a multiple of the inventory count only", "Only for Split evenly (Fill in order takes everything)", "Click: Distribute everything"), false),
+				(p, b) -> m.toggleDistributeAll()));
 		}
 	}
 

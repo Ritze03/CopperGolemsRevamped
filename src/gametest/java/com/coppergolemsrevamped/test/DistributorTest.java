@@ -292,4 +292,72 @@ public class DistributorTest {
 		CopperGolem golem = fillSetup(helper, true);
 		helper.succeedWhen(() -> checkFill(helper, golem, 2, 1, 0));
 	}
+
+	private static void distributeAllOn(CopperGolem golem) {
+		GolemData d = GolemData.get(golem);
+		d.distributeAll = true;
+		GolemData.save(golem, d);
+	}
+
+	/** Distribute everything: 3 targets, 7 iron -> the input ends empty, the targets get 3/2/2 in some order. */
+	@GameTest(maxTicks = 3000)
+	public void distributeAllTakesEverything(GameTestHelper helper) {
+		CopperGolem golem = base(helper, false);
+		distributeAllOn(golem);
+		place(helper, 3);
+		Container in = at(helper, IN_POS);
+		in.setItem(0, new ItemStack(Items.IRON_INGOT, 7));
+		helper.succeedWhen(() -> {
+			int threes = 0, twos = 0;
+			for (int i = 0; i < 3; i++) {
+				int n = count(at(helper, SPOTS[i]), Items.IRON_INGOT);
+				if (n == 3) threes++;
+				else if (n == 2) twos++;
+			}
+			helper.assertTrue(threes == 1 && twos == 2, "targets must hold 3/2/2");
+			helper.assertTrue(count(in, Items.IRON_INGOT) == 0 && held(golem) == 0, "input empty, nothing carried");
+		});
+	}
+
+	/** Memory: 1 iron goes to one target, the next 1 iron to a different one. */
+	@GameTest(maxTicks = 4000)
+	public void distributeAllRotatesTheRemainder(GameTestHelper helper) {
+		CopperGolem golem = base(helper, false);
+		distributeAllOn(golem);
+		place(helper, 3);
+		Container in = at(helper, IN_POS);
+		in.setItem(0, new ItemStack(Items.IRON_INGOT, 1));
+		int[] stage = {0};
+		helper.succeedWhen(() -> {
+			int total = 0, holders = 0;
+			for (int i = 0; i < 3; i++) {
+				int n = count(at(helper, SPOTS[i]), Items.IRON_INGOT);
+				total += n;
+				if (n > 0) holders++;
+			}
+			helper.assertTrue(count(in, Items.IRON_INGOT) == 0 && held(golem) == 0, "input empty, nothing carried");
+			if (stage[0] == 0) {
+				helper.assertTrue(total == 1, "first iron placed: " + total);
+				in.setItem(0, new ItemStack(Items.IRON_INGOT, 1));
+				stage[0] = 1;
+				helper.assertTrue(false, "second iron inserted");
+			}
+			helper.assertTrue(total == 2 && holders == 2, "two iron in two different targets: total " + total + ", holders " + holders);
+		});
+	}
+
+	/** Default (off): 3 targets and 2 iron -> nothing is taken. */
+	@GameTest(maxTicks = 400)
+	public void distributeAllOffTakesNothingBelowN(GameTestHelper helper) {
+		CopperGolem golem = base(helper, false);
+		place(helper, 3);
+		Container in = at(helper, IN_POS);
+		in.setItem(0, new ItemStack(Items.IRON_INGOT, 2));
+		helper.runAfterDelay(300, () -> {
+			helper.assertTrue(!GolemData.get(golem).distributeAll, "default off");
+			helper.assertTrue(count(in, Items.IRON_INGOT) == 2 && held(golem) == 0, "nothing taken");
+			for (int i = 0; i < 3; i++) helper.assertTrue(count(at(helper, SPOTS[i]), Items.IRON_INGOT) == 0, "target " + i + " empty");
+			helper.succeed();
+		});
+	}
 }

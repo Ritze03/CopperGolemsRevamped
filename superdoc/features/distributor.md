@@ -85,6 +85,38 @@ Distributor only, not refused while frozen, see [gui.md](gui.md)). Kept over a p
 Why (user request): "The distributor should have two settings: Even split (like now) and Fill one after another. [...] One
 after another should fill the chest closest to the area starting point first." and "Even split by default!"
 
+### Distribute everything (Split evenly only)
+
+Per-golem setting `GolemData:distributeAll` (codec key `distribute_all`, lenient optional, default false = "Wait for an even
+split", the behaviour above; stored with `fill_in_order` in one merged codec slot, `GolemData:DISTRIBUTOR_FIELDS`, because the
+main record codec is at its 16-field limit). Settings tab (4,4): `repeater` "Leftovers: Wait for an even split" /
+`comparator` "Leftovers: Distribute everything" (glint), `GolemMenu:toggleDistributeAll`, not refused while frozen, see
+[gui.md](gui.md). Kept over a profession change. It has no effect in Fill in order, which already takes everything (the
+item's lore says so).
+
+Why (user request): "The distributor should have a setting, to either do: Wait until enough items are available, to
+distribute evenly (current behavior) or Distribute, until empty. Try to minimize "unevenness", but still distribute all
+items. If the same item type appears again (max 30 minutes), then prioritize outputs, that have gotten less in the last
+distribution cycle (per item type)"
+
+When on:
+- FETCH: `planFetch` is called with granularity 1 instead of N: everything takeable (keep layout respected), no multiple-of-N
+  rounding, no "fewer than N" skip; still limited by the 9 carry slots and the budget. The status never says "fewer than N".
+- Shares: `sharesOf(..., all)` keeps types with `carried < N`; every inventory gets `floor(carried / N)`, and `planExtra`
+  gives the remainder `r < N` one item each to `r` inventories: the ones that received the fewest of THIS type in its last
+  cycle first, ties in visit order (nearest-first, stable sort). The extra is added to that inventory's `State.quota`.
+- Memory (`State.memory`, `DistributorLogic:Recent`): per item type (`same`, keyed by a `copyWithCount(1)` stack), the count
+  each inventory (BlockPos) received in that type's last cycle plus the game time. Recorded in `DistributorLogic:remember` when
+  the DISTRIBUTE phase ends, overwriting that type's entry. What went in is counted (`State.cycle`, summed from the real
+  insert results), not what was planned: a full target that took less counts as having received less. Entries older than 30
+  minutes (`MEMORY_TICKS` = 36000) are dropped in `planExtra`, the type is then fresh. In memory only: a server restart (or the
+  golem unloading, `forget`) loses it.
+- Everything else (full targets, return to input, budget cuts, double chests as one, unreachable skipping) is unchanged.
+  Items an unreachable/full target did not take go back to the input and are fetched again next round.
+
+Why memory: with a remainder of 1 iron per cycle, always giving it to the nearest inventory would feed that one forever;
+rotating by "received least last time" evens it out over cycles.
+
 ## Transfer limit and keep layout
 
 All moves are budgeted (16 per 5 ticks, see [../architecture/transfer-limit.md](../architecture/transfer-limit.md)). The take
@@ -106,3 +138,5 @@ Freeze and Follow work through `GolemTicker` (nothing here).
 `fullTargetReturnsItsShare`, `keepLayoutRespectedOnBothSides`, `shareLargerThanBudgetDeliveredInOneVisit` and
 `fillInOrderFillsOneAfterAnother` (3 chests with 2 free slots each, 200 iron: 128, 72, 0) and `fillInOrderStartsAtTheFirstCorner` (corners swapped, other end first), `severalTypesOverBudgetDeliveredInOneVisit` (a per-visit share over the budget: the input chest must never be refilled
 mid-cycle, `watchNoRefill`).
+`distributeAllTakesEverything` (3 targets, 7 iron, on: input empty, 3/2/2), `distributeAllRotatesTheRemainder` (1 iron, placed, then 1 more: two
+different targets hold one each) and `distributeAllOffTakesNothingBelowN` (default off, 2 iron over 3 targets: nothing taken).
