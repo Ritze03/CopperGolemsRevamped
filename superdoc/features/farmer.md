@@ -92,7 +92,7 @@ Transient state (cooldown, walk state, skip map) in a `WeakHashMap` like the Cle
      (melon slices 3-7, pumpkin 1), axe loses 1 durability per block.
    Both use the same rule: `workable` pre-checks a roll, but `act` is the authority: it rolls once, checks that exact
    list fits (on a copy of the inventory) and only then calls `destroyBlock(pos, false)`; if it does not fit the block
-   stays and the cell is skipped for 1200 ticks (the carry is delivered meanwhile). Why: drops are random (wheat seeds
+   stays, the cell is skipped for 1200 ticks and `State.deliverFirst` makes the golem deliver before it works on (see step 5). Why: drops are random (wheat seeds
    0-3, melon slices 3-7), so a second roll after the check could be bigger and, with the block already destroyed,
    lose items (D9: no item lost or duplicated).
    - **plant**: farmland with air above and a seed in the slot.
@@ -107,6 +107,12 @@ Transient state (cooldown, walk state, skip map) in a `WeakHashMap` like the Cle
      the carry holds no seed). Why: either leftover policy loses nothing; "stay and retry" would keep the golem
      walking to a full chest every 40 ticks and stall its harvest as the carry fills, overflow to output cannot.
    Leftovers that fit nowhere stay and are retried every 40 ticks.
+   **Deliver first:** a harvest or fruit that does not fit sets `State.deliverFirst`, and while it is set (and the carry is not empty) the cell work of step 4
+   is skipped and this step runs at once; it clears when the carry is empty or a delivery moved nothing (output full: the golem then works on
+   instead of walking back and forth). Why: the `workable` pre-check rolls the drops separately from `act`, so with a nearly full carry
+   (drops that only sometimes fit) a ripe cell looks workable on almost every scan and `act` then refuses it. The golem walked from ripe cell to
+   ripe cell, each refused and skipped for 1200 ticks, and reached step 5 only when no cell was left; on a 49-cell field the skips expired before it
+   got round, so a full carry was never delivered (live report: full carry of wheat and seeds, empty output chest, "walks around without farming").
 6. Else (no field work, nothing to deliver) top up damaged Mending tools, held or in the tools chest, from the tools chest's
    XP bottles, however little they miss (the golem walks there, 1 transfer item per bottle). Why: user request, repair while
    waiting instead of idling; it only runs when steps 1 to 5 found nothing, so real work is never interrupted. See
@@ -160,13 +166,17 @@ skips the cell for 1200 ticks. `FarmerLogic:isSkipped` is the test hook.
 - `fieldClickedOnCropLayer`, `fieldClickedBelowSoil`: 2x2 farmland with mature wheat, both corners at crop Y (farmland Y + 1) or
   at farmland Y - 1: harvested and replanted, 4 wheat in output.
 - `fieldLimit9`: spec maxSize 9, `areaFits` 9x9 / not 10x9 / not 9x10, oversized stored field yields no cells.
-- `harvestWithNearlyFullCarryLosesNothing`: forced drop roll (`FarmerLogic:testDropRoll`): the checked roll fits, the
+- `harvestWithNearlyFullCarryLosesNothing`: forced drop roll (`FarmerLogic:testDropRolls`): the checked roll fits, the
   stored roll (wheat + 3 seeds) does not. The crop must stay untouched, then be harvested after the carry was
   delivered; wheat/seeds conserved every tick.
 - `stemSeedsIgnored`: melon seeds first in the seed chest, wheat seeds second: cells get wheat, never melon stems.
 - `seedDefinition`: seed and non-seed items (melon/pumpkin/torchflower seeds are not seeds).
 
 - `bigFieldIsHarvestedInTime` / `bigFieldEmptyFarmland` / `bigFieldDirt`: 9x9 field with water in the middle (80 cells), all ripe / empty farmland / bare dirt; all cells must be young wheat within 4000 ticks (measured about 1600 / 1260 / 2200, i.e. 16 to 27 ticks per cell: swing 12 + 5 cooldown for harvest/till, 5 per plant, plus about 9 walking). Regression guard against a farmer that wanders without working.
+
+- `fullCarryDeliversToRaisedOutputAndResumes`: full carry (wheat and seeds), full seed chest, output chest on a fence two blocks above the soil, forced
+  drop rolls (pre-check fits, `act` roll never): first wheat in the output within 300 ticks (before the fix about 520: only after every cell was refused),
+  then the field is replanted. Uses its own entry in `FarmerLogic:testDropRolls`.
 
 Why (slow-farmer report): the measured cost per cell is by design (swing and 5-tick cooldowns). A "walks around without farming" repro turned out to be a test artifact: the gametest structure is filled with barrier blocks, and a non-crop block above the soil makes the cell unworkable (see Known limits), so the golem could not reach the cells. Preferring cells already in reach over the nearest cell was tried and did not cut ticks, so it was not kept. Gametest fields must set air above the soil explicitly.
 

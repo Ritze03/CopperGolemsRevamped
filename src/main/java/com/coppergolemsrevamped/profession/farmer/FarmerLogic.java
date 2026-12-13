@@ -73,6 +73,8 @@ public final class FarmerLogic {
 		final Interact.Approach walk = new Interact.Approach();
 		/** The seed chest could not take all carried seeds: the rest goes to the output chest. */
 		boolean seedChestFull;
+		/** A harvest did not fit the carry: deliver now, before working on (the pre-check roll is random, so cells keep looking workable). */
+		boolean deliverFirst;
 		@Nullable BlockPos target;
 		/** Soil cell being worked on with a tool swing, and ticks swung so far. */
 		@Nullable BlockPos swingCell;
@@ -296,7 +298,7 @@ public final class FarmerLogic {
 		}
 		BlockPos best = s.best;
 		Act bestAct = s.bestAct;
-		if (best != null) {
+		if (best != null && !(s.deliverFirst && !carryEmpty(data))) {
 			// the crop block (soil + 1) is the target: the golem stands beside it (or diagonally below), not on it
 			if (!walkTo(level, s, golem, best.above(), now)) return;
 			golem.getLookControl().setLookAt(Vec3.atCenterOf(best.above()));
@@ -315,12 +317,16 @@ public final class FarmerLogic {
 				ToolSwing.end(level, golem);
 			}
 			// a plant that cannot survive there (e.g. too dark) must not repeat every 5 ticks: skip the cell
-			if (!act(level, golem, data, best, bestAct)) s.skip.put(best, now + SKIP_TICKS);
+			if (!act(level, golem, data, best, bestAct)) {
+				s.skip.put(best, now + SKIP_TICKS);
+				s.deliverFirst |= bestAct == Act.HARVEST || bestAct == Act.FRUIT; // the drops did not fit: empty the carry first
+			}
 			done(s, golem, data, AFTER_ACTION_TICKS);
 			return;
 		}
 		// 4. deliver: seed items to the seed chest (when assigned and not full), everything else to the output chest
-		if (!carryEmpty(data)) {
+		if (carryEmpty(data)) s.deliverFirst = false;
+		else {
 			BlockPos seedsPos = data.assignments.get(FarmerProfession.SEEDS);
 			Container seedsChest = seedsPos == null || s.skip.containsKey(seedsPos) ? null : TransporterLogic.containerAt(level, seedsPos);
 			if (!hasCarrySeeds(data)) s.seedChestFull = false;
@@ -355,6 +361,7 @@ public final class FarmerLogic {
 						done(s, golem, data, TransferBudget.waitTicks(level));
 						return;
 					}
+					if (!moved) s.deliverFirst = false; // nothing took the items (output full): work on instead of walking back and forth
 					done(s, golem, data, !moved ? RETRY_TICKS : carryEmpty(data) ? Interact.OPEN_TICKS : RETRY_TICKS);
 				}
 				return;
@@ -424,14 +431,13 @@ public final class FarmerLogic {
 	}
 
 	/**
-	 * Test hook: when set, replaces the drop roll. Arguments: crop position, true for the roll {@link #act} stores
-	 * (false for the {@link #workable} pre-check); a null result means roll normally (the hook is global, tests run in parallel). Lets a test force "the stored roll is bigger than the checked one".
+	 * Test hooks: the first one that returns non-null replaces the drop roll. Arguments: crop position, true for the roll {@link #act} stores
+	 * (false for the {@link #workable} pre-check); a null result means roll normally (the list is global and tests run in parallel: each test adds its own hook, filtered to its own crops, and removes it at the end). Lets a test force "the stored roll is bigger than the checked one".
 	 */
-	public static volatile @Nullable BiFunction<BlockPos, Boolean, List<ItemStack>> testDropRoll;
+	public static final List<BiFunction<BlockPos, Boolean, List<ItemStack>>> testDropRolls = new java.util.concurrent.CopyOnWriteArrayList<>();
 
 	private static List<ItemStack> drops(ServerLevel level, BlockPos crop, BlockState st, boolean forAct, ItemStack tool) {
-		BiFunction<BlockPos, Boolean, List<ItemStack>> hook = testDropRoll;
-		if (hook != null) {
+		for (BiFunction<BlockPos, Boolean, List<ItemStack>> hook : testDropRolls) {
 			List<ItemStack> forced = hook.apply(crop, forAct);
 			if (forced != null) return forced;
 		}

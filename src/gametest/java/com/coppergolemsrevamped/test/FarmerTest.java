@@ -13,6 +13,7 @@ import com.coppergolemsrevamped.profession.farmer.FarmerProfession;
 
 import java.util.List;
 import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 
@@ -245,13 +246,14 @@ public class FarmerTest {
 		int[] storedRolls = { 0 };
 		BlockPos absCrop = helper.absolutePos(cropPos);
 		// the hook is global and tests run in parallel: only this test's crop is forced
-		FarmerLogic.testDropRoll = (pos, stored) -> {
+		BiFunction<BlockPos, Boolean, List<ItemStack>> hook = (pos, stored) -> {
 			if (!pos.equals(absCrop)) return null;
 			if (stored) storedRolls[0]++;
 			return stored && storedRolls[0] == 1
 				? List.of(new ItemStack(Items.WHEAT), new ItemStack(Items.WHEAT_SEEDS, 3))
 				: List.of(new ItemStack(Items.WHEAT));
 		};
+		FarmerLogic.testDropRolls.add(hook);
 		ChestBlockEntity out = chest(helper, OUT);
 		CopperGolem golem = farmer(helper, 1, 1, (g, d) -> {
 			for (int i = 0; i < 8; i++) d.items.set(FarmerProfession.CARRY_FROM + i, new ItemStack(Items.STONE, 64));
@@ -269,7 +271,7 @@ public class FarmerTest {
 		helper.succeedWhen(() -> {
 			helper.assertBlockNotPresent(Blocks.WHEAT, cropPos);
 			helper.assertTrue(storedRolls[0] >= 2, "forced big roll not refused first: " + storedRolls[0]);
-			FarmerLogic.testDropRoll = null;
+			FarmerLogic.testDropRolls.remove(hook);
 		});
 	}
 
@@ -636,4 +638,61 @@ public class FarmerTest {
 
 	@GameTest(maxTicks = 6000)
 	public void bigFieldDirt(GameTestHelper helper) { timedField(helper, "dirt", 2); }
+
+	/**
+	 * Live report: a farmer whose carry is full of wheat and seeds, a full seed chest and an output chest two blocks above the soil
+	 * (on a fence) harvested cells whose roll happened to fit and walked to the others, but never delivered while any
+	 * harvestable cell was left. It must deliver as soon as a harvest does not fit, then go on harvesting.
+	 */
+	@GameTest(maxTicks = 5000)
+	public void fullCarryDeliversToRaisedOutputAndResumes(GameTestHelper helper) {
+		for (int x = 0; x < 8; x++) for (int z = 0; z < 8; z++) {
+			helper.setBlock(new BlockPos(x, 0, z), z < 4 ? Blocks.FARMLAND.defaultBlockState().setValue(FarmlandBlock.MOISTURE, 7) : Blocks.OAK_PLANKS.defaultBlockState());
+			for (int y = 1; y <= 3; y++) helper.setBlock(new BlockPos(x, y, z), Blocks.AIR); // the structure is filled with barriers
+			if (z < 4 && x < 4) helper.setBlock(new BlockPos(x, 1, z), ((CropBlock) Blocks.WHEAT).getStateForAge(7));
+		}
+		helper.setBlock(new BlockPos(5, 1, 3), Blocks.TORCH);
+		for (int x = 0; x < 8; x++) helper.setBlock(new BlockPos(x, 1, 7), Blocks.OAK_FENCE);
+		BlockPos tools = new BlockPos(6, 1, 5), seeds = new BlockPos(1, 1, 5), outp = new BlockPos(3, 2, 7);
+		helper.setBlock(tools, Blocks.CHEST);
+		helper.setBlock(seeds, Blocks.CHEST);
+		helper.setBlock(outp, Blocks.CHEST);
+		ChestBlockEntity seedChest = chest(helper, seeds);
+		for (int i = 0; i < seedChest.getContainerSize(); i++) seedChest.setItem(i, new ItemStack(Items.WHEAT_SEEDS, 64));
+		ChestBlockEntity out = chest(helper, outp);
+		long[] firstDelivery = { -1 };
+		CopperGolem golem = helper.spawn(EntityTypes.COPPER_GOLEM, new BlockPos(5, 1, 5));
+		GolemService.changeProfession(helper.getLevel(), golem, FarmerProfession.ID);
+		GolemData data = GolemData.get(golem);
+		data.assignments.put("field_a", helper.absolutePos(new BlockPos(0, 0, 0)));
+		data.assignments.put("field_b", helper.absolutePos(new BlockPos(3, 0, 3)));
+		data.assignments.put("tools", helper.absolutePos(tools));
+		data.assignments.put("seeds", helper.absolutePos(seeds));
+		data.assignments.put("output", helper.absolutePos(outp));
+		data.items.set(FarmerProfession.TOOL_SLOT, new ItemStack(Items.IRON_HOE));
+		data.items.set(FarmerProfession.SEED_SLOT, new ItemStack(Items.WHEAT_SEEDS, 64));
+		data.items.set(FarmerProfession.CARRY_FROM, new ItemStack(Items.WHEAT, 64));
+		data.items.set(FarmerProfession.CARRY_FROM + 1, new ItemStack(Items.WHEAT, 64));
+		data.items.set(FarmerProfession.CARRY_FROM + 2, new ItemStack(Items.WHEAT, 25));
+		for (int i = 3; i < 9; i++) data.items.set(FarmerProfession.CARRY_FROM + i, new ItemStack(Items.WHEAT_SEEDS, 64));
+		GolemData.save(golem, data);
+		// the pre-check roll (wheat only) fits, the roll act() stores (wheat + 4 seeds) never does: the live "walks to a ripe cell, nothing fits" loop
+		BlockPos absLo = helper.absolutePos(new BlockPos(0, 1, 0)), absHi = helper.absolutePos(new BlockPos(3, 1, 3));
+		BiFunction<BlockPos, Boolean, List<ItemStack>> rollHook = (pos, stored) -> {
+			if (pos.getX() < absLo.getX() || pos.getX() > absHi.getX() || pos.getZ() < absLo.getZ() || pos.getZ() > absHi.getZ() || pos.getY() != absLo.getY()) return null;
+			return stored ? List.of(new ItemStack(Items.WHEAT), new ItemStack(Items.WHEAT_SEEDS, 4)) : List.of(new ItemStack(Items.WHEAT));
+		};
+		FarmerLogic.testDropRolls.add(rollHook);
+		helper.succeedWhen(() -> {
+			if (firstDelivery[0] < 0 && count(out, Items.WHEAT) > 0) firstDelivery[0] = helper.getTick();
+			helper.assertTrue(firstDelivery[0] >= 0 && firstDelivery[0] <= 300, "first delivery after " + firstDelivery[0] + " ticks (output " + count(out, Items.WHEAT) + " wheat)");
+			int young = 0;
+			for (int x = 0; x < 4; x++) for (int z = 0; z < 4; z++) {
+				BlockState st = helper.getBlockState(new BlockPos(x, 1, z));
+				if (st.is(Blocks.WHEAT) && !((CropBlock) Blocks.WHEAT).isMaxAge(st)) young++;
+			}
+			helper.assertTrue(young == 16, "replanted cells: " + young + " of 16");
+			FarmerLogic.testDropRolls.remove(rollHook);
+		});
+	}
 }
