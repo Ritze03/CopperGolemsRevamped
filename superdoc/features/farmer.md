@@ -166,6 +166,10 @@ skips the cell for 1200 ticks. `FarmerLogic:isSkipped` is the test hook.
 - `stemSeedsIgnored`: melon seeds first in the seed chest, wheat seeds second: cells get wheat, never melon stems.
 - `seedDefinition`: seed and non-seed items (melon/pumpkin/torchflower seeds are not seeds).
 
+- `bigFieldIsHarvestedInTime` / `bigFieldEmptyFarmland` / `bigFieldDirt`: 9x9 field with water in the middle (80 cells), all ripe / empty farmland / bare dirt; all cells must be young wheat within 4000 ticks (measured about 1600 / 1260 / 2200, i.e. 16 to 27 ticks per cell: swing 12 + 5 cooldown for harvest/till, 5 per plant, plus about 9 walking). Regression guard against a farmer that wanders without working.
+
+Why (slow-farmer report): the measured cost per cell is by design (swing and 5-tick cooldowns). A "walks around without farming" repro turned out to be a test artifact: the gametest structure is filled with barrier blocks, and a non-crop block above the soil makes the cell unworkable (see Known limits), so the golem could not reach the cells. Preferring cells already in reach over the nearest cell was tried and did not cut ticks, so it was not kept. Gametest fields must set air above the soil explicitly.
+
 ## Known limits
 
 - Stems are never planted or harvested and melon/pumpkin seeds are not seeds (axe mode does not plant); torchflower,

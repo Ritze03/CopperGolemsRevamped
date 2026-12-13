@@ -581,4 +581,59 @@ public class FarmerTest {
 			for (int i = 2; i < seeds.getContainerSize(); i++) helper.assertTrue(seeds.getItem(i).isEmpty(), "seed slot " + i + " filled: " + seeds.getItem(i));
 		});
 	}
+
+	/**
+	 * Realistic field: 9x9 farmland (water in the middle), every cell ripe wheat, chests beside it. Measures the ticks
+	 * until every cell is harvested/tilled/planted (measured 1250 to 2200; bound 4000 catches a golem that wanders).
+	 */
+	private void timedField(GameTestHelper helper, String name, int kind) {
+		for (int x = 0; x < 16; x++) for (int z = 0; z < 12; z++) helper.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
+		for (int x = 0; x < 9; x++) for (int z = 0; z < 9; z++) {
+			helper.setBlock(new BlockPos(x, 1, z), Blocks.AIR); // the test structure is filled with barriers
+			if (kind == 2) { helper.setBlock(new BlockPos(x, 0, z), Blocks.DIRT); continue; }
+			helper.setBlock(new BlockPos(x, 0, z), Blocks.FARMLAND.defaultBlockState().setValue(FarmlandBlock.MOISTURE, 7));
+			if (kind == 0 || (kind == 3 && (x * 7 + z * 3) % 8 == 0)) helper.setBlock(new BlockPos(x, 1, z), ((CropBlock) Blocks.WHEAT).getStateForAge(7));
+		}
+		helper.setBlock(new BlockPos(4, 0, 4), Blocks.WATER);
+		helper.setBlock(new BlockPos(4, 1, 4), Blocks.AIR);
+		helper.setBlock(new BlockPos(4, 2, 4), Blocks.TORCH);
+		helper.setBlock(new BlockPos(11, 1, 4), Blocks.TORCH);
+		BlockPos tools = new BlockPos(10, 1, 1), seeds = new BlockPos(10, 1, 3), outp = new BlockPos(10, 1, 5);
+		helper.setBlock(tools, Blocks.CHEST);
+		helper.setBlock(seeds, Blocks.CHEST);
+		helper.setBlock(outp, Blocks.CHEST);
+		chest(helper, tools).setItem(0, new ItemStack(Items.IRON_HOE));
+		chest(helper, seeds).setItem(0, new ItemStack(Items.WHEAT_SEEDS, 64));
+		chest(helper, seeds).setItem(1, new ItemStack(Items.WHEAT_SEEDS, 64));
+		CopperGolem golem = helper.spawn(EntityTypes.COPPER_GOLEM, new BlockPos(9, 1, 2));
+		GolemService.changeProfession(helper.getLevel(), golem, FarmerProfession.ID);
+		GolemData data = GolemData.get(golem);
+		data.assignments.put("field_a", helper.absolutePos(new BlockPos(0, 0, 0)));
+		data.assignments.put("field_b", helper.absolutePos(new BlockPos(8, 0, 8)));
+		data.assignments.put("tools", helper.absolutePos(tools));
+		data.assignments.put("seeds", helper.absolutePos(seeds));
+		data.assignments.put("output", helper.absolutePos(outp));
+		GolemData.save(golem, data);
+		helper.succeedWhen(() -> {
+			int ripe = 0, young = 0;
+			for (int x = 0; x < 9; x++) for (int z = 0; z < 9; z++) {
+				if (x == 4 && z == 4) continue;
+				BlockState st = helper.getBlockState(new BlockPos(x, 1, z));
+				if (st.is(Blocks.WHEAT)) { if (((CropBlock) Blocks.WHEAT).isMaxAge(st)) ripe++; else young++; }
+			}
+			if (young == 80) {
+				long t = helper.getTick();
+				helper.assertTrue(t <= 4000, "field of 80 ripe cells took " + t + " ticks");
+			} else helper.assertTrue(false, "ripe=" + ripe + " young=" + young);
+		});
+	}
+
+	@GameTest(maxTicks = 6000)
+	public void bigFieldIsHarvestedInTime(GameTestHelper helper) { timedField(helper, "ripe", 0); }
+
+	@GameTest(maxTicks = 6000)
+	public void bigFieldEmptyFarmland(GameTestHelper helper) { timedField(helper, "empty", 1); }
+
+	@GameTest(maxTicks = 6000)
+	public void bigFieldDirt(GameTestHelper helper) { timedField(helper, "dirt", 2); }
 }
