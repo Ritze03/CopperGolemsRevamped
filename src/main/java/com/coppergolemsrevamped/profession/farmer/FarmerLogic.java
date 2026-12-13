@@ -298,7 +298,7 @@ public final class FarmerLogic {
 		}
 		BlockPos best = s.best;
 		Act bestAct = s.bestAct;
-		if (best != null && !(s.deliverFirst && !carryEmpty(data))) {
+		if (best != null && !(s.deliverFirst && !carryEmpty(data) && !s.skip.containsKey(outPos))) {
 			// the crop block (soil + 1) is the target: the golem stands beside it (or diagonally below), not on it
 			if (!walkTo(level, s, golem, best.above(), now)) return;
 			golem.getLookControl().setLookAt(Vec3.atCenterOf(best.above()));
